@@ -924,6 +924,7 @@ export interface GameView {
   /** cards: أوراق كل مشروع (بعد الأكلة الأولى فقط) */
   declared: { seat: Seat; kinds: string[]; cards?: string[]; faces?: Card[]; cancelled?: boolean }[];
   kindDeclared: { seat: Seat; kind: string }[];
+  qaidResult: { correct: boolean; by: Seat; target: Seat } | null;
   actions: {
     bids: Bid[];
     double: ReturnType<typeof availableDouble>;
@@ -1061,6 +1062,8 @@ export function viewFor(t: TableData, uid: string): TableView {
         canWaraq: playing && canWaraq(g, mySeat),
         waraqDecision: playing && g.phase === 'waraq' && g.turn === mySeat,
       },
+      // القيد: نتيجة آخر تسجيلة (صوت التسجيلة الصحيحة أو الغلط)
+      qaidResult: g.qaidResult ? { correct: g.qaidResult.correct, by: g.qaidResult.by, target: g.qaidResult.target } : null,
       // القيد: أنواع المشاريع اللي أعلنها اللاعبين (يشتغل صوت المشروع أول ما ينعلن)
       kindDeclared: (g.qaidProjects ?? []).map((p) => ({ seat: p.seat, kind: PROJECT_NAMES[p.kind] })),
     };
