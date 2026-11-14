@@ -85,6 +85,8 @@ export interface GameState {
   declared: DeclaredProjects[];
   projects: ProjectResolution | null;
   balootSeat: Seat | null;
+  /** رقم الأكلة اللي انعلن فيها البلوت (مع ورقته الثانية) */
+  balootTrick?: number;
   trick: PlayedCard[];
   /** آخر أكلة مكتملة ومن أكلها */
   lastTrick: { cards: PlayedCard[]; winner: Seat } | null;
@@ -575,7 +577,7 @@ function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   const balootSeat = s.balootSeat === null && isKQ && hasBaloot(s.initialHands[seat], c.trump)
     && !hands[seat].some((x) => x.suit === c.trump && (x.rank === 'K' || x.rank === 'Q'))
     ? seat : s.balootSeat;
-  let next: GameState = { ...s, hands, trick, declared, balootSeat, turn: nextSeat(seat), voids: noteVoids(s, seat, card), discards: noteDiscard(s, seat, card) };
+  let next: GameState = { ...s, hands, trick, declared, balootSeat, ...(balootSeat !== s.balootSeat ? { balootTrick: s.trickNo } : {}), turn: nextSeat(seat), voids: noteVoids(s, seat, card), discards: noteDiscard(s, seat, card) };
   if (trick.length < 4) return next;
 
   const winner = trickWinner(trick, c.mode, c.trump);

@@ -918,6 +918,8 @@ export interface GameView {
   handCounts: number[];
   myHand: Card[];
   balootSeat: Seat | null;
+  /** الأكلة اللي انعلن فيها البلوت: يطلع في القراءة بس خلالها */
+  balootTrick: number | null;
   projects: GameState['projects'];
   /** cards: أوراق كل مشروع (بعد الأكلة الأولى فقط) */
   declared: { seat: Seat; kinds: string[]; cards?: string[]; faces?: Card[]; cancelled?: boolean }[];
@@ -1010,6 +1012,7 @@ export function viewFor(t: TableData, uid: string): TableView {
       handCounts: g.hands.map((h) => h.length),
       myHand: mySeat !== null ? g.hands[mySeat] : [],
       balootSeat: g.balootSeat,
+      balootTrick: g.balootTrick ?? null,
       projects: g.trickNo > 0 ? g.projects : null,
       // نوع المشروع يُعلن مع أول ورقة لصاحبه، وأوراقه تُكشف في اللفة الثانية بعد أن يلعب صاحبه
       // مشروع بنفس قوة مشروع أُعلن قبله لا يظهر (يُعلن مشروع الأسبق فقط)
