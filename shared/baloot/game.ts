@@ -327,18 +327,22 @@ function applyWaraq(s: GameState, seat: Seat, call: boolean): GameState {
 }
 
 /**
- * توزيع تجريبي (إداري): كل لاعب من الأربعة أوراقه الخمس الأولى فيها سرا (إكة وشايب وبنت من نوع واحد).
- * الولد يروح للاعب ثاني عشان ما تكبر السرا وتصير خمسين. الباقي عشوائي زي ما هو.
+ * توزيع تجريبي (إداري): كل لاعب من الأربعة أوراقه الخمس الأولى فيها سرا — واحد من الإكة (إكة شايب بنت)،
+ * واحد من الولد (ولد عشرة تسعة)، واثنين من التسعة (تسعة ثمانية سبعة). الأوراق اللي تكبّر السرا لخمسين
+ * تروح للاعبين ثانيين. كل جولة يدور ترتيبهم (n = رقم الجولة). الباقي عشوائي زي ما هو.
  */
-export function rigProjectsDeal(s: GameState): GameState {
-  const suits = ['S', 'H', 'C', 'D'] as const;
+export function rigProjectsDeal(s: GameState, n = 0): GameState {
   const all = [...s.hands.flat(), ...(s.qaba ? [s.qaba] : []), ...s.stock];
   if (all.length !== 32 || s.hands.some((h) => h.length !== 5)) return s;
-  const pick = (suit: string, rank: string) => all.find((c) => c.suit === suit && c.rank === rank)!;
-  const hands: Card[][] = [0, 1, 2, 3].map((seat) => [
-    pick(suits[seat], 'A'), pick(suits[seat], 'K'), pick(suits[seat], 'Q'),
-    pick(suits[(seat + 1) % 4], 'J'), pick(suits[(seat + 2) % 4], '7'),
-  ]);
+  // كل سطر: السرا ثم ورقتين (فيها الأوراق اللي كانت بتكبّر سرا لاعب ثاني)
+  const sets = [
+    ['SA', 'SK', 'SQ', 'H10', 'C8'],
+    ['H7', 'H8', 'H9', 'SJ', 'CQ'],
+    ['C9', 'C10', 'CJ', 'D10', 'S7'],
+    ['D7', 'D8', 'D9', 'C7', 'HK'],
+  ];
+  const hands: Card[][] = [[], [], [], []];
+  sets.forEach((set, p) => { hands[(p + n) % 4] = set.map((id) => all.find((c) => c.suit + c.rank === id)!); });
   const used = new Set(hands.flat());
   const rest = all.filter((c) => !used.has(c));
   return { ...s, hands, qaba: rest[0], stock: rest.slice(1) };

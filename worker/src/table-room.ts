@@ -322,7 +322,7 @@ export class TableRoom extends DurableObject<Env> {
     if (!key || n <= 0 || !here) return t;
     await hub.setNote(n > 1 ? `${key}|${n - 1}` : '');
     console.log('rig projects applied', n);
-    return { ...t, game: rigProjectsDeal(g) };
+    return { ...t, game: rigProjectsDeal(g, n) };
   }
 
   private async rigAces(t: TableData): Promise<TableData> {
