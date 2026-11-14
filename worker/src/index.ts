@@ -256,7 +256,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       // طاولة ثابتة بكلمة مرور: للمشترك في الباقة الاحترافية بس (طاولة وحدة لكل مشترك)
       const password = typeof body.password === 'string' ? body.password.trim() : '';
       if (password) {
-        if (password.length < 4 || password.length > 20) return json({ error: 'bad-password' }, 400);
+        // كلمة مرور الطاولة الثابتة: ٦ أرقام بالضبط
+        if (!/^\d{6}$/.test(password)) return json({ error: 'bad-password' }, 400);
         if (!devAuth && !isPro((await db.get('users', user.uid))?.proUntil)) return json({ error: 'pro-only' }, 403);
       }
       if (!devAuth) {

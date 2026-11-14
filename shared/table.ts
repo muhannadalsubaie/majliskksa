@@ -987,6 +987,7 @@ export interface TableView {
   qaid: boolean;
   /** زر سوا مسموح في هالمباراة */
   sawaOn: boolean;
+  pinned: boolean;
   allPro: boolean;
   /** الدومينو والجاكارو: الحالة كاملة مع إخفاء قطع/أوراق الآخرين */
   domino: DominoState | null;
@@ -1109,6 +1110,8 @@ export function viewFor(t: TableData, uid: string): TableView {
     startCounts: allowedPlayers(t),
     clock: clockView(t),
     manualProjects: t.manualProjects === true, qaid: t.qaid === true, sawaOn: t.sawaOff !== true,
+    // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
+    pinned: !!t.pinned,
     // كل اللاعبين (غير الروبوتات) مشتركين في هالمباراة: يطلع للمالك زر تغيير المؤقت أثناء اللعب
     allPro: t.seats.every((m, i) => !m || m.isBot || (t.proSeats ?? []).includes(i)),
     dominoLog: t.domino ? t.dominoLog ?? [] : [],

@@ -36,6 +36,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'addBot'; seat: number }
   | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean }
+  | { type: 'setPassword'; password?: unknown }
   | { type: 'turnLimit'; turnLimit?: number }
   | { type: 'leave' }
   | { type: 'replace'; seat: number; uid: string }
@@ -115,6 +116,7 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
 
 const ERRORS: Record<string, string> = {
   'pro-only': 'لازم كل اللاعبين يكونون مشتركين في الباقة',
+  'bad-password': 'كلمة المرور لازم تكون ٦ أرقام',
   'not-enough-coins': 'رصيدك من العملات لا يكفي',
   'owner-not-enough-coins': 'رصيد مالك الطاولة لا يكفي',
   'table-full': 'الطاولة ممتلئة',
@@ -807,6 +809,20 @@ export class TableRoom extends DurableObject<Env> {
         await this.save(next);
         this.broadcast(events, undefined, voices);
         await this.publish(next);
+        break;
+      }
+      case 'setPassword': {
+        // الطاولة الثابتة: المالك يغيّر كلمة المرور (٦ أرقام) من إعدادات الطاولة
+        if (!t.pinned) throw new Error('bad-request');
+        if (!isOwner && uid !== t.pinned.owner) throw new Error('not-owner');
+        const pw = typeof msg.password === 'string' ? msg.password.trim() : '';
+        if (!/^\d{6}$/.test(pw)) throw new TableError('bad-password');
+        await this.save({ ...t, pinned: { ...t.pinned, pass: await pinnedPass(t.id, pw) } });
+        this.gl(`تغيّرت كلمة مرور الطاولة الثابتة`);
+        for (const w of this.ctx.getWebSockets()) {
+          if ((w.deserializeAttachment() as { uid: string }).uid !== uid) continue;
+          try { w.send(JSON.stringify({ type: 'events', events: ['تغيّرت كلمة مرور الطاولة'] })); } catch { /* مغلق */ }
+        }
         break;
       }
       case 'turnLimit': {
