@@ -4,7 +4,7 @@ import {
 } from './cards';
 import { type PlayedCard, legalCards, trickWinner } from './play';
 import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
-import { type HandScore, type MatchOutcome, BALOOT_POINTS, abnatToPoints, matchOutcome, scoreHand } from './scoring';
+import { type HandScore, type MatchOutcome, BALOOT_POINTS, RULES, abnatToPoints, matchOutcome, scoreHand } from './scoring';
 
 /** آلة حالة اللعبة — تعمل في Cloud Functions، والعميل يرسل "أفعالاً" فقط. */
 
@@ -133,11 +133,12 @@ export interface GameState {
 /** غلطات اللعب: ما طلع بالحكم، ما دق بالحكم، قاطع، تربيع بحكم مقفل */
 export type FoulKind = 'noRaise' | 'noTrump' | 'revoke' | 'lockedLead';
 /** أنواع التسجيلة: غلطات اللعب، ومشروع غلط، وسوا غلط */
-export type QaidKind = FoulKind | 'badProject' | 'badSawa';
+export type QaidKind = FoulKind | 'badProject' | 'badSawa' | 'kaboot';
 export const QAID_NAMES: Record<QaidKind, string> = {
-  noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط',
+  noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط', kaboot: 'كبوت',
 };
 export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badProject', 'badSawa'];
+/** «قيد كبوت»: الفريق ضامن كل الأكلات الباقية (حتى لو الضمان مشترك بين اللاعبين) */
 const isQaidKind = (k: unknown): k is QaidKind => typeof k === 'string' && (QAID_KINDS as string[]).includes(k);
 export { isQaidKind };
 
@@ -159,7 +160,9 @@ export type Action =
   /** القيد: فرش أوراق مشروعك (في اللفة الثانية) */
   | { type: 'showProject'; seat: Seat; cards: Card[] }
   /** القيد: تسجيلة على لاعب من الفريق الثاني. sawaSeat = اللي ضغط سوا وأوراقه مكشوفة الحين (تحطه الطاولة) */
-  | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; sawaSeat?: Seat | null };
+  | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; sawaSeat?: Seat | null }
+  /** القيد: «قيد كبوت» — فريقي ياكل كل الأكلات الباقية مهما لعب الخصم */
+  | { type: 'kabootClaim'; seat: Seat };
 
 export class IllegalAction extends Error {}
 
@@ -668,6 +671,7 @@ export function applyAction(s: GameState, a: Action): GameState {
     case 'declareKind': return applyDeclareKind(s, a.seat, a.kind);
     case 'showProject': return applyShowProject(s, a.seat, a.cards);
     case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null);
+    case 'kabootClaim': return applyKabootClaim(s, a.seat);
   }
 }
 
@@ -880,4 +884,87 @@ function awardRest(s: GameState, seat: Seat): GameState {
   let next: GameState = { ...s, hands: [[], [], [], []], trick: [], trickNo: 8, tricksWon, cardAbnat };
   if (s.trickNo <= (kindDeclare(s) ? 1 : 0)) next = { ...next, projects: resolveProjects(next.declared, nextSeat(s.dealer), c.mode) };
   return finishHand(next);
+}
+
+// ───── قيد الكبوت ─────
+
+/** تقدر تطالب بقيد كبوت: القيد مفعّل، والصكة شغالة، وفريقك أكل كل الأكلات اللي قبل */
+export function canClaimKaboot(s: GameState, seat: Seat): boolean {
+  if (!s.qaid || s.phase !== 'playing' || s.lastHand || !s.contract) return false;
+  return s.tricksWon[otherTeam(teamOf(seat))] === 0;
+}
+
+/**
+ * هل الفريق ضامن كل الأكلات الباقية مهما لعب الخصم؟ (الأوراق مكشوفة للحساب، واللعب بالقوانين)
+ * الفريق يختار أحسن ورقة (والشريكين يتعاونون: مثلاً يروح لزميله اللي معه سوا على الباقي)،
+ * والخصم يجرب كل ورقة مسموحة له. الورقة المعلّقة (مثل عشرة وحيدة عند الخصم) تنجبر تنزل.
+ */
+export function kabootGuaranteed(s: GameState, team: Team, budget = 3_000_000): boolean {
+  const c = s.contract!;
+  const memo = new Map<string, boolean>();
+  let nodes = 0;
+  const key = (hands: Card[][], trick: PlayedCard[], turn: Seat) =>
+    hands.map((h) => h.map((x) => x.rank + x.suit).sort().join('')).join('|') + '#' + trick.map((p) => p.seat + p.card.rank + p.card.suit).join('') + '#' + turn;
+  const locked = lockedSeat(s);
+  const go = (hands: Card[][], trick: PlayedCard[], turn: Seat, done: number): boolean => {
+    if (++nodes > budget) throw new Error('budget');
+    if (done >= 8) return true;
+    const k = key(hands, trick, turn);
+    const hit = memo.get(k);
+    if (hit !== undefined) return hit;
+    const outstanding = hands.filter((_, i) => i !== turn).flat();
+    let legal = legalCards({ mode: c.mode, trump: c.trump, trick, hand: hands[turn], seat: turn, lockedSeat: locked, outstanding });
+    const mine = teamOf(turn) === team;
+    // فريقنا: الأقوى أول (أسرع وصول لطريق مضمون)
+    if (mine) legal = [...legal].sort((a, b) => cardStrength(b, c.mode, c.trump) - cardStrength(a, c.mode, c.trump));
+    let result = !mine;
+    for (const card of legal) {
+      const nh = hands.map((h, i) => (i === turn ? h.filter((x) => !sameCard(x, card)) : h));
+      const nt = [...trick, { seat: turn, card }];
+      let ok: boolean;
+      if (nt.length < 4) ok = go(nh, nt, nextSeat(turn), done);
+      else {
+        const w = trickWinner(nt, c.mode, c.trump);
+        ok = teamOf(w) === team && go(nh, [], w, done + 1);
+      }
+      if (mine && ok) { result = true; break; }
+      if (!mine && !ok) { result = false; break; }
+    }
+    memo.set(k, result);
+    return result;
+  };
+  try {
+    return go(s.hands.map((h) => [...h]), [...s.trick], s.turn, s.trickNo);
+  } catch {
+    // حساب طويل جداً (نادر): ما نقدر نجزم إنه مضمون
+    return false;
+  }
+}
+
+/** قيد الكبوت: صحيح = كبوت لفريقك، غلط = كبوت للفريق الثاني (بقوانين الكبوت في الصن والحكم) */
+function applyKabootClaim(s: GameState, seat: Seat): GameState {
+  if (!canClaimKaboot(s, seat)) fail('ما تقدر تطالب بكبوت الحين');
+  const c = s.contract!;
+  const team = teamOf(seat);
+  const correct = kabootGuaranteed(s, team);
+  const winner: Team = correct ? team : otherTeam(team);
+  const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
+  // الكبوت: نقاطه ومشاريع صاحبه بس، وما يتضاعف بالدبل (نفس قوانين الكبوت العادية)
+  const projectPoints = abnatToPoints(teamProjectAbnat(s, winner)) + (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === winner ? BALOOT_POINTS : 0);
+  const base = c.mode === 'sun' ? RULES.sunKabootPoints : RULES.hokmKabootPoints;
+  const points: [number, number] = [0, 0];
+  points[winner] = base + projectPoints;
+  const credited: [number, number] = [0, 0];
+  credited[winner] = projectPoints;
+  const lastHand: HandScore = {
+    points, cardAbnat: [...s.cardAbnat], projectPoints: credited,
+    buyerFailed: winner !== teamOf(c.buyer), kaboot: winner, gahwaWinner: s.doubling.gahwa ? winner : null,
+  };
+  const scores: [number, number] = [s.scores[0] + points[0], s.scores[1] + points[1]];
+  const outcome = matchOutcome(scores, lastHand.gahwaWinner);
+  return {
+    ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved,
+    qaidResult: { by: seat, target: seat, kind: 'kaboot', correct },
+    phase: outcome.status === 'won' ? 'matchOver' : s.phase,
+  };
 }

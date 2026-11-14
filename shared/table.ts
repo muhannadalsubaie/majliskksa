@@ -4,7 +4,7 @@ import { botAction } from './baloot/bot';
 import {
   type Action, type Bid, type GameState, type Rng, applyAction, availableBids, availableDouble, canDeclareBaloot, canSawa, isDoublingTurn, isLockChoiceTurn,
   canDeclareProject, canWaraq, handOver, legalCardsFor, needsRedeal, newMatch, nextHand, redeal,
-  QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
+  QAID_NAMES, canClaimKaboot, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
 } from './baloot/game';
 import { type DeclaredProjects, PROJECT_NAMES, compareProjects } from './baloot/projects';
 import { type GameKind, type GameVariant, dominoViewFor, jackarooViewFor, otherActive, otherAutoDelay, runOtherAuto, startOther } from './games';
@@ -766,6 +766,12 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       for (const x of after.qaidProjects ?? []) if (qaidCancelled(after, x) && !qaidCancelled(before, x)) events.push(`أُلغي مشروع ${nameOf(t, x.seat)}`);
       break;
     }
+    case 'kabootClaim': {
+      const r = after.qaidResult!;
+      events.push(`${who} طالب بقيد كبوت — ${r.correct ? 'قيد صحيح، الكبوت لفريقه' : 'قيد غلط، الكبوت للفريق الثاني'}`);
+      handEnd();
+      break;
+    }
     case 'qaid': {
       const r = after.qaidResult!;
       events.push(`${who} سجّل على ${nameOf(t, action.target)}: ${QAID_NAMES[action.kind]} — ${r.correct ? 'تسجيلة صحيحة' : 'تسجيلة غلط'}`);
@@ -955,6 +961,7 @@ export interface GameView {
     declareKinds: string[];
     canShowProject: boolean;
     qaidTargets: number[];
+    canKaboot: boolean;
     /** «ورق»: الزر يطلع، وwaraqDecision = دورك في نافذة ما بعد الشراء (بس أو ورق) */
     canWaraq: boolean;
     waraqDecision: boolean;
@@ -1077,6 +1084,8 @@ export function viewFor(t: TableData, uid: string): TableView {
         declareKinds: playing ? declarableKinds(g, mySeat) : [],
         canShowProject: playing && canShowProject(g, mySeat),
         qaidTargets: mySeat !== null ? qaidTargets(g, mySeat) : [],
+        // قيد كبوت: فريقك أكل كل الأكلات اللي قبل
+        canKaboot: mySeat !== null && canClaimKaboot(g, mySeat),
         canWaraq: playing && canWaraq(g, mySeat),
         waraqDecision: playing && g.phase === 'waraq' && g.turn === mySeat,
       },

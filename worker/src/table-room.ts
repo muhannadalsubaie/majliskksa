@@ -110,6 +110,7 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
       return { type: 'showProject', seat, cards: (a.cards as { suit: Suit; rank: Rank }[]).map((c) => ({ suit: c.suit, rank: c.rank })) };
     }
     case 'qaid': return isSeat(a.target) && isQaidKind(a.kind) ? { type: 'qaid', seat, target: a.target, kind: a.kind } : null;
+    case 'kabootClaim': return { type: 'kabootClaim', seat };
     default: return null;
   }
 }
@@ -743,7 +744,7 @@ export class TableRoom extends DurableObject<Env> {
         if (!action) throw new Error('bad-action');
         // خلال المهلة بين قرار اللاعب السابق وانتقال الدور (أو كشف أوراق «سوا») لا يُقبل قرار جديد
         // (التسجيلة تنقبل في أي وقت، حتى وقت كشف أوراق سوا)
-        if ((holding(t) || t.sawa) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
+        if ((holding(t) || t.sawa) && action.type !== 'qaid' && action.type !== 'kabootClaim') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
         this.gl(`${this.seatTag(uid)} حركة: ${actionSig(action)}`);
         const r = applyWithEvents(t, action, rng);
         await this.save(r.table);
