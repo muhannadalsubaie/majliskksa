@@ -123,7 +123,8 @@ export interface GameState {
   /** زر «سوا» مقفل في هالمباراة (خيار المالك) */
   noSawa?: boolean;
   /** الغلطات في الصكة (سرية): مين، ووش نوعها */
-  fouls?: { seat: Seat; kind: FoulKind; trickNo: number }[];
+  /** kaboot: وقت الغلطة كان الفريق الثاني ضامن الكبوت (الثمان أكلات بين لاعبيه) — القيد عليها كبوت */
+  fouls?: { seat: Seat; kind: FoulKind; trickNo: number; kaboot?: boolean }[];
   /** مشاريع القيد: النوع اللي أعلنه، وهل فرشه صح (ok) أو غلط (ok=false)، وبدون shown = ما فرشه */
   qaidProjects?: { seat: Seat; kind: ProjectKind; shown?: boolean; ok?: boolean; cards?: Card[] }[];
   /** آخر تسجيلة انحسمت فيها الصكة */
@@ -565,7 +566,12 @@ function foulOf(s: GameState, seat: Seat, card: Card): FoulKind | null {
 function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   if (!playableCardsFor(s, seat).some((c) => sameCard(c, card))) fail('ورقة غير مسموحة');
   const foul = s.qaid ? foulOf(s, seat, card) : null;
-  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo }] };
+  if (foul) {
+    // الفريق الثاني (اللي غلطوا عليه) كان ضامن الكبوت قبل الغلطة؟ أكل كل الأكلات للحين وضامن الباقي
+    const victim = otherTeam(teamOf(seat));
+    const kaboot = s.tricksWon[teamOf(seat)] === 0 && kabootGuaranteed(s, victim);
+    s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo, ...(kaboot ? { kaboot } : {}) }] };
+  }
   const c = s.contract!;
   const hands = s.hands.map((h, i) => (i === seat ? h.filter((x) => !sameCard(x, card)) : h));
   const trick = [...s.trick, { seat, card }];
@@ -787,6 +793,9 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
   const c = s.contract!;
   const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
   const projectPoints = abnatToPoints(teamProjectAbnat(s, winner)) + (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === winner ? BALOOT_POINTS : 0);
+  // القيد على كبوت: غلط الخصم والفريق المسجّل كان ضامن الكبوت — ينحسب كبوت بقوانينه (بدون مضاعفة الدبل)
+  const onKaboot = correct && (s.fouls ?? []).some((f) => f.seat === target && f.kind === kind && f.kaboot);
+  if (onKaboot) return kabootResult(s, seat, target, kind, winner);
   const base = c.mode === 'sun' ? 26 : 16;
   const points: [number, number] = [0, 0];
   points[winner] = base * s.doubling.level + projectPoints;
@@ -948,6 +957,12 @@ function applyKabootClaim(s: GameState, seat: Seat): GameState {
   const team = teamOf(seat);
   const correct = kabootGuaranteed(s, team);
   const winner: Team = correct ? team : otherTeam(team);
+  return kabootResult(s, seat, seat, 'kaboot', winner, correct);
+}
+
+/** نتيجة الكبوت للفريق winner (قيد كبوت، أو قيد على غلطة والفريق ضامن الكبوت) */
+function kabootResult(s: GameState, by: Seat, target: Seat, kind: QaidKind, winner: Team, correct = true): GameState {
+  const c = s.contract!;
   const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
   // الكبوت: نقاطه ومشاريع صاحبه بس، وما يتضاعف بالدبل (نفس قوانين الكبوت العادية)
   const projectPoints = abnatToPoints(teamProjectAbnat(s, winner)) + (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === winner ? BALOOT_POINTS : 0);
@@ -964,7 +979,7 @@ function applyKabootClaim(s: GameState, seat: Seat): GameState {
   const outcome = matchOutcome(scores, lastHand.gahwaWinner);
   return {
     ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved,
-    qaidResult: { by: seat, target: seat, kind: 'kaboot', correct },
+    qaidResult: { by, target, kind, correct },
     phase: outcome.status === 'won' ? 'matchOver' : s.phase,
   };
 }
