@@ -545,7 +545,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!online && !tokens.length) return json({ error: 'offline' }, 400);
       const tableId = inviteFriendMatch[1];
       // دعوة لنفس الشخص مرة وحدة كل ١٠ دقائق (مدة صلاحية الدعوة)
-      const wait = await hub(user.uid).inviteCooldown(friend);
+      const wait = await hub(user.uid).inviteCooldown(friend, false);
       if (wait > 0) return json({ error: 'invite-wait', minutes: Math.ceil(wait / 60) }, 429);
       // يمكن أن تحجز الدعوة مقعداً محدداً (من شاشة المقاعد)
       const seat = typeof b.seat === 'number' ? b.seat : undefined;
@@ -554,6 +554,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if ('error' in r) return json(r, r.error === 'not-enough-coins' ? 402 : 400);
       const fromName = await usernameOf(user.uid);
       await hub(friend).pushInvite({ tableId, code: r.code, fromUid: user.uid, fromName, at: Date.now() });
+      // انرسلت الدعوة: يبدأ عدّاد العشر دقائق لهالشخص
+      await hub(user.uid).inviteCooldown(friend);
       // للتشخيص (بلا أي بيانات شخصية): هل لجواله رمز إشعارات؟
       console.log('invite push', JSON.stringify({ online, tokens: tokens.length }));
       if (tokens.length) {
