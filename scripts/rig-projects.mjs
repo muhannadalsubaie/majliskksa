@@ -25,7 +25,7 @@ const key = createPrivateKey({ key: Buffer.from(body, 'base64'), format: 'der', 
 const sig = createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url');
 const tok = (await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${unsigned}.${sig}` })).json()).access_token;
 // USERNAME = لاعب في الطاولة (أو صاحب الطاولة الثابتة)، COUNT = عدد الجولات (0 = إلغاء)
-const res = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/rig-projects', {
+const res = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/' + (process.env.MODE === 'aces-tens' ? 'rig-aces-tens' : 'rig-projects'), {
   method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ username: process.env.RIG_USER || '', count: Number(process.env.COUNT || 0) }),
 });

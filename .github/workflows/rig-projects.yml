@@ -7,6 +7,10 @@ on:
       username:
         description: اسم لاعب في الطاولة (أو صاحب الطاولة الثابتة)
         required: true
+      mode:
+        description: projects = مشاريع للأربعة، aces-tens = الأكات والعشرات لهاللاعب مرة وحدة
+        required: false
+        default: projects
       count:
         description: عدد الجولات (0 = إلغاء)
         required: false
@@ -29,5 +33,6 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           RIG_USER: ${{ inputs.username }}
           COUNT: ${{ inputs.count }}
+          MODE: ${{ inputs.mode }}
         shell: bash -eo pipefail {0}
         run: node scripts/rig-projects.mjs | tee -a $GITHUB_STEP_SUMMARY

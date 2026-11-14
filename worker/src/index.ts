@@ -8,7 +8,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
-import { DEV_USERNAMES, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { DEV_USERNAMES, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -235,6 +235,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json({ ok: true });
     }
 
+    // إدارة: أول توزيع فيه هاللاعب يجيه الأكات الأربع والعشرات الأربع (مرة وحدة)
+    if (pathname === '/admin/rig-aces-tens' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { username?: string };
+      const key = usernameKey(String(b.username ?? ''));
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      if (!key || !(await db.get('usernames', key))?.uid) return json({ error: 'not-found' }, 404);
+      await env.HUBS.get(env.HUBS.idFromName('__rig_aces_tens__')).setNote(key);
+      return json({ ok: true });
+    }
+
     // إدارة: الطاولة اللي فيها هاللاعب — كل الأربعة يجيهم مشروع لعدد جولات (count)، وبعدها التوزيع عشوائي كالعادة
     if (pathname === '/admin/rig-projects' && request.method === 'POST') {
       const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
@@ -341,6 +355,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
         // المجرّبين: شهر تجربة مجاني يتفعل تلقائياً مرة وحدة (السجل يُنشأ ذرّياً فما يتكرر)
         const tester = !!name && PRO_TESTERS.some((u) => usernameKey(u) === usernameKey(name));
         if (tester && await db.createIfMissing('gifts', `protrial-${user.uid}`, { uid: user.uid, coins: 0, at: new Date() })) {
+          const p = await db.get('users', user.uid);
+          const proGiftUntil = extendGift(p?.proGiftUntil);
+          await db.update('users', user.uid, { proGiftUntil, proUntil: proUntilOf(p?.proSubUntil, proGiftUntil) });
+        }
+        // شهر مجاني من الباقة لكل حساب (موجود أو جديد) — مرة وحدة، السجل يُنشأ ذرّياً فما يتكرر
+        if (await db.createIfMissing('gifts', `${PRO_FREE_MONTH_ID}-${user.uid}`, { uid: user.uid, coins: 0, at: new Date() })) {
           const p = await db.get('users', user.uid);
           const proGiftUntil = extendGift(p?.proGiftUntil);
           await db.update('users', user.uid, { proGiftUntil, proUntil: proUntilOf(p?.proSubUntil, proGiftUntil) });

@@ -19,6 +19,7 @@ import type { VoiceInfo } from './voice-room';
 import type { Env } from './env';
 import { Firestore } from './firestore';
 import { rigTieDeal, tieHint } from '../../shared/baloot/tieRig';
+import { rigAcesTensDeal, rigAcesTensFinish } from '../../shared/baloot/rigAcesTens';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
 
 /** تجربة التعادل 81–81: مرة وحدة بس، لأول توزيع حكم في طاولة جالس فيها هالأربعة */
@@ -110,7 +111,6 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
       return { type: 'showProject', seat, cards: (a.cards as { suit: Suit; rank: Rank }[]).map((c) => ({ suit: c.suit, rank: c.rank })) };
     }
     case 'qaid': return isSeat(a.target) && isQaidKind(a.kind) ? { type: 'qaid', seat, target: a.target, kind: a.kind } : null;
-    case 'kabootClaim': return { type: 'kabootClaim', seat };
     default: return null;
   }
 }
@@ -292,7 +292,7 @@ export class TableRoom extends DurableObject<Env> {
    */
   /** توزيع جديد: الأكات (لو مطلوبة) ثم تجربة التعادل (لو هالطاولة فيها الأربعة ولسا ما انلعبت) */
   private async rigDeal(t0: TableData): Promise<TableData> {
-    let t = await this.rigProjects(await this.rigAces(t0));
+    let t = await this.rigAcesTens(await this.rigProjects(await this.rigAces(t0)));
     const g = t.game;
     if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
     // توزيع جديد: أي تجربة سابقة في هالطاولة خلصت
@@ -307,6 +307,18 @@ export class TableRoom extends DurableObject<Env> {
     await hub.setNote(`used ${new Date().toISOString()}`);
     console.log('tie rig applied');
     return { ...t, tieRig: true, game: rigTieDeal(g) };
+  }
+
+  /** طلب إداري لمرة وحدة: أول توزيع فيه هاللاعب يجيه الأكات الأربع والعشرات الأربع */
+  private async rigAcesTens(t: TableData): Promise<TableData> {
+    const g = t.game;
+    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
+    const key = await this.env.HUBS.get(this.env.HUBS.idFromName('__rig_aces_tens__')).getNote().catch(() => '');
+    if (!key) return t;
+    const seat = t.seats.findIndex((m) => m && !m.isBot && usernameKey(m.username) === key);
+    if (seat < 0) return t;
+    console.log('rig aces+tens deal');
+    return { ...t, rigAT: seat as Seat, game: rigAcesTensDeal(g, seat as Seat) };
   }
 
   /** طلب إداري: طاولة فيها هاللاعب (أو طاولته الثابتة) — كل الأربعة يجيهم مشروع لعدد جولات محدد، وبعدها التوزيع عشوائي */
@@ -363,7 +375,16 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private publishedScore?: string;
-  private async save(t0: TableData) {
+  private async save(t00: TableData) {
+    let t0 = t00;
+    // توزيع الأكات والعشرات: أول ما يبدأ اللعب نكمّل العشرات، والطلب ينمسح (مرة وحدة بس)
+    if (t0.rigAT !== undefined && t0.game && (t0.game.phase === 'playing' || t0.game.phase === 'matchOver' || t0.game.lastHand)) {
+      const { rigAT: seat, ...rest } = t0;
+      const g = t0.game.phase === 'playing' ? rigAcesTensFinish(t0.game, seat) : t0.game;
+      t0 = { ...(rest as TableData), game: g };
+      await this.env.HUBS.get(this.env.HUBS.idFromName('__rig_aces_tens__')).setNote('').catch(() => {});
+      console.log('rig aces+tens finished');
+    }
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
     const t = refreshClock(stampMatchOptions(t1));
@@ -760,7 +781,7 @@ export class TableRoom extends DurableObject<Env> {
         if (!action) throw new Error('bad-action');
         // خلال المهلة بين قرار اللاعب السابق وانتقال الدور (أو كشف أوراق «سوا») لا يُقبل قرار جديد
         // (التسجيلة تنقبل في أي وقت، حتى وقت كشف أوراق سوا)
-        if ((holding(t) || t.sawa) && action.type !== 'qaid' && action.type !== 'kabootClaim') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
+        if ((holding(t) || t.sawa) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
         this.gl(`${this.seatTag(uid)} حركة: ${actionSig(action)}`);
         const r = applyWithEvents(t, action, rng);
         await this.save(r.table);

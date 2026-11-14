@@ -144,33 +144,6 @@ describe('القيد والقطع', () => {
   });
 });
 
-describe('قيد الكبوت', () => {
-  /** صن: المقعد ٠ معه إكة وشايب وبنت ديمن، وإكة وعشرة وشايب سبيت، وإكة وعشرة شريا */
-  function sun(opp1: string, partner = '7H 8H 9H 10H JH QH KH AH', opp3?: string): GameState {
-    const me = 'AD KD QD AS 10S KS AC 10C';
-    const rest = cards('7D 8D 9D JD 10D 7S 8S 9S JS QS 7C 8C 9C JC QC KC').filter((c) => !cards(opp1).some((x) => x.rank === c.rank && x.suit === c.suit));
-    const o3 = opp3 ?? rest.slice(0, 8).map((c) => c.rank + c.suit).join(' ');
-    const s = hokm([me, opp1, partner, o3]);
-    return { ...s, contract: { mode: 'sun', trump: null, buyer: 0, qabaTo: 0 }, initialHands: s.hands.map((h) => [...h]) };
-  }
-
-  it('العشرة معلّقة (وحيدة) عند الخصم: الكبوت مضمون والقيد صحيح', () => {
-    const s = sun('10D 7S 8S 9S JS QS 7C 8C', 'AH KH QH JH 10H 9H 8H 7H', 'KC QC JC 9C 7D 8D 9D JD');
-    expect(kabootGuaranteed(s, 0)).toBe(true);
-    const r = applyAction(s, { type: 'kabootClaim', seat: 0 });
-    expect(r.qaidResult!.correct).toBe(true);
-    expect(r.lastHand!.points[0]).toBe(44);
-  });
-
-  it('العشرة محمية (معها ديمن ثاني): القيد غلط والكبوت للخصم', () => {
-    const s = sun('10D 7D 7S 8S 9S JS QS 7C', 'AH KH QH JH 10H 9H 8H 7H', 'KC QC JC 9C 8C 8D 9D JD');
-    expect(kabootGuaranteed(s, 0)).toBe(false);
-    const r = applyAction(s, { type: 'kabootClaim', seat: 0 });
-    expect(r.qaidResult!.correct).toBe(false);
-    expect(r.lastHand!.points[1]).toBe(44);
-  });
-});
-
 describe('القيد على كبوت', () => {
   it('الفريق ضامن الكبوت والخصم قطع: القيد الصحيح ينحسب كبوت', () => {
     const me = 'AD KD QD AS 10S KS AC 10C';

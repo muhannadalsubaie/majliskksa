@@ -144,9 +144,9 @@ describe('jackaroo', () => {
 describe('jackaroo complex', () => {
   const cx = (marbles: Marble[][], hand: Card[]) => ({ ...setup(marbles, hand), rules: COMPLEX_RULES });
 
-  it('king runs 13 and captures every marble it passes, even one protected on its base', () => {
-    // حجر اللاعب 1 على قاعدته (19) في الطريق، وحجر للاعب 2 مكان الوقوف
-    const s = cx([[track(10)], [track(19)], [track(23)], []], [card('K')]);
+  it('king runs 13 and captures every marble it passes', () => {
+    // حجر للاعب 1 في الطريق (مو على قاعدته)، وحجر للاعب 2 مكان الوقوف
+    const s = cx([[track(10)], [track(15)], [track(23)], []], [card('K')]);
     const runs = movesForCard(s, 0, card('K')).filter((m) => m.kind === 'kingRun');
     expect(runs).toHaveLength(1);
     const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('K'), move: runs[0] }, seededRng(1));
@@ -154,6 +154,12 @@ describe('jackaroo complex', () => {
     expect(after.marbles[1][0]).toEqual(home);
     expect(after.marbles[2][0]).toEqual(home);
     expect(after.lastMove!.captured).toHaveLength(2);
+  });
+
+  it('king cannot jump over or land on a marble just entered on its base', () => {
+    // حجر اللاعب 1 على قاعدته (19) في الطريق: الشايب ما يتخطاه
+    const s = cx([[track(10)], [track(19)], [], []], [card('K')]);
+    expect(movesForCard(s, 0, card('K')).filter((m) => m.kind === 'kingRun')).toHaveLength(0);
   });
 
   it('red jack moves 11, black jack swaps', () => {

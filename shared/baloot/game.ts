@@ -163,7 +163,6 @@ export type Action =
   /** القيد: تسجيلة على لاعب من الفريق الثاني. sawaSeat = اللي ضغط سوا وأوراقه مكشوفة الحين (تحطه الطاولة) */
   | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; sawaSeat?: Seat | null }
   /** القيد: «قيد كبوت» — فريقي ياكل كل الأكلات الباقية مهما لعب الخصم */
-  | { type: 'kabootClaim'; seat: Seat };
 
 export class IllegalAction extends Error {}
 
@@ -699,7 +698,6 @@ export function applyAction(s: GameState, a: Action): GameState {
     case 'declareKind': return applyDeclareKind(s, a.seat, a.kind);
     case 'showProject': return applyShowProject(s, a.seat, a.cards);
     case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null);
-    case 'kabootClaim': return applyKabootClaim(s, a.seat);
   }
 }
 
@@ -919,12 +917,6 @@ function awardRest(s: GameState, seat: Seat): GameState {
 
 // ───── قيد الكبوت ─────
 
-/** تقدر تطالب بقيد كبوت: القيد مفعّل، والصكة شغالة، وفريقك أكل كل الأكلات اللي قبل */
-export function canClaimKaboot(s: GameState, seat: Seat): boolean {
-  if (!s.qaid || s.phase !== 'playing' || s.lastHand || !s.contract) return false;
-  return s.tricksWon[otherTeam(teamOf(seat))] === 0;
-}
-
 /**
  * هل الفريق ضامن كل الأكلات الباقية مهما لعب الخصم؟ (الأوراق مكشوفة للحساب، واللعب بالقوانين)
  * الفريق يختار أحسن ورقة (والشريكين يتعاونون: مثلاً يروح لزميله اللي معه سوا على الباقي)،
@@ -997,16 +989,6 @@ export function kabootGuaranteed(s: GameState, team: Team, budget = 2_000_000): 
     // حساب طويل جداً (نادر): ما نقدر نجزم إنه مضمون
     return false;
   }
-}
-
-/** قيد الكبوت: صحيح = كبوت لفريقك، غلط = كبوت للفريق الثاني (بقوانين الكبوت في الصن والحكم) */
-function applyKabootClaim(s: GameState, seat: Seat): GameState {
-  if (!canClaimKaboot(s, seat)) fail('ما تقدر تطالب بكبوت الحين');
-  const c = s.contract!;
-  const team = teamOf(seat);
-  const correct = kabootGuaranteed(s, team);
-  const winner: Team = correct ? team : otherTeam(team);
-  return kabootResult(s, seat, seat, 'kaboot', winner, correct);
 }
 
 /** نتيجة الكبوت للفريق winner (قيد كبوت، أو قيد على غلطة والفريق ضامن الكبوت) */

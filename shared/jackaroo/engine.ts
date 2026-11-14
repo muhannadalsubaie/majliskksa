@@ -19,7 +19,7 @@
 //  • من أدخل أحجاره الأربعة منطقة الأمان يلعب بأوراقه أحجار شريكه.
 //
 // نسخة "الكمبلكس" (complex: true) تغيّر هذه الأوراق فقط:
-//      شايب: إنزال حجر، أو 13 خطوة **يأكل كل حجر يمر عليه أو يقف عليه** (حتى الحجر المحمي على قاعدته).
+//      شايب: إنزال حجر، أو 13 خطوة **يأكل كل حجر يمر عليه أو يقف عليه** (إلا الحجر المحمي على قاعدته: ما يتخطاه).
 //      ولد أحمر (♥ ♦): 11 خطوة.     ولد أسود (♠ ♣): تبديل.
 //      بنت حمراء: 12 خطوة.     بنت سوداء: اللاعب التالي يحرق ورقة تختارها أنت من أوراقه المقلوبة.
 
@@ -266,11 +266,13 @@ function stepForward(s: JackarooState, ref: MarbleRef, steps: number, burn = fal
   const burned: MarbleRef[] = [];
   for (let k = 1; k <= trackSteps; k++) {
     const pos = (m.pos + k) % L;
+    // الحجر على قاعدته (نزل للتو) ما يُتخطّى ولا يُؤكل — حتى بشايب الكمبلكس
+    if (protectedAt(s, pos)) return null;
     if (burn) {
       // شايب الكمبلكس: كل حجر لغيرك يمر عليه يرجع لبيته (والحجر الأخير يُعامل عند الوقوف)
       const occ = k < trackSteps || target > L - 1 ? occupantAt(s2, pos) : null;
       if (occ && occ.owner !== ref.owner) { s2 = setMarble(s2, occ, { zone: 'home' }); burned.push(occ); }
-    } else if (protectedAt(s, pos)) return null; // لا يُتخطّى ولا يُؤكل الحجر على قاعدته
+    }
   }
   if (target <= L - 1) {
     const pos = (m.pos + steps) % L;

@@ -22,7 +22,10 @@ export const proUntilOf = (subUntil: unknown, giftUntil: unknown) =>
  * تجربة الباقة الاحترافية: قبل فتحها للكل، تطلع بس لهالحسابات (أسماء المستخدمين) ولحساب المطوّر.
  * PRO_OPEN = true يفتحها للجميع.
  */
-export const PRO_OPEN = false;
+export const PRO_OPEN = true;
+
+/** شهر مجاني من الباقة لكل حساب (موجود أو جديد): يتفعّل مرة وحدة أول ما يفتح التطبيق */
+export const PRO_FREE_MONTH_ID = 'profree-2026-11';
 export const PRO_TESTERS: string[] = ['ياسر', 'البرجوازي', 'خالد', 'محمد', 'المطور', 'يوسف', 'Abdulaziz'];
 
 /** حساب المطوّر الرسمي (باسم المستخدم): يستقبل تذاكر الدعم ويرد عليها */
