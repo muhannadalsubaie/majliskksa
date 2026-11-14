@@ -716,8 +716,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const b = await body();
       const proUntil = devAuth ? Date.now() + 86_400_000 : Number((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil ?? 0);
       if (typeof b.hideOnline === 'boolean') {
-        if (b.hideOnline && !isPro(proUntil)) return json({ error: 'pro-only' }, 403);
-        await hub(user.uid).setHidden(b.hideOnline ? proUntil : 0);
+        // إخفاء الظهور انلغى: النسخ القديمة لو طلبت الإخفاء ما يصير شي (الكل يظهر)
+        await hub(user.uid).setHidden(0);
       }
       return json({ hideOnline: await hub(user.uid).isHidden() });
     }

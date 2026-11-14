@@ -87,8 +87,9 @@ export class UserHub extends DurableObject<Env> {
   }
 
   // ───── إخفاء الظهور (الباقة الاحترافية): لين نهاية الاشتراك ─────
+  // إخفاء الظهور انلغى من التطبيق: الكل يظهر (حتى اللي كان مفعّله قبل)
   async isHidden(): Promise<boolean> {
-    return ((await this.ctx.storage.get<number>('hiddenUntil')) ?? 0) > Date.now();
+    return false;
   }
 
   /** until = نهاية الاشتراك (0 = يظهر). يطلع من قائمة المتصلين أو يرجع لها على طول */
