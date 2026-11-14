@@ -130,6 +130,9 @@ describe('القيد والقطع', () => {
     expect(s.trickNo).toBe(2);
     expect(canShowProject(s, 0)).toBe(false);
     expect(canShowProject(s, 1)).toBe(true);
+    // يفرش قبل ما يلعب ورقته في اللفة الثالثة: بعدها يروح عليه
+    const late = s.turn === 1 ? applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] }) : null;
+    if (late) expect(canShowProject(late, 1)).toBe(false);
     s = applyAction(s, { type: 'showProject', seat: 1, cards: cards('9C 8C 7C') });
     expect(s.projects!.winningTeam).toBe(1);
   });

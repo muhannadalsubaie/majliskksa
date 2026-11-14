@@ -707,7 +707,9 @@ export function qaidWinningTeam(s: GameState): Team | null {
 /** القيد: عندك مشروع معلن ما فرشته، والحين اللفة الثانية، ومشروع فريقك هو الأقوى (الأضعف ينلغي وما ينفرش) */
 export function canShowProject(s: GameState, seat: Seat): boolean {
   return kindDeclare(s) && s.phase === 'playing' && !s.lastHand
-    && (s.qaidProjects ?? []).some((p) => p.seat === seat && !p.shown) && qaidSpreadTeam(s) === teamOf(seat);
+    && (s.qaidProjects ?? []).some((p) => p.seat === seat && !p.shown) && qaidSpreadTeam(s) === teamOf(seat)
+    // اللفة الثالثة (الفريق الثاني ياخذ الحق): يفرش قبل ما يلعب ورقته فيها
+    && !(s.trickNo === 2 && s.trick.some((p) => p.seat === seat));
 }
 
 /**
