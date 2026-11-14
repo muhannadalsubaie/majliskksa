@@ -940,6 +940,8 @@ export interface GameView {
   outcome: GameState['outcome'];
   handCounts: number[];
   myHand: Card[];
+  /** أوراقك الثمان كاملة (حتى اللي لعبتها) — تجي بس لما تقدر تفرش مشروعك */
+  myInitial?: Card[];
   balootSeat: Seat | null;
   /** الأكلة اللي انعلن فيها البلوت: يطلع في القراءة بس خلالها */
   balootTrick: number | null;
@@ -1037,6 +1039,7 @@ export function viewFor(t: TableData, uid: string): TableView {
       trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, outcome: g.outcome,
       handCounts: g.hands.map((h) => h.length),
       myHand: mySeat !== null ? g.hands[mySeat] : [],
+      ...(mySeat !== null && canShowProject(g, mySeat) ? { myInitial: g.initialHands[mySeat] } : {}),
       balootSeat: g.balootSeat,
       balootTrick: g.balootTrick ?? null,
       projects: g.trickNo > 0 ? g.projects : null,
