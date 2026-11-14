@@ -4,7 +4,7 @@ import { botAction } from './baloot/bot';
 import {
   type Action, type Bid, type GameState, type Rng, applyAction, availableBids, availableDouble, canDeclareBaloot, canSawa, isDoublingTurn, isLockChoiceTurn,
   canDeclareProject, canWaraq, handOver, legalCardsFor, needsRedeal, newMatch, nextHand, redeal,
-  QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
+  QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
 } from './baloot/game';
 import { type DeclaredProjects, PROJECT_NAMES, compareProjects } from './baloot/projects';
 import { type GameKind, type GameVariant, dominoViewFor, jackarooViewFor, otherActive, otherAutoDelay, runOtherAuto, startOther } from './games';
@@ -752,6 +752,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
     case 'showProject': {
       const p = (after.qaidProjects ?? []).filter((x) => x.seat === action.seat && x.shown).pop();
       events.push(`${who} فرش ${p ? `مشروع ${PROJECT_NAMES[p.kind]}` : 'مشروعه'}: ${action.cards.map(cardLabel).join('، ')}`);
+      // فرش فريق المشروع الأقوى: مشاريع الفريق الثاني تنلغي
+      for (const x of after.qaidProjects ?? []) if (qaidCancelled(after, x) && !qaidCancelled(before, x)) events.push(`أُلغي مشروع ${nameOf(t, x.seat)}`);
       break;
     }
     case 'qaid': {
@@ -789,10 +791,15 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       if (after.lastTrick && after.trickNo !== before.trickNo) {
         events.push(`الأكلة لـ${nameOf(t, after.lastTrick.winner)}`);
       }
-      // القيد مع الإعلان اليدوي: أول اللفة الثانية تنلغي المشاريع الأضعف (ما تنفرش)
-      if (kindDeclare(after) && before.trickNo === 0 && after.trickNo === 1) {
-        const win = qaidWinningTeam(after);
-        for (const p of after.qaidProjects ?? []) if (teamOf(p.seat) !== win) events.push(`أُلغي مشروع ${nameOf(t, p.seat)}`);
+      // القيد مع الإعلان اليدوي: المشاريع اللي فات وقت فرشها تنلغي، ولو فريق المشروع الأقوى ما فرش
+      // في اللفة الثانية يحق للفريق الثاني يفرش في اللفة الثالثة
+      if (kindDeclare(after) && before.trickNo !== after.trickNo) {
+        for (const p of after.qaidProjects ?? []) if (qaidCancelled(after, p) && !qaidCancelled(before, p)) events.push(`أُلغي مشروع ${nameOf(t, p.seat)}`);
+        if (after.trickNo === 2 && qaidSpreadTeam(after) !== null) {
+          for (const p of after.qaidProjects ?? []) if (canShowProject(after, p.seat) && !events.some((e) => e.endsWith(nameOf(t, p.seat)))) {
+            events.push(`${nameOf(t, p.seat)} يقدر يفرش مشروعه`);
+          }
+        }
       }
       // كشف المشروع في اللفة الثانية: أول ما يجي دور صاحبه (قبل ما يلعب ورقته) تُنطق أوراق مشروعه
       // (أو يُعلن إلغاؤه إن كان مشروع الفريق الآخر أقوى)، ويوقف الدور عنده لحظات عشان الكل يشوفه
@@ -1019,8 +1026,8 @@ export function viewFor(t: TableData, uid: string): TableView {
       // مشروع بنفس قوة مشروع أُعلن قبله لا يظهر (يُعلن مشروع الأسبق فقط)
       // القيد مع الإعلان اليدوي: المشروع ينكشف أول ما يفرشه صاحبه (أوراقه قدام الكل)، والإلغاء بعد ما تنحسب المشاريع
       declared: kindDeclare(g) ? [
-        // المشاريع الأضعف (الفريق الثاني مشروعه أقوى): تنلغي من اللفة الثانية وما تنفرش
-        ...(g.trickNo >= 1 ? (g.qaidProjects ?? []).filter((p) => !p.shown && teamOf(p.seat) !== qaidWinningTeam(g))
+        // المشاريع اللي انلغت (فات وقت فرشها، أو فرش فريق المشروع الأقوى)
+        ...(g.trickNo >= 1 ? (g.qaidProjects ?? []).filter((p) => qaidCancelled(g, p))
           .map((p) => ({ seat: p.seat, kinds: [PROJECT_NAMES[p.kind]], cards: undefined, faces: [] as Card[], cancelled: true as const })) : []),
         ...(g.qaidProjects ?? []).filter((p) => p.shown && p.cards).map((p) => {
         // المفروش ينكشف قدام الكل على طول؛ «أُلغي» بس بعد ما تنحسب المشاريع ويطلع مشروع الفريق الثاني أقوى

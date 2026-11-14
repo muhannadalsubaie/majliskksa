@@ -117,6 +117,23 @@ describe('القيد والقطع', () => {
     expect(canShowProject(s, 1)).toBe(false);
   });
 
+  it('لو ما فرش فريق المشروع الأقوى في اللفة الثانية، يفرش الفريق الثاني في اللفة الثالثة', () => {
+    const base = hokm(['AH KH QH 7S 8D', '9C 8C 7C 8S 9D', '9H 10H 10C JC 7D', 'JH 9S KC QC 10D'], { manualProjects: true });
+    let s = applyAction(base, { type: 'declareKind', seat: 0, kind: 'sira' });
+    s = play(s, 0, '7S');
+    s = applyAction(s, { type: 'declareKind', seat: 1, kind: 'sira' });
+    for (const [seat, c] of [[1, '8S'], [2, '10C'], [3, '9S']] as [Seat, string][]) s = play(s, seat, c);
+    expect(canShowProject(s, 1)).toBe(false);
+    // اللفة الثانية: صاحب السرا الأقوى (المقعد ٠) ما فرش
+    const lead = s.turn;
+    for (let k = 0; k < 4; k++) { const seat = ((lead + k) % 4) as Seat; s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] }); }
+    expect(s.trickNo).toBe(2);
+    expect(canShowProject(s, 0)).toBe(false);
+    expect(canShowProject(s, 1)).toBe(true);
+    s = applyAction(s, { type: 'showProject', seat: 1, cards: cards('9C 8C 7C') });
+    expect(s.projects!.winningTeam).toBe(1);
+  });
+
   it('أوراق المشروع', () => {
     expect(projectFromCards(cards('9S 10S JS QS'), 'hokm')!.kind).toBe('fifty');
     expect(projectFromCards(cards('AS AH AC AD'), 'sun')!.kind).toBe('fourHundred');

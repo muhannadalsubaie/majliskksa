@@ -706,8 +706,30 @@ export function qaidWinningTeam(s: GameState): Team | null {
 
 /** القيد: عندك مشروع معلن ما فرشته، والحين اللفة الثانية، ومشروع فريقك هو الأقوى (الأضعف ينلغي وما ينفرش) */
 export function canShowProject(s: GameState, seat: Seat): boolean {
-  return kindDeclare(s) && s.phase === 'playing' && s.trickNo === 1 && !s.lastHand
-    && (s.qaidProjects ?? []).some((p) => p.seat === seat && !p.shown) && qaidWinningTeam(s) === teamOf(seat);
+  return kindDeclare(s) && s.phase === 'playing' && !s.lastHand
+    && (s.qaidProjects ?? []).some((p) => p.seat === seat && !p.shown) && qaidSpreadTeam(s) === teamOf(seat);
+}
+
+/**
+ * مين يحق له يفرش الحين: في اللفة الثانية فريق المشروع الأقوى. لو ما فرش أحد منهم في اللفة الثانية،
+ * يحق للفريق الثاني يفرش في اللفة الثالثة.
+ */
+export function qaidSpreadTeam(s: GameState): Team | null {
+  const win = qaidWinningTeam(s);
+  if (win === null) return null;
+  if (s.trickNo === 1) return win;
+  const winnerSpread = (s.qaidProjects ?? []).some((p) => p.shown && teamOf(p.seat) === win);
+  if (s.trickNo === 2 && !winnerSpread) return otherTeam(win);
+  return null;
+}
+
+/** مشروع معلن انلغى (ما ينفرش): فات وقته، أو فرش فريق المشروع الأقوى */
+export function qaidCancelled(s: GameState, p: { seat: Seat; shown?: boolean }): boolean {
+  if (p.shown || s.trickNo < 1) return false;
+  const win = qaidWinningTeam(s);
+  if (teamOf(p.seat) === win) return s.trickNo >= 2;
+  const winnerSpread = (s.qaidProjects ?? []).some((x) => x.shown && teamOf(x.seat) === win);
+  return winnerSpread || s.trickNo >= 3;
 }
 
 function applyShowProject(s: GameState, seat: Seat, cards: Card[]): GameState {
@@ -727,6 +749,8 @@ function applyShowProject(s: GameState, seat: Seat, cards: Card[]): GameState {
   const declared = prev
     ? s.declared.map((d) => (d.seat === seat ? { seat, projects: [...d.projects, got!] } : d))
     : [...s.declared, { seat, projects: [got as Project] }];
+  // فرش في اللفة الثالثة (فريق المشروع الأقوى ما فرش): المشاريع تنحسب من جديد بعد ما انحسمت اللفة الثانية
+  if (s.trickNo >= 2) return { ...s, qaidProjects, declared, projects: resolveProjects(declared, nextSeat(s.dealer), s.contract!.mode) };
   return { ...s, qaidProjects, declared };
 }
 
