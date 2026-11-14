@@ -908,24 +908,51 @@ export function canClaimKaboot(s: GameState, seat: Seat): boolean {
  * الفريق يختار أحسن ورقة (والشريكين يتعاونون: مثلاً يروح لزميله اللي معه سوا على الباقي)،
  * والخصم يجرب كل ورقة مسموحة له. الورقة المعلّقة (مثل عشرة وحيدة عند الخصم) تنجبر تنزل.
  */
-export function kabootGuaranteed(s: GameState, team: Team, budget = 3_000_000): boolean {
+const SUIT_IDS = ['S', 'H', 'C', 'D'];
+const RANK_IDS = ['A', 'K', 'Q', 'J', '10', '9', '8', '7'];
+export function kabootGuaranteed(s: GameState, team: Team, budget = 2_000_000): boolean {
   const c = s.contract!;
   const memo = new Map<string, boolean>();
   let nodes = 0;
-  const key = (hands: Card[][], trick: PlayedCard[], turn: Seat) =>
-    hands.map((h) => h.map((x) => x.rank + x.suit).sort().join('')).join('|') + '#' + trick.map((p) => p.seat + p.card.rank + p.card.suit).join('') + '#' + turn;
+  // رقم لكل ورقة (للمفتاح السريع)
+  const id = (x: Card) => SUIT_IDS.indexOf(x.suit) * 8 + RANK_IDS.indexOf(x.rank);
+  const str = (x: Card) => cardStrength(x, c.mode, c.trump);
+  const mask = (h: Card[]) => h.reduce((m, x) => m | (1 << id(x)), 0) >>> 0;
   const locked = lockedSeat(s);
+  /**
+   * أوراق متساوية: من نفس النوع في نفس اليد وما بينها بالقوة أي ورقة باقية مع غيره — نجرب وحدة منها بس
+   * (الأكلة تحسب مين ياخذها، والأبناط ما تهم هنا)
+   */
+  const distinct = (legal: Card[], hands: Card[][], turn: Seat, trick: PlayedCard[]): Card[] => {
+    // اللي مع الباقين، واللي على الأرض الحين (لو ورقة على الأرض بين ورقتين، ما هي متساوية)
+    const others = [...hands.filter((_, i) => i !== turn).flat(), ...trick.map((p) => p.card)];
+    const out: Card[] = [];
+    const bySuit = new Map<string, Card[]>();
+    for (const x of legal) bySuit.set(x.suit, [...(bySuit.get(x.suit) ?? []), x]);
+    for (const [suit, list] of bySuit) {
+      const sorted = [...list].sort((a, b) => str(b) - str(a));
+      const otherStr = others.filter((o) => o.suit === suit).map(str);
+      let prev: Card | null = null;
+      for (const x of sorted) {
+        if (prev && !otherStr.some((v) => v < str(prev!) && v > str(x))) continue;
+        out.push(x);
+        prev = x;
+      }
+    }
+    return out;
+  };
   const go = (hands: Card[][], trick: PlayedCard[], turn: Seat, done: number): boolean => {
     if (++nodes > budget) throw new Error('budget');
     if (done >= 8) return true;
-    const k = key(hands, trick, turn);
+    const k = hands.map(mask).join(',') + '#' + trick.map((p) => p.seat * 32 + id(p.card)).join('.') + '#' + turn;
     const hit = memo.get(k);
     if (hit !== undefined) return hit;
     const outstanding = hands.filter((_, i) => i !== turn).flat();
-    let legal = legalCards({ mode: c.mode, trump: c.trump, trick, hand: hands[turn], seat: turn, lockedSeat: locked, outstanding });
+    const all = legalCards({ mode: c.mode, trump: c.trump, trick, hand: hands[turn], seat: turn, lockedSeat: locked, outstanding });
+    let legal = distinct(all, hands, turn, trick);
     const mine = teamOf(turn) === team;
-    // فريقنا: الأقوى أول (أسرع وصول لطريق مضمون)
-    if (mine) legal = [...legal].sort((a, b) => cardStrength(b, c.mode, c.trump) - cardStrength(a, c.mode, c.trump));
+    // فريقنا: الأقوى أول (أسرع وصول لطريق مضمون)؛ الخصم: الأقوى أول بعد (أسرع كسر للضمان)
+    legal = legal.sort((a, b) => str(b) - str(a));
     let result = !mine;
     for (const card of legal) {
       const nh = hands.map((h, i) => (i === turn ? h.filter((x) => !sameCard(x, card)) : h));
