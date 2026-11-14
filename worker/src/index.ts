@@ -544,6 +544,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const tokens = await hub(friend).pushTokens();
       if (!online && !tokens.length) return json({ error: 'offline' }, 400);
       const tableId = inviteFriendMatch[1];
+      // دعوة لنفس الشخص مرة وحدة كل ١٠ دقائق (مدة صلاحية الدعوة)
+      const wait = await hub(user.uid).inviteCooldown(friend);
+      if (wait > 0) return json({ error: 'invite-wait', minutes: Math.ceil(wait / 60) }, 429);
       // يمكن أن تحجز الدعوة مقعداً محدداً (من شاشة المقاعد)
       const seat = typeof b.seat === 'number' ? b.seat : undefined;
       const toName = await usernameOf(friend).catch(() => '');

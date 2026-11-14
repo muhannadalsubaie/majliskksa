@@ -235,6 +235,21 @@ export class UserHub extends DurableObject<Env> {
     await this.ctx.storage.put('pushTokens', list);
   }
 
+  /**
+   * دعوة لنفس الشخص مرة وحدة كل ١٠ دقائق (مدة صلاحية الدعوة): يرجع كم ثانية باقية قبل ما تقدر ترسل له،
+   * أو ٠ ويسجّل الإرسال الحين
+   */
+  async inviteCooldown(to: string): Promise<number> {
+    const sent = (await this.ctx.storage.get<Record<string, number>>('invSent')) ?? {};
+    const now = Date.now();
+    const left = (sent[to] ?? 0) + INVITE_TTL_MS - now;
+    if (left > 0) return Math.ceil(left / 1000);
+    for (const [u, at] of Object.entries(sent)) if (now - at >= INVITE_TTL_MS) delete sent[u];
+    sent[to] = now;
+    await this.ctx.storage.put('invSent', sent);
+    return 0;
+  }
+
   async pushInvite(invite: TableInvite): Promise<void> {
     const invites = (await this.invitesNow()).filter((i) => i.tableId !== invite.tableId);
     invites.push(invite);
