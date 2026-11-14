@@ -327,23 +327,20 @@ function applyWaraq(s: GameState, seat: Seat, call: boolean): GameState {
 }
 
 /**
- * توزيع تجريبي (إداري): كل لاعب من الأربعة أوراقه الخمس الأولى فيها مشروع — واحد مية وواحد خمسين واثنين سرا،
- * وكل جولة يدور ترتيبهم (n = رقم الجولة). الباقي عشوائي زي ما هو.
+ * توزيع تجريبي (إداري): كل لاعب من الأربعة أوراقه الخمس الأولى فيها سرا (إكة وشايب وبنت من نوع واحد).
+ * الولد يروح للاعب ثاني عشان ما تكبر السرا وتصير خمسين. الباقي عشوائي زي ما هو.
  */
-export function rigProjectsDeal(s: GameState, n = 0): GameState {
+export function rigProjectsDeal(s: GameState): GameState {
   const suits = ['S', 'H', 'C', 'D'] as const;
-  const runs = [['A', 'K', 'Q', 'J', '10'], ['A', 'K', 'Q', 'J'], ['A', 'K', 'Q'], ['A', 'K', 'Q']];
   const all = [...s.hands.flat(), ...(s.qaba ? [s.qaba] : []), ...s.stock];
   if (all.length !== 32 || s.hands.some((h) => h.length !== 5)) return s;
-  const used = new Set<Card>();
-  const hands: Card[][] = [0, 1, 2, 3].map((seat) => {
-    const suit = suits[seat], run = runs[(seat + n) % 4];
-    const mine = all.filter((c) => c.suit === suit && run.includes(c.rank));
-    mine.forEach((c) => used.add(c));
-    return mine;
-  });
+  const pick = (suit: string, rank: string) => all.find((c) => c.suit === suit && c.rank === rank)!;
+  const hands: Card[][] = [0, 1, 2, 3].map((seat) => [
+    pick(suits[seat], 'A'), pick(suits[seat], 'K'), pick(suits[seat], 'Q'),
+    pick(suits[(seat + 1) % 4], 'J'), pick(suits[(seat + 2) % 4], '7'),
+  ]);
+  const used = new Set(hands.flat());
   const rest = all.filter((c) => !used.has(c));
-  for (const h of hands) while (h.length < 5) h.push(rest.shift()!);
   return { ...s, hands, qaba: rest[0], stock: rest.slice(1) };
 }
 
