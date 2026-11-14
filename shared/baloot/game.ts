@@ -685,7 +685,7 @@ export function applyAction(s: GameState, a: Action): GameState {
 
 /** القيد: أنواع المشاريع اللي تقدر تعلنها الحين (اللفة الأولى قبل ما تلعب ورقتك) */
 export function declarableKinds(s: GameState, seat: Seat): ProjectKind[] {
-  if (!kindDeclare(s) || s.phase !== 'playing' || s.trickNo !== 0 || s.lastHand || s.trick.some((p) => p.seat === seat)) return [];
+  if (!kindDeclare(s) || s.phase !== 'playing' || s.trickNo !== 0 || s.lastHand || s.turn !== seat || s.trick.some((p) => p.seat === seat)) return [];
   const kinds: ProjectKind[] = ['sira', 'fifty', 'hundred'];
   if (s.contract?.mode === 'sun') kinds.push('fourHundred');
   return kinds;
