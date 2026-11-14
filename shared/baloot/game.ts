@@ -326,6 +326,27 @@ function applyWaraq(s: GameState, seat: Seat, call: boolean): GameState {
   };
 }
 
+/**
+ * توزيع تجريبي (إداري): كل لاعب من الأربعة أوراقه الخمس الأولى فيها مشروع — واحد مية وواحد خمسين واثنين سرا،
+ * وكل جولة يدور ترتيبهم (n = رقم الجولة). الباقي عشوائي زي ما هو.
+ */
+export function rigProjectsDeal(s: GameState, n = 0): GameState {
+  const suits = ['S', 'H', 'C', 'D'] as const;
+  const runs = [['A', 'K', 'Q', 'J', '10'], ['A', 'K', 'Q', 'J'], ['A', 'K', 'Q'], ['A', 'K', 'Q']];
+  const all = [...s.hands.flat(), ...(s.qaba ? [s.qaba] : []), ...s.stock];
+  if (all.length !== 32 || s.hands.some((h) => h.length !== 5)) return s;
+  const used = new Set<Card>();
+  const hands: Card[][] = [0, 1, 2, 3].map((seat) => {
+    const suit = suits[seat], run = runs[(seat + n) % 4];
+    const mine = all.filter((c) => c.suit === suit && run.includes(c.rank));
+    mine.forEach((c) => used.add(c));
+    return mine;
+  });
+  const rest = all.filter((c) => !used.has(c));
+  for (const h of hands) while (h.length < 5) h.push(rest.shift()!);
+  return { ...s, hands, qaba: rest[0], stock: rest.slice(1) };
+}
+
 /** توزيع بقية الأوراق: ورقة الأرض لصاحبها، والباقي حتى يصبح مع كل لاعب ثماني أوراق، ثم يبدأ اللعب */
 function dealRest(s: GameState): GameState {
   const contract = s.contract!;

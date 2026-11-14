@@ -1,0 +1,33 @@
+# توزيع تجريبي: كل اللاعبين الأربعة يجيهم مشروع لعدد جولات في طاولة لاعب معيّن — Actions ← Rig projects ← Run workflow
+name: Rig projects
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: اسم لاعب في الطاولة (أو صاحب الطاولة الثابتة)
+        required: true
+      count:
+        description: عدد الجولات (0 = إلغاء)
+        required: false
+        default: '3'
+
+permissions:
+  contents: read
+
+jobs:
+  rig:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rig
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RIG_USER: ${{ inputs.username }}
+          COUNT: ${{ inputs.count }}
+        shell: bash -eo pipefail {0}
+        run: node scripts/rig-projects.mjs | tee -a $GITHUB_STEP_SUMMARY

@@ -3,7 +3,7 @@ import { usernameKey } from '../../shared/username';
 import { DurableObject } from 'cloudflare:workers';
 import type { Card, Rank, Seat, Suit } from '../../shared/baloot/cards';
 import { RANKS, SUITS } from '../../shared/baloot/cards';
-import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
+import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor, rigProjectsDeal } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
@@ -292,7 +292,7 @@ export class TableRoom extends DurableObject<Env> {
    */
   /** توزيع جديد: الأكات (لو مطلوبة) ثم تجربة التعادل (لو هالطاولة فيها الأربعة ولسا ما انلعبت) */
   private async rigDeal(t0: TableData): Promise<TableData> {
-    let t = await this.rigAces(t0);
+    let t = await this.rigProjects(await this.rigAces(t0));
     const g = t.game;
     if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
     // توزيع جديد: أي تجربة سابقة في هالطاولة خلصت
@@ -307,6 +307,22 @@ export class TableRoom extends DurableObject<Env> {
     await hub.setNote(`used ${new Date().toISOString()}`);
     console.log('tie rig applied');
     return { ...t, tieRig: true, game: rigTieDeal(g) };
+  }
+
+  /** طلب إداري: طاولة فيها هاللاعب (أو طاولته الثابتة) — كل الأربعة يجيهم مشروع لعدد جولات محدد، وبعدها التوزيع عشوائي */
+  private async rigProjects(t: TableData): Promise<TableData> {
+    const g = t.game;
+    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
+    const hub = this.env.HUBS.get(this.env.HUBS.idFromName('__rig_projects__'));
+    const note = await hub.getNote().catch(() => '');
+    if (!note) return t;
+    const [key, left] = note.split('|');
+    const n = Number(left) || 0;
+    const here = t.seats.some((m) => m && !m.isBot && usernameKey(m.username) === key) || (!!t.pinned && usernameKey(t.pinned.ownerName) === key);
+    if (!key || n <= 0 || !here) return t;
+    await hub.setNote(n > 1 ? `${key}|${n - 1}` : '');
+    console.log('rig projects applied', n);
+    return { ...t, game: rigProjectsDeal(g, n) };
   }
 
   private async rigAces(t: TableData): Promise<TableData> {
