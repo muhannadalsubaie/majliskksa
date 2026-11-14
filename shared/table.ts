@@ -70,6 +70,8 @@ export interface TableData {
   qaid?: boolean;
   /** زر «سوا» مقفل في هالمباراة (خيار المالك قبل البداية) */
   sawaOff?: boolean;
+  /** ترتيب دخول الحاضرين (الأقدم أول): لو غادر المالك تنتقل الملكية للأقدم */
+  joinOrder?: string[];
   /** مقاعد المشتركين وقت بداية المباراة (زر «ورق» متاح لهم حتى لو مو دورهم) */
   proSeats?: number[];
   /** تجربة التعادل جارية في هالصكة (توزيع محسوب + توجيه كل لاعب بدوره) */
@@ -221,7 +223,7 @@ export function newTable(
   return {
     id, ownerUid: owner.uid, isPrivate, createdAt: now, kind, variant,
     seats: [{ uid: owner.uid, username: owner.username, isBot: false }, null, null, null],
-    spectators: [], paid: [owner.uid], game: null, botCount: 0,
+    spectators: [], paid: [owner.uid], game: null, botCount: 0, joinOrder: [owner.uid],
   };
 }
 
@@ -304,6 +306,10 @@ export function join(t: TableData, user: { uid: string; username: string }, invi
   const reserved = inv?.seat !== undefined && !hasGame(t) && t.seats[inv.seat] === null ? inv.seat : -1;
   const free = hasGame(t) ? -1 : reserved >= 0 ? reserved : t.seats.findIndex((m) => m === null);
   const member: Member = { uid: user.uid, username: user.username, isBot: false };
+  // يدخل آخر الترتيب (اللي طلع ورجع يصير الأحدث)
+  // (طاولة قديمة بدون ترتيب: نبدأه بالحاضرين الحين — المالك، ثم الجالسين، ثم المشاهدين)
+  const known = t.joinOrder ?? [t.ownerUid, ...t.seats.filter((m): m is Member => !!m && !m.isBot).map((m) => m.uid), ...t.spectators.map((m) => m.uid)];
+  t = { ...t, joinOrder: [...new Set(known)].filter((u) => u !== user.uid).concat(user.uid) };
   // الدعوة: عملتها تنخصم من صاحبها الحين (لما يدخل المدعو فعلاً)، والمدعو يدخل مجاناً
   const invitedBy = inv?.by && inv.by !== user.uid ? inv.by : undefined;
   if (free >= 0) {
@@ -359,9 +365,13 @@ export function leave(t0: TableData, uid: string, rng: () => number = Math.rando
       table = { ...t, seats };
     }
   }
-  // غادر المالك: تنتقل الملكية لأول لاعب حقيقي جالس، وإلا لأقدم مشاهد
+  table = { ...table, joinOrder: (table.joinOrder ?? []).filter((u) => u !== uid) };
+  // غادر المالك: تنتقل الملكية للأقدم دخولاً بعده (لاعب أو مشاهد)، ثم اللي بعده، وهكذا
   if (uid === t.ownerUid) {
-    const heir = table.seats.find((m) => m && !m.isBot) ?? table.spectators[0];
+    const present = [...table.seats.filter((m): m is Member => !!m && !m.isBot), ...table.spectators];
+    const byOrder = (table.joinOrder ?? []).map((u) => present.find((m) => m.uid === u)).find(Boolean);
+    // طاولات قديمة بدون ترتيب: أول لاعب جالس، وإلا أقدم مشاهد
+    const heir = byOrder ?? table.seats.find((m) => m && !m.isBot) ?? table.spectators[0];
     if (heir) return { table: { ...table, ownerUid: heir.uid }, botReplaced, newOwner: heir.username };
   }
   return { table, botReplaced };
