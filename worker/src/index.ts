@@ -710,7 +710,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (pathname === '/support/list' && request.method === 'POST') {
       const b = await body();
       const dev = await isDev();
-      const tickets = await support().supportList(b.all === true && dev ? undefined : user.uid);
+      const all = b.all === true && dev;
+      // قائمة المطور: التذاكر المغلقة تنشال منها (صاحبها يشوفها «مغلقة» في تذاكره)
+      const tickets = (await support().supportList(all ? undefined : user.uid)).filter((t) => !all || t.status !== 'closed');
       return json({ tickets, dev });
     }
     // صورة مرفقة (لصاحب التذكرة أو المطور)
