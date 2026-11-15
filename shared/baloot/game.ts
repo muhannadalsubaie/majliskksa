@@ -852,10 +852,13 @@ function teamProjectAbnat(s: GameState, team: Team): number {
 }
 
 /** زر سوا: مع القيد يطلع كل ما بديت الأكلة (والغلط يمسكه الخصم)، وبدونه لو سوا مضمونة */
+/** «سوا» ما يطلع إلا في آخر ثلاث أوراق كحد أقصى (في كل الحالات) */
+export const SAWA_MAX_CARDS = 3;
+
 export function sawaAvailable(s: GameState, seat: Seat): boolean {
   if (s.noSawa) return false;
   if (!s.qaid) return canSawa(s, seat);
-  return s.phase === 'playing' && s.turn === seat && s.trick.length === 0 && !!s.contract && s.hands[seat].length >= 2 && !s.lastHand;
+  return s.phase === 'playing' && s.turn === seat && s.trick.length === 0 && !!s.contract && s.hands[seat].length >= 2 && s.hands[seat].length <= SAWA_MAX_CARDS && !s.lastHand;
 }
 
 /**
@@ -867,7 +870,7 @@ export function sawaAvailable(s: GameState, seat: Seat): boolean {
 export function canSawa(s: GameState, seat: Seat): boolean {
   if (s.phase !== 'playing' || s.turn !== seat || s.trick.length > 0 || !s.contract) return false;
   const mine = s.hands[seat];
-  if (mine.length < 2) return false;
+  if (mine.length < 2 || mine.length > SAWA_MAX_CARDS) return false;
   const mode = s.contract.mode;
   const trump = mode === 'hokm' ? s.contract.trump ?? null : null;
   const str = (c: Card) => cardStrength(c, mode, trump);

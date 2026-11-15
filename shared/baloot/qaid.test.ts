@@ -80,8 +80,11 @@ describe('القيد والقطع', () => {
     expect(s.declared).toHaveLength(1);
   });
 
-  it('سوا مع القيد: الزر يطلع كل ما تبدأ الأكلة، وسوا الغلط تنمسك', () => {
-    const s = hokm(H);
+  it('سوا مع القيد: الزر يطلع في آخر ثلاث أوراق بس، وسوا الغلط تنمسك', () => {
+    const full = hokm(H);
+    // أكثر من ثلاث أوراق: ما يطلع زر سوا
+    expect(full.hands[0].length > 3 ? sawaAvailable(full, 0) : false).toBe(false);
+    const s = { ...full, hands: full.hands.map((h) => h.slice(0, 3)) };
     expect(sawaAvailable(s, 0)).toBe(true);
     const r = applyAction(s, { type: 'qaid', seat: 1, target: 0, kind: 'badSawa', sawaSeat: 0 });
     expect(r.qaidResult!.correct).toBe(true);
