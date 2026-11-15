@@ -38,6 +38,7 @@ type ClientMessage =
   | { type: 'addBot'; seat: number }
   | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean }
   | { type: 'setPassword'; password?: unknown }
+  | { type: 'autoLast'; on?: unknown }
   | { type: 'turnLimit'; turnLimit?: number }
   | { type: 'leave' }
   | { type: 'replace'; seat: number; uid: string }
@@ -847,6 +848,14 @@ export class TableRoom extends DurableObject<Env> {
         await this.save(next);
         this.broadcast(events, undefined, voices);
         await this.publish(next);
+        break;
+      }
+      case 'autoLast': {
+        // إعدادات اللعب: السحب التلقائي للورقة الأخيرة (مفعّل افتراضياً)
+        const off = msg.on === false;
+        const list = (t.manualLast ?? []).filter((u) => u !== uid);
+        if (off) list.push(uid);
+        if (list.length !== (t.manualLast ?? []).length || off !== (t.manualLast ?? []).includes(uid)) await this.save({ ...t, manualLast: list });
         break;
       }
       case 'setPassword': {
