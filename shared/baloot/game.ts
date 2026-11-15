@@ -129,6 +129,8 @@ export interface GameState {
   qaidProjects?: { seat: Seat; kind: ProjectKind; shown?: boolean; ok?: boolean; cards?: Card[] }[];
   /** آخر تسجيلة انحسمت فيها الصكة */
   qaidResult?: { by: Seat; target: Seat; kind: QaidKind; correct: boolean };
+  /** القيد: النقاط قبل حساب الصكة اللي خلصت للحين (التسجيلة بعد آخر أكلة تنحسب منها) */
+  qaidLate?: [number, number];
 }
 
 /** غلطات اللعب: ما طلع بالحكم، ما دق بالحكم، قاطع، تربيع بحكم مقفل */
@@ -138,7 +140,7 @@ export type QaidKind = FoulKind | 'badProject' | 'badSawa' | 'kaboot';
 export const QAID_NAMES: Record<QaidKind, string> = {
   noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط', kaboot: 'كبوت',
 };
-export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badProject', 'badSawa'];
+export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badSawa'];
 /** «قيد كبوت»: الفريق ضامن كل الأكلات الباقية (حتى لو الضمان مشترك بين اللاعبين) */
 const isQaidKind = (k: unknown): k is QaidKind => typeof k === 'string' && (QAID_KINDS as string[]).includes(k);
 export { isQaidKind };
@@ -588,12 +590,7 @@ function foulOf(s: GameState, seat: Seat, card: Card): FoulKind | null {
 function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   if (!playableCardsFor(s, seat).some((c) => sameCard(c, card))) fail('ورقة غير مسموحة');
   const foul = s.qaid ? foulOf(s, seat, card) : null;
-  if (foul) {
-    // الفريق الثاني (اللي غلطوا عليه) كان ضامن الكبوت قبل الغلطة؟ أكل كل الأكلات للحين وضامن الباقي
-    const victim = otherTeam(teamOf(seat));
-    const kaboot = s.tricksWon[teamOf(seat)] === 0 && kabootGuaranteed(s, victim);
-    s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo, ...(kaboot ? { kaboot } : {}) }] };
-  }
+  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo }] };
   const c = s.contract!;
   const hands = s.hands.map((h, i) => (i === seat ? h.filter((x) => !sameCard(x, card)) : h));
   const trick = [...s.trick, { seat, card }];
@@ -666,7 +663,8 @@ function finishHand(s: GameState): GameState {
   });
   const scores: [number, number] = [s.scores[0] + result.points[0], s.scores[1] + result.points[1]];
   const outcome = matchOutcome(scores, result.gahwaWinner);
-  return { ...s, scores, lastHand: result, outcome, phase: outcome.status === 'won' ? 'matchOver' : s.phase };
+  // القيد والقطع: بعد آخر أكلة تبقى التسجيلة متاحة (عشر ثواني في الطاولة) — نحفظ النقاط قبل الصكة عشان تنحسب من جديد
+  return { ...s, scores, lastHand: result, outcome, phase: outcome.status === 'won' ? 'matchOver' : s.phase, ...(s.qaid ? { qaidLate: [...s.scores] as [number, number] } : {}) };
 }
 
 /** هل انتهت الصكة وتنتظر توزيع الصكة التالية؟ */
@@ -679,7 +677,8 @@ export function nextHand(s: GameState, rng: Rng): GameState {
 }
 
 export function applyAction(s: GameState, a: Action): GameState {
-  if (s.phase === 'matchOver') fail('انتهت المباراة');
+  // التسجيلة بعد آخر أكلة تنقبل حتى لو الصكة خلّصت المباراة (تنحسب من جديد)
+  if (s.phase === 'matchOver' && !(a.type === 'qaid' && s.qaidLate)) fail('انتهت المباراة');
   switch (a.type) {
     case 'bid': return applyBid(s, a.seat, a.bid);
     case 'double': return applyDouble(s, a.seat, a.locked);
@@ -737,8 +736,11 @@ export function qaidWinningTeam(s: GameState): Team | null {
 
 /** القيد: عندك مشروع معلن ما فرشته، والحين اللفة الثانية، ومشروع فريقك هو الأقوى (الأضعف ينلغي وما ينفرش) */
 export function canShowProject(s: GameState, seat: Seat): boolean {
-  return kindDeclare(s) && s.phase === 'playing' && !s.lastHand
-    && (s.qaidProjects ?? []).some((p) => p.seat === seat && !p.shown) && qaidSpreadTeam(s) === teamOf(seat)
+  const pending = (s.qaidProjects ?? []).find((p) => p.seat === seat && !p.shown);
+  // اللي أعلن مشروع ما هو معه: ما يطلع له زر الفرش
+  const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
+  return kindDeclare(s) && s.phase === 'playing' && !s.lastHand && !!pending && !!s.contract
+    && autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) !== null && qaidSpreadTeam(s) === teamOf(seat)
     // اللفة الثالثة (الفريق الثاني ياخذ الحق): يفرش قبل ما يلعب ورقته فيها
     && !(s.trickNo === 2 && s.trick.some((p) => p.seat === seat));
 }
@@ -793,7 +795,9 @@ function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {
 
 /** القيد: تقدر تسجّل (الصكة شغالة بعد الشراء)، وعلى مين */
 export function qaidTargets(s: GameState, seat: Seat): Seat[] {
-  if (!s.qaid || s.phase !== 'playing' || s.lastHand) return [];
+  // بعد آخر أكلة: التسجيلة متاحة لين تبدأ الصكة اللي بعدها (مرة وحدة)
+  const late = !!s.lastHand && !!s.qaidLate && !s.qaidResult;
+  if (!s.qaid || (s.phase !== 'playing' && !(late && s.phase === 'matchOver')) || (s.lastHand && !late)) return [];
   return ([0, 1, 2, 3] as Seat[]).filter((x) => teamOf(x) !== teamOf(seat));
 }
 
@@ -818,9 +822,6 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
   const c = s.contract!;
   const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
   const projectPoints = abnatToPoints(teamProjectAbnat(s, winner)) + (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === winner ? BALOOT_POINTS : 0);
-  // القيد على كبوت: غلط الخصم والفريق المسجّل كان ضامن الكبوت — ينحسب كبوت بقوانينه (بدون مضاعفة الدبل)
-  const onKaboot = correct && (s.fouls ?? []).some((f) => f.seat === target && f.kind === kind && f.kaboot);
-  if (onKaboot) return kabootResult(s, seat, target, kind, winner);
   const base = c.mode === 'sun' ? 26 : 16;
   const points: [number, number] = [0, 0];
   points[winner] = base * s.doubling.level + projectPoints;
@@ -830,12 +831,14 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
     points, cardAbnat: [...s.cardAbnat], projectPoints: credited,
     buyerFailed: winner !== teamOf(c.buyer), kaboot: null, gahwaWinner: s.doubling.gahwa ? winner : null,
   };
-  const scores: [number, number] = [s.scores[0] + points[0], s.scores[1] + points[1]];
+  // تسجيلة بعد آخر أكلة: نتيجة الصكة تنحسب من جديد بدل اللي انحسبت
+  const base0 = s.qaidLate ?? s.scores;
+  const scores: [number, number] = [base0[0] + points[0], base0[1] + points[1]];
   const outcome = matchOutcome(scores, lastHand.gahwaWinner);
   return {
-    ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved,
+    ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved, qaidLate: undefined,
     qaidResult: { by: seat, target, kind, correct },
-    phase: outcome.status === 'won' ? 'matchOver' : s.phase,
+    phase: outcome.status === 'won' ? 'matchOver' : 'playing',
   };
 }
 
@@ -999,26 +1002,3 @@ export function kabootGuaranteed(s: GameState, team: Team, budget = 2_000_000): 
   }
 }
 
-/** نتيجة الكبوت للفريق winner (قيد كبوت، أو قيد على غلطة والفريق ضامن الكبوت) */
-function kabootResult(s: GameState, by: Seat, target: Seat, kind: QaidKind, winner: Team, correct = true): GameState {
-  const c = s.contract!;
-  const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
-  // الكبوت: نقاطه ومشاريع صاحبه بس، وما يتضاعف بالدبل (نفس قوانين الكبوت العادية)
-  const projectPoints = abnatToPoints(teamProjectAbnat(s, winner)) + (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === winner ? BALOOT_POINTS : 0);
-  const base = c.mode === 'sun' ? RULES.sunKabootPoints : RULES.hokmKabootPoints;
-  const points: [number, number] = [0, 0];
-  points[winner] = base + projectPoints;
-  const credited: [number, number] = [0, 0];
-  credited[winner] = projectPoints;
-  const lastHand: HandScore = {
-    points, cardAbnat: [...s.cardAbnat], projectPoints: credited,
-    buyerFailed: winner !== teamOf(c.buyer), kaboot: winner, gahwaWinner: s.doubling.gahwa ? winner : null,
-  };
-  const scores: [number, number] = [s.scores[0] + points[0], s.scores[1] + points[1]];
-  const outcome = matchOutcome(scores, lastHand.gahwaWinner);
-  return {
-    ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved,
-    qaidResult: { by, target, kind, correct },
-    phase: outcome.status === 'won' ? 'matchOver' : s.phase,
-  };
-}

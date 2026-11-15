@@ -147,17 +147,35 @@ describe('القيد والقطع', () => {
   });
 });
 
-describe('القيد على كبوت', () => {
-  it('الفريق ضامن الكبوت والخصم قطع: القيد الصحيح ينحسب كبوت', () => {
+describe('القيد على كبوت (ملغى)', () => {
+  it('الفريق ضامن الكبوت والخصم قطع: القيد ينحسب قيد عادي مو كبوت', () => {
     const me = 'AD KD QD AS 10S KS AC 10C';
     const base = hokm([me, '10D 7S 8S 9S JS QS 7C 8C', 'AH KH QH JH 10H 9H 8H 7H', 'KC QC JC 9C 7D 8D 9D JD']);
     let s: GameState = { ...base, contract: { mode: 'sun', trump: null, buyer: 0, qabaTo: 0 }, initialHands: base.hands.map((h) => [...h]) };
     s = play(s, 0, 'AD');
-    s = play(s, 1, '7S'); // معه العشرة الديمن ولعب سبيت: قاطع، والفريق الثاني كان ضامن الكبوت
-    expect(s.fouls![0]).toMatchObject({ kind: 'revoke', kaboot: true });
+    s = play(s, 1, '7S');
     const r = applyAction(s, { type: 'qaid', seat: 0, target: 1, kind: 'revoke' });
-    expect(r.lastHand!.kaboot).toBe(0);
-    // كبوت الصن ٤٤ + سرا الإكة والشايب والبنت ديمن (انعلنت تلقائياً) ٤
-    expect(r.lastHand!.points).toEqual([48, 0]);
+    expect(r.lastHand!.kaboot).toBeNull();
+    expect(r.lastHand!.points[0]).toBeGreaterThan(0);
+    expect(r.lastHand!.points[1]).toBe(0);
+  });
+});
+
+describe('التسجيلة بعد آخر أكلة', () => {
+  it('بعد ما تخلص الصكة تقدر تسجّل مرة وحدة، ونتيجة الصكة تتبدل', () => {
+    const me = 'AD KD QD AS 10S KS AC 10C';
+    const base = hokm([me, '10D 7S 8S 9S JS QS 7C 8C', 'AH KH QH JH 10H 9H 8H 7H', 'KC QC JC 9C 7D 8D 9D JD']);
+    let s: GameState = { ...base, contract: { mode: 'sun', trump: null, buyer: 0, qabaTo: 0 }, initialHands: base.hands.map((h) => [...h]) };
+    s = play(s, 0, 'AD');
+    s = play(s, 1, '7S');
+    // نكمل الصكة بالروبوت لين تخلص
+    for (let i = 0; i < 40 && !s.lastHand; i++) s = applyAction(s, botAction(s, s.turn)!);
+    expect(s.lastHand).not.toBeNull();
+    expect(qaidTargets(s, 0)).toEqual([1, 3]);
+    const before = s.qaidLate!;
+    const r = applyAction(s, { type: 'qaid', seat: 0, target: 1, kind: 'revoke' });
+    expect(r.qaidResult!.correct).toBe(true);
+    expect(r.scores[0]).toBe(before[0] + r.lastHand!.points[0]);
+    expect(qaidTargets(r, 0)).toEqual([]);
   });
 });

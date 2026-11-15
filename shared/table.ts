@@ -686,7 +686,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
   const who = 'seat' in action ? nameOf(t, action.seat) : '';
   /** نهاية الصكة: سجل الجولة والنتيجة (بعد آخر ورقة، أو بعد «سوا») */
   const handEnd = () => {
-    if (after.lastHand && !before.lastHand) {
+    // (التسجيلة بعد آخر أكلة: نتيجة الصكة تتبدل بدل ما ينضاف سطر جديد)
+    if (after.lastHand && after.lastHand !== before.lastHand) {
       const r = after.lastHand;
       const c = after.contract!;
       const buyerTeam = teamOf(c.buyer);
@@ -698,7 +699,7 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
         teams: [teamName(t, 0), teamName(t, 1)], contract: contractText(after), level, gahwa: after.doubling.gahwa,
         buyer: nameOf(t, c.buyer), buyerTeam, abnat, projects: r.projectPoints ?? [0, 0], points: r.points, buyerFailed: r.buyerFailed, kaboot: r.kaboot,
       };
-      history = [...(t.history ?? []), record];
+      history = before.lastHand ? [...(t.history ?? []).slice(0, -1), record] : [...(t.history ?? []), record];
       // يُنطق نقاط كل فريق فقط — الفائز والأبناط وباقي التفاصيل في السجل
       events.push(`انتهت الصكة. نتيجة الصكة: ${teamName(t, 0)} ${r.points[0]}، ${teamName(t, 1)} ${r.points[1]}`);
       events.push(`المجموع: ${after.scores[0]} مقابل ${after.scores[1]}`);
@@ -859,7 +860,8 @@ export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
   if (!g || g.phase === 'matchOver') return null;
   if (needsRedeal(g)) return { kind: 'redeal', delayMs: 2500 };
   // بين نهاية الجولة والجولة اللي بعدها 8 ثوانٍ
-  if (handOver(g)) return { kind: 'nextHand', delayMs: 8000 };
+  // (القيد والقطع: عشر ثواني زيادة بعد آخر أكلة عشان التسجيلة)
+  if (handOver(g)) return { kind: 'nextHand', delayMs: g.qaidLate && !g.qaidResult ? 18000 : 8000 };
   // «سوا» انكشفت أوراقه: تنحسب الصكة بعد ما تخلص مهلة الكشف
   if (t.sawa) return { kind: 'bot', seat: t.sawa.seat, action: { type: 'sawa', seat: t.sawa.seat }, delayMs: 0 };
   // نعطي الأولوية لمن عليه الدور، ثم إعلان البلوت لأي روبوت
