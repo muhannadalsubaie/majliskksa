@@ -404,6 +404,24 @@ export function assignSeat(t: TableData, seat: Seat, uid: string): TableData {
   return { ...t, seats };
 }
 
+/**
+ * «دق ولد» (البلوت، قبل البداية): من اللي اختارهم المالك من الموجودين (٤ أو أكثر) ينختار ٤ عشوائياً،
+ * ويتوزعون عشوائياً على المقاعد (الفريقين). الباقي مشاهدين، والروبوتات تنشال.
+ */
+export function daqWalad(t: TableData, uids: string[], rng: Rng): TableData {
+  if (!inLobby(t)) throw new TableError('game-started');
+  const present = humanMembers(t);
+  const picked = [...new Set(uids)].map((u) => present.find((m) => m.uid === u)).filter((m): m is Member => !!m);
+  if (picked.length < 4) throw new TableError('need-four');
+  // خلط عشوائي (Fisher–Yates) ثم أول أربعة بالترتيب على المقاعد
+  const pool = [...picked];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const chosen = pool.slice(0, 4);
+  const seats = [chosen[0], chosen[1], chosen[2], chosen[3]] as TableData['seats'];
+  const spectators = present.filter((m) => !chosen.some((c) => c.uid === m.uid));
+  return { ...t, seats, spectators };
+}
+
 /** المالك يُخلي مقعداً (قبل بدء اللعب): الإنسان يصبح مشاهداً، والروبوت يُزال */
 export function vacateSeat(t: TableData, seat: Seat): TableData {
   if (!inLobby(t)) throw new TableError('game-started');

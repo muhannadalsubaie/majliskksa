@@ -16,3 +16,18 @@ describe('المالك يحط روبوت مكان لاعب', () => {
     expect(seatBot(next, 2, rng)).toBe(next);
   });
 });
+
+import { daqWalad } from './table';
+describe('دق ولد', () => {
+  it('من ستة مختارين ينختار أربعة عشوائياً على المقاعد، والباقي مشاهدين', () => {
+    const owner = { uid: 'o', username: 'o' };
+    let t = newTable('t1', owner, false, 0);
+    const people = ['a', 'b', 'c', 'd', 'e'].map((u) => ({ uid: u, username: u, isBot: false }));
+    t = { ...t, spectators: [...t.spectators, ...people] };
+    const out = daqWalad(t, ['o', 'a', 'b', 'c', 'd', 'e'], () => 0.37);
+    const seated = out.seats.filter(Boolean).map((m) => m!.uid);
+    expect(seated).toHaveLength(4);
+    expect(new Set([...seated, ...out.spectators.map((m) => m.uid)]).size).toBe(6);
+    expect(() => daqWalad(t, ['a', 'b', 'c'], Math.random)).toThrow();
+  });
+});

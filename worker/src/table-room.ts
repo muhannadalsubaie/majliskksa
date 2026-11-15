@@ -6,7 +6,7 @@ import { RANKS, SUITS } from '../../shared/baloot/cards';
 import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor, rigProjectsDeal } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
-  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
+  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved,
 } from '../../shared/table';
@@ -44,6 +44,7 @@ type ClientMessage =
   | { type: 'leave' }
   | { type: 'replace'; seat: number; uid: string }
   | { type: 'vacate'; seat: number }
+  | { type: 'daqWalad'; uids?: unknown }
   | { type: 'botNow'; seat: number }
   | { type: 'stop' }
   /** المالك يغيّر لعبة الطاولة (ينتقل الكل للعبة الجديدة) */
@@ -120,6 +121,8 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
 
 const ERRORS: Record<string, string> = {
   'pro-only': 'لازم كل اللاعبين يكونون مشتركين في الباقة',
+  'need-four': 'اختر أربعة لاعبين أو أكثر',
+  'owner-pro-only': 'هذي الميزة للمشتركين في الباقة الاحترافية',
   'bad-password': 'كلمة المرور لازم تكون ٦ أرقام',
   'not-enough-coins': 'رصيدك من العملات لا يكفي',
   'owner-not-enough-coins': 'رصيد مالك الطاولة لا يكفي',
@@ -1047,6 +1050,19 @@ export class TableRoom extends DurableObject<Env> {
         const next = stopGame(t);
         await this.save(next);
         this.broadcast(['أوقف مالك الطاولة اللعبة. النتيجة صفر صفر والمقاعد فارغة، والمالك يختار من يلعب']);
+        await this.publish(next);
+        break;
+      }
+      case 'daqWalad': {
+        // «دق ولد»: المالك المشترك يختار ٤ أو أكثر من الموجودين، وينختار ٤ عشوائياً ويتوزعون على الفريقين
+        if (!isOwner) throw new Error('not-owner');
+        if (kindOf(t) !== 'baloot') throw new Error('bad-request');
+        if (!(await this.isPro(uid))) throw new TableError('owner-pro-only');
+        const uids = Array.isArray(msg.uids) ? msg.uids.filter((u): u is string => typeof u === 'string').slice(0, 20) : [];
+        const next = daqWalad(t, uids, rng);
+        await this.save(next);
+        const n = (i: number) => next.seats[i]?.username ?? '';
+        this.broadcast([`دق ولد: الفريق الأول ${n(0)} و${n(2)}، والفريق الثاني ${n(1)} و${n(3)}`]);
         await this.publish(next);
         break;
       }
