@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newTable, join, startAny, applyWithEvents, stampMatchOptions, type TableData } from './table';
-import { availableBids, canDeclareProject, canWaraq, isDoublingTurn, legalCardsFor } from './baloot/game';
+import { availableBids, canDeclareProject, canWaraq, isDoublingTurn, legalCardsFor, declarableKinds } from './baloot/game';
 import { botAction } from './baloot/bot';
 import { timeoutAction, refreshClock } from './turnClock';
 import type { Seat } from './baloot/cards';
@@ -38,10 +38,10 @@ describe('خيارات الباقة الاحترافية في البلوت', () 
     let t = toPlay(t0, rng);
     const g = t.game!;
     expect(g.manualProjects).toBe(true);
-    const seat = ([0, 2] as Seat[]).find((s) => g.turn === s || canDeclareProject({ ...g, turn: s }, s))!;
-    // نخلي الدور عند صاحب المشروع ونلعب ورقته بدون إعلان
+    const seat = ([0, 2] as Seat[]).find((s) => canDeclareProject({ ...g, manualProjects: false, turn: s }, s))!;
+    // نخلي الدور عند صاحب المشروع ونلعب ورقته بدون ما يعلن نوع مشروعه
     t = { ...t, game: { ...g, turn: seat } };
-    expect(canDeclareProject(t.game!, seat)).toBe(true);
+    expect(declarableKinds(t.game!, seat).length).toBeGreaterThan(0);
     const r = applyWithEvents(t, { type: 'play', seat, card: legalCardsFor(t.game!, seat)[0] }, rng, 99_000);
     expect(r.table.game!.declared.some((d) => d.seat === seat)).toBe(false);
   });
@@ -60,9 +60,9 @@ describe('خيارات الباقة الاحترافية في البلوت', () 
     const { t: t0, rng } = table({ manualProjects: true, turnLimit: 10 });
     let t = toPlay(t0, rng);
     const g = t.game!;
-    const seat = ([0, 2] as Seat[]).find((s) => canDeclareProject({ ...g, turn: s }, s))!;
+    const seat = ([0, 2] as Seat[]).find((s) => canDeclareProject({ ...g, manualProjects: false, turn: s }, s))!;
     t = { ...t, game: { ...g, turn: seat } };
-    expect(botAction(t.game!, seat)).toEqual({ type: 'declareProject', seat });
+    expect(botAction(t.game!, seat)?.type).toBe('declareKind');
     const clocked = refreshClock({ ...t, clock: undefined }, 1000);
     const out = timeoutAction(clocked, clocked.clock!.deadline + 1);
     expect(out?.action.type).toBe('play');

@@ -150,6 +150,35 @@ export function hasBaloot(hand: Card[], trump: Suit | null): boolean {
  * القيد: الأوراق اللي فرشها اللاعب تكوّن مشروع واحد بالضبط؟ (سرا/خمسين/مية بالتسلسل من نفس النوع،
  * أو أربع أوراق من نفس الرقم) — null لو ما تكوّن مشروع
  */
+/**
+ * فرش المشروع التلقائي: أوراق المشروع اللي أعلنه اللاعب من أوراقه (بدون الأوراق المفروشة قبل).
+ * لو معه أكبر من اللي أعلنه (أعلن سرا ومعه خمسين) ينفرش من الأكبر بقدر اللي أعلنه بس. null = ما معه هالمشروع.
+ */
+export function autoProjectCards(hand: Card[], kind: ProjectKind, mode: GameMode, used: Card[] = []): Card[] | null {
+  const free = hand.filter((c) => !used.some((u) => u.suit === c.suit && u.rank === c.rank));
+  const four = (ranks: Rank[]) => {
+    for (const r of ranks) { const cs = free.filter((c) => c.rank === r); if (cs.length === 4) return cs; }
+    return null;
+  };
+  if (kind === 'fourHundred') return mode === 'sun' ? four(['A']) : null;
+  const need = kind === 'sira' ? 3 : kind === 'fifty' ? 4 : kind === 'hundred' ? 5 : 0;
+  if (!need) return null;
+  // أعلى تسلسل طوله يكفي (الأكبر أول): ناخذ من راسه بقدر المشروع المعلن
+  let best: Card[] | null = null;
+  for (const suit of ['S', 'H', 'C', 'D'] as Suit[]) {
+    const idx = free.filter((c) => c.suit === suit).map((c) => SEQ_ORDER.indexOf(c.rank)).sort((a, b) => a - b);
+    for (let i = 0; i + need <= idx.length; i++) {
+      if (idx[i + need - 1] - idx[i] !== need - 1) continue;
+      const run = idx.slice(i, i + need).map((k) => ({ suit, rank: SEQ_ORDER[k] }));
+      if (!best || SEQ_ORDER.indexOf(run[0].rank) < SEQ_ORDER.indexOf(best[0].rank)) best = run;
+      break;
+    }
+  }
+  if (best) return best;
+  // المية بأربع أوراق من نفس الرقم (والإكك في الحكم)
+  return kind === 'hundred' ? four(mode === 'sun' ? ['K', 'Q', 'J', '10'] : ['A', 'K', 'Q', 'J', '10']) : null;
+}
+
 export function projectFromCards(cards: Card[], mode: GameMode): Project | null {
   const n = cards.length;
   if (n === 4 && cards.every((c) => c.rank === cards[0].rank)) {

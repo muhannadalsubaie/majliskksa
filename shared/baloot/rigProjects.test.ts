@@ -23,3 +23,23 @@ describe('rigProjectsDeal', () => {
     }
   });
 });
+
+import { autoProjectCards } from './projects';
+import { cards as cs } from './testing';
+describe('autoProjectCards', () => {
+  const ids = (x: { suit: string; rank: string }[] | null) => x?.map((c) => c.rank + c.suit).join(' ') ?? null;
+  it('أعلن سرا ومعه خمسين: ينفرش سرا من الأكبر', () => {
+    expect(ids(autoProjectCards(cs('AS KS QS JS 7H 8D 9C 7C'), 'sira', 'sun'))).toBe('AS KS QS');
+    expect(ids(autoProjectCards(cs('AS KS QS JS 7H 8D 9C 7C'), 'fifty', 'sun'))).toBe('AS KS QS JS');
+  });
+  it('ما معه اللي أعلنه', () => {
+    expect(autoProjectCards(cs('AS KS QS 7H 8D 9C 7C 10D'), 'fifty', 'sun')).toBeNull();
+  });
+  it('سرا ثانية بعد ما انفرشت الأولى، والمية بأربع أوراق', () => {
+    const h = cs('AS KS QS 9H 8H 7H 9C 7C');
+    const first = autoProjectCards(h, 'sira', 'sun')!;
+    expect(ids(autoProjectCards(h, 'sira', 'sun', first))).toBe('9H 8H 7H');
+    expect(ids(autoProjectCards(cs('KS KH KC KD 7H 8D 9C 7C'), 'hundred', 'sun'))).toBe('KS KH KC KD');
+    expect(ids(autoProjectCards(cs('AS AH AC AD 7H 8D 9C 7C'), 'fourHundred', 'sun'))).toBe('AS AH AC AD');
+  });
+});

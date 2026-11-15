@@ -765,7 +765,7 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       break;
     case 'showProject': {
       const p = (after.qaidProjects ?? []).filter((x) => x.seat === action.seat && x.shown).pop();
-      events.push(`${who} فرش ${p ? `مشروع ${PROJECT_NAMES[p.kind]}` : 'مشروعه'}: ${action.cards.map(cardLabel).join('، ')}`);
+      events.push(`${who} فرش ${p ? `مشروع ${PROJECT_NAMES[p.kind]}` : 'مشروعه'}: ${(p?.cards ?? action.cards ?? []).map(cardLabel).join('، ') || 'ما معه المشروع اللي أعلنه'}`);
       // فرش فريق المشروع الأقوى: مشاريع الفريق الثاني تنلغي
       for (const x of after.qaidProjects ?? []) if (qaidCancelled(after, x) && !qaidCancelled(before, x)) events.push(`أُلغي مشروع ${nameOf(t, x.seat)}`);
       break;

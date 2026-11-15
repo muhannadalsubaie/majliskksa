@@ -107,8 +107,9 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
     case 'declareKind':
       return a.kind === 'sira' || a.kind === 'fifty' || a.kind === 'hundred' || a.kind === 'fourHundred' ? { type: 'declareKind', seat, kind: a.kind } : null;
     case 'showProject': {
-      if (!Array.isArray(a.cards) || a.cards.length > 5 || !a.cards.every(isCard)) return null;
-      return { type: 'showProject', seat, cards: (a.cards as { suit: Suit; rank: Rank }[]).map((c) => ({ suit: c.suit, rank: c.rank })) };
+      // بدون أوراق = فرش تلقائي (السيرفر يطلع أوراق المشروع المعلن)
+      if (Array.isArray(a.cards) && (a.cards.length > 5 || !a.cards.every(isCard))) return null;
+      return { type: 'showProject', seat, cards: (Array.isArray(a.cards) ? (a.cards as { suit: Suit; rank: Rank }[]) : []).map((c) => ({ suit: c.suit, rank: c.rank })) };
     }
     case 'qaid': return isSeat(a.target) && isQaidKind(a.kind) ? { type: 'qaid', seat, target: a.target, kind: a.kind } : null;
     default: return null;

@@ -3,7 +3,7 @@ import {
   LAST_TRICK_BONUS, SUN_DOUBLE_THRESHOLD, cardPoints, cardStrength, createDeck, nextSeat, otherTeam, sameCard, teamOf,
 } from './cards';
 import { type PlayedCard, legalCards, trickWinner } from './play';
-import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
+import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, autoProjectCards, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
 import { type HandScore, type MatchOutcome, BALOOT_POINTS, RULES, abnatToPoints, matchOutcome, scoreHand } from './scoring';
 
 /** آلة حالة اللعبة — تعمل في Cloud Functions، والعميل يرسل "أفعالاً" فقط. */
@@ -159,7 +159,7 @@ export type Action =
   /** القيد: أعلن نوع مشروعك (قبل ورقتك الأولى) */
   | { type: 'declareKind'; seat: Seat; kind: ProjectKind }
   /** القيد: فرش أوراق مشروعك (في اللفة الثانية) */
-  | { type: 'showProject'; seat: Seat; cards: Card[] }
+  | { type: 'showProject'; seat: Seat; cards?: Card[] }
   /** القيد: تسجيلة على لاعب من الفريق الثاني. sawaSeat = اللي ضغط سوا وأوراقه مكشوفة الحين (تحطه الطاولة) */
   | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; sawaSeat?: Seat | null }
   /** القيد: «قيد كبوت» — فريقي ياكل كل الأكلات الباقية مهما لعب الخصم */
@@ -543,7 +543,8 @@ function applyDoublePass(s: GameState, seat: Seat): GameState {
 }
 
 /** القيد مع «إعلان المشاريع يدوي»: تعلن نوع مشروعك وتفرش أوراقه بنفسك */
-export const kindDeclare = (s: GameState) => !!s.qaid && !!s.manualProjects;
+/** إعلان المشاريع يدوي (مع القيد أو بدونه): تختار نوع مشروعك في اللفة الأولى، وتضغط «فرش المشروع» في الثانية */
+export const kindDeclare = (s: GameState) => !!s.manualProjects;
 
 export function canDeclareProject(s: GameState, seat: Seat): boolean {
   return !kindDeclare(s) && s.phase === 'playing' && s.trickNo === 0 && s.turn === seat
@@ -696,7 +697,7 @@ export function applyAction(s: GameState, a: Action): GameState {
     case 'sawa': return applySawa(s, a.seat);
     case 'waraq': return applyWaraq(s, a.seat, a.call);
     case 'declareKind': return applyDeclareKind(s, a.seat, a.kind);
-    case 'showProject': return applyShowProject(s, a.seat, a.cards);
+    case 'showProject': return applyShowProject(s, a.seat, a.cards ?? []);
     case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null);
   }
 }
@@ -764,10 +765,14 @@ export function qaidCancelled(s: GameState, p: { seat: Seat; shown?: boolean }):
   return winnerSpread || s.trickNo >= 3;
 }
 
-function applyShowProject(s: GameState, seat: Seat, cards: Card[]): GameState {
+function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {
   if (!canShowProject(s, seat)) fail('ما عندك مشروع تفرشه');
   const pending = (s.qaidProjects ?? []).filter((p) => p.seat === seat && !p.shown);
   const mode = s.contract!.mode;
+  // الفرش تلقائي: أوراق المشروع اللي أعلنه تنفرش لحالها (أعلن سرا ومعه خمسين = ينفرش سرا من الأكبر وينحسب سرا).
+  // ما معه اللي أعلنه = مشروع غلط (بدون أوراق)
+  const usedCards = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
+  const cards = picked.length ? picked : autoProjectCards(s.initialHands[seat], pending[0].kind, mode, usedCards) ?? [];
   const inHand = cards.length > 0 && cards.every((c) => s.initialHands[seat].some((x) => sameCard(x, c)))
     && new Set(cards.map((c) => c.rank + c.suit)).size === cards.length;
   const got = inHand ? projectFromCards(cards, mode) : null;
