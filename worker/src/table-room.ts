@@ -38,6 +38,8 @@ type ClientMessage =
   | { type: 'addBot'; seat: number }
   | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean }
   | { type: 'setPassword'; password?: unknown }
+  | { type: 'removePassword' }
+  | { type: 'deleteTable' }
   | { type: 'turnLimit'; turnLimit?: number }
   | { type: 'leave' }
   | { type: 'replace'; seat: number; uid: string }
@@ -850,6 +852,27 @@ export class TableRoom extends DurableObject<Env> {
         const next = await this.rigDeal(stampMatchOptions(started.table));
         await this.save(next);
         this.broadcast(events, undefined, voices);
+        await this.publish(next);
+        break;
+      }
+      case 'removePassword':
+      case 'deleteTable': {
+        // الطاولة الثابتة (برقم سري): صاحبها يلغي الرقم السري فترجع عامة عادية (تنحذف تلقائي لو غادرها الكل)، أو يحذفها على طول
+        if (!t.pinned) throw new Error('bad-request');
+        if (!isOwner && uid !== t.pinned.owner) throw new Error('not-owner');
+        const owner = t.pinned.owner;
+        const { pinned: _p, ...rest } = t; void _p;
+        const next = { ...(rest as TableData), isPrivate: false };
+        if (this.env.DEV_AUTH !== '1') await this.db().update('users', owner, { pinnedTable: '' }).catch(() => {});
+        await this.save(next);
+        if (msg.type === 'deleteTable') {
+          this.gl('حذف المالك الطاولة الثابتة');
+          this.broadcast(['حذف المالك الطاولة']);
+          await this.closeTable();
+          return;
+        }
+        this.gl('أُلغي الرقم السري للطاولة الثابتة');
+        this.broadcast(['أُلغي الرقم السري: الطاولة صارت عامة عادية']);
         await this.publish(next);
         break;
       }
