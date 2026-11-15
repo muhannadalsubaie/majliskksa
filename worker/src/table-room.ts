@@ -36,9 +36,8 @@ type ClientMessage =
   | { type: 'jackaroo'; action: unknown }
   | { type: 'ludo'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean }
+  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean }
   | { type: 'setPassword'; password?: unknown }
-  | { type: 'autoLast'; on?: unknown }
   | { type: 'turnLimit'; turnLimit?: number }
   | { type: 'leave' }
   | { type: 'replace'; seat: number; uid: string }
@@ -832,30 +831,25 @@ export class TableRoom extends DurableObject<Env> {
         // الخيارات الإضافية (القيد والقطع، وإعلان المشاريع يدوي، وقفل سوا) ما تتفعل إلا لو كل اللاعبين مشتركين
         // (الروبوت ما يمنعها)
         const allPro = ownerPro && t.seats.every((m, i) => !m || m.isBot || proSeats.includes(i));
-        const wanted = msg.manualProjects === true || msg.qaid === true || msg.sawa === false;
+        const wanted = msg.manualProjects === true || msg.qaid === true || msg.sawa === false || msg.autoLast === false;
         const manualProjects = allPro && msg.manualProjects === true;
         const qaid = allPro && msg.qaid === true;
         // زر سوا: يطلع للكل تلقائياً، ويتقفل بس لو كل اللاعبين مشتركين
         const sawaOff = allPro && msg.sawa === false;
-        const started = startAny({ ...t, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, proSeats }, rng);
+        // السحب التلقائي للورقة الأخيرة: مفعّل افتراضياً، ويتقفل بس لو كل اللاعبين مشتركين
+        const autoLastOff = allPro && msg.autoLast === false;
+        const started = startAny({ ...t, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
         if (sawaOff) events.push('زر سوا مقفل');
+        if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
         const next = await this.rigDeal(stampMatchOptions(started.table));
         await this.save(next);
         this.broadcast(events, undefined, voices);
         await this.publish(next);
-        break;
-      }
-      case 'autoLast': {
-        // إعدادات اللعب: السحب التلقائي للورقة الأخيرة (مفعّل افتراضياً)
-        const off = msg.on === false;
-        const list = (t.manualLast ?? []).filter((u) => u !== uid);
-        if (off) list.push(uid);
-        if (list.length !== (t.manualLast ?? []).length || off !== (t.manualLast ?? []).includes(uid)) await this.save({ ...t, manualLast: list });
         break;
       }
       case 'setPassword': {
@@ -906,9 +900,9 @@ export class TableRoom extends DurableObject<Env> {
         const incoming = next.seats[msg.seat]!.username;
         const events = [before ? `${incoming} جلس مكان ${before.username}` : `${incoming} جلس في المقعد ${msg.seat + 1}`];
         // دخل لاعب غير مشترك والمباراة شغالة بالخيارات الإضافية: تتوقف الخيارات على طول
-        const extras = next.game && (next.qaid || next.manualProjects || next.sawaOff);
+        const extras = next.game && (next.qaid || next.manualProjects || next.sawaOff || next.autoLastOff);
         if (extras && !(await this.isPro(msg.uid))) {
-          next = stampMatchOptions({ ...next, qaid: false, manualProjects: false, sawaOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
+          next = stampMatchOptions({ ...next, qaid: false, manualProjects: false, sawaOff: false, autoLastOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
           events.push('الخيارات الإضافية توقفت: لازم كل اللاعبين يكونون مشتركين في الباقة');
         }
         await this.save(next);

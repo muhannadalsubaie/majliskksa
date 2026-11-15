@@ -78,8 +78,8 @@ export interface TableData {
   tieRig?: boolean;
   /** توزيع إداري: هالمقعد ياخذ الأكات والعشرات (يكتمل أول ما يبدأ اللعب) */
   rigAT?: Seat;
-  /** لاعبين طافين «السحب التلقائي للورقة الأخيرة» من إعدادات اللعب: يلعبونها بأنفسهم */
-  manualLast?: string[];
+  /** «السحب التلقائي للورقة الأخيرة» مقفل في هالمباراة (خيار المالك قبل البداية): كل واحد يلعب ورقته الأخيرة بنفسه */
+  autoLastOff?: boolean;
   /** «سوا» انضغط: أوراق الكل الباقية مكشوفة قدام أصحابها ثانيتين، وبعدها تنحسب الصكة */
   sawa?: { seat: Seat; hands: Card[][] };
   /** محظورون من الطاولة (حظرهم المالك): لا يستطيعون الدخول مرة أخرى */
@@ -794,8 +794,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       // البلوت تلقائي مع الورقة الثانية منه (الشايب أو البنت)
       if (after.balootSeat !== null && before.balootSeat === null) events.push(`${who}: بلوت`);
       // آخر أكلة في الصكة: بعد ما يلعب أولهم، أوراق الباقين (ورقة وحدة مع كل واحد) تنزل تلقائياً وتنقرأ كلها
-      // (إلا اللي طافي السحب التلقائي من الإعدادات: يلعبها بنفسه، واللي بعده ينتظره)
-      while (after.phase === 'playing' && after.trickNo === 7 && after.trick.length > 0 && after.hands[after.turn].length === 1 && !(t.manualLast ?? []).includes(t.seats[after.turn]?.uid ?? '')) {
+      // (إلا لو المالك قفل «السحب التلقائي للورقة الأخيرة» في خيارات المباراة)
+      while (!t.autoLastOff && after.phase === 'playing' && after.trickNo === 7 && after.trick.length > 0 && after.hands[after.turn].length === 1) {
         const seat = after.turn;
         const card = after.hands[seat][0];
         const prev = after;
