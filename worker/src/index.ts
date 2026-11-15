@@ -1,4 +1,5 @@
 import { sendPush } from './push';
+import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n';
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanUsername, usernameKey, validateUsername } from '../../shared/username';
 import { type GameKind, type GameVariant, GAME_NAMES, VARIANTS } from '../../shared/games';
@@ -389,6 +390,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json({ created, gift });
     }
 
+    // لغة التطبيق عند اللاعب: الإشعارات توصله بلغته
+    if (pathname === '/profile/lang' && request.method === 'POST') {
+      const b = (await request.json().catch(() => ({}))) as { lang?: unknown };
+      await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).update('users', user.uid, { lang: asLang(b.lang) });
+      return json({ ok: true });
+    }
+
     // حجز اسم مستخدم فريد — مرة واحدة لكل حساب.
     // الحجز ذرّي: مستند usernames/{المفتاح الموحّد} لا يُنشأ إلا إن لم يكن موجوداً.
     if (pathname === '/profile/username' && request.method === 'POST') {
@@ -595,8 +603,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
       console.log('invite push', JSON.stringify({ online, tokens: tokens.length }));
       if (tokens.length) {
         const game = (await env.TABLES.get(env.TABLES.idFromString(tableId)).gameName().catch(() => '')) || 'بلوت';
+        // الإشعار بلغة المستلم
+        const lang = asLang((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', friend).catch(() => null))?.lang);
         const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, {
-          title: 'دعوة للعب', body: `${fromName ?? 'صديقك'} دعاك للعب ${game}`, data: { type: 'invite', tableId },
+          ...invitePush(lang, fromName, game), data: { type: 'invite', tableId },
         }).catch((e) => { console.log('push failed', String(e)); return []; });
         await hub(friend).removePushTokens(dead);
       }
@@ -729,7 +739,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         await hub(t.uid).notify(note).catch(() => {});
         const tokens = await hub(t.uid).pushTokens().catch(() => [] as string[]);
         if (tokens.length) {
-          const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { title: 'الدعم', body: note, data: { type: 'support' } }).catch(() => [] as string[]);
+          const lang = asLang((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', t.uid).catch(() => null))?.lang);
+          const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { ...supportPush(lang, t.kind === 'complaint'), data: { type: 'support' } }).catch(() => [] as string[]);
           await hub(t.uid).removePushTokens(dead).catch(() => {});
         }
       }
@@ -841,7 +852,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         await hub(to).notify(text).catch(() => {});
         const tokens = await hub(to).pushTokens().catch(() => [] as string[]);
         if (tokens.length) {
-          const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { title: 'هدية', body: text, data: { type: 'gift' } }).catch(() => [] as string[]);
+          const lang = asLang((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', to).catch(() => null))?.lang);
+          const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { ...giftPush(lang, fromName), data: { type: 'gift' } }).catch(() => [] as string[]);
           await hub(to).removePushTokens(dead).catch(() => {});
         }
       }
