@@ -163,6 +163,9 @@ const OFFLINE_GRACE_MS = 20_000;
 const PW_MAX_FAILS = 5;
 const PW_LOCK_MS = 15 * 60_000;
 
+/** أوامر المالك اللي ما يقدر عليها وارث الطاولة الثابتة (لصاحبها الأصلي بس) */
+const HEIR_BLOCKED = new Set<string>(['kick', 'ban', 'setOwner', 'setPrivate', 'changeGame', 'setOptions', 'turnLimit', 'stop', 'voiceBlock', 'removePassword', 'deleteTable', 'setPassword']);
+
 export class TableRoom extends DurableObject<Env> {
   private table: TableData | null = null;
   /** آخر رسالة دردشة لكل شخص (لمنع الإغراق) */
@@ -801,6 +804,9 @@ export class TableRoom extends DurableObject<Env> {
 
   private async handle(t: TableData, uid: string, msg: ClientMessage) {
     const isOwner = uid === t.ownerUid;
+    // الطاولة الثابتة وصاحبها غايب: اللي ورث الملكية (الأقدم) يبدأ اللعب ويختار اللاعبين ويدعو بس،
+    // وما يقدر يغيّر الرقم السري ولا يحذف الطاولة ولا يطرد/يحظر ولا يغيّر اللعبة أو إعداداتها
+    if (isOwner && t.pinned && uid !== t.pinned.owner && HEIR_BLOCKED.has(msg.type)) throw new Error('not-owner');
     switch (msg.type) {
       case 'action': {
         const seat = seatOf(t, uid);
