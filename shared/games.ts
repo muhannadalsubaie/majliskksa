@@ -55,7 +55,9 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
     const opening = domino.hands[domino.turn].filter((x) => x.a === x.b).sort((x, y) => y.a - x.a)[0];
     return {
       table: { ...t, domino, jackaroo: null, ludo: null, game: null, dominoLog: [{ hand: domino.handNo, lines: [] }] },
-      events: [`بدأت مباراة الدومينو${players < 4 ? ` بين ${players} لاعبين، كل واحد لنفسه` : ''}، الهدف ${domino.rules.target} نقطة`, opening ? `يبدأ ${names(t)[domino.turn]} بـ ${opening.a} ${opening.a}` : `يبدأ ${names(t)[domino.turn]}، صاحب أعلى مجموع`],
+      events: [`بدأت مباراة الدومينو${players < 4 ? ` بين ${players} لاعبين، كل واحد لنفسه` : ''}، الهدف ${domino.rules.target} نقطة`, domino.phase === 'chooseStarter' && opening
+        ? `${names(t)[domino.turn]} معه ${opening.a} ${opening.a}: يختار من يبدأ، هو أو شريكه`
+        : opening ? `يبدأ ${names(t)[domino.turn]}، معه ${opening.a} ${opening.a}، ويلعب أي قطعة` : `يبدأ ${names(t)[domino.turn]}، صاحب أعلى مجموع`],
     };
   }
   if (kindOf(t) === 'ludo') {
