@@ -126,8 +126,10 @@ jobs:
         working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TAIL_MINUTES: ${{ inputs.tail_minutes }}
         run: |
-          timeout $(( ${{ inputs.tail_minutes }} * 60 )) npx wrangler tail --format json > tail.json || true
+          case "$TAIL_MINUTES" in ''|*[!0-9]*) TAIL_MINUTES=5 ;; esac
+          timeout $(( TAIL_MINUTES * 60 )) npx wrangler tail --format json > tail.json || true
           echo "tail bytes: $(wc -c < tail.json)"
           node -e '
             // كل حدث JSON على عدة أسطر: نقسمها بعدّ الأقواس

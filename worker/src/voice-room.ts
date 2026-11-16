@@ -135,13 +135,13 @@ export class VoiceRoom extends DurableObject<Env> {
         // سحب بعرض من التطبيق (نسخ قديمة): نرفضه قبل ما يوصل للخدمة عشان الاتصال يبقى سليم
         if (req.offer !== undefined) throw new Error('bad-request');
         try {
-          return await rt.pull(sessionId, remote.sessionId, VOICE_TRACK);
+          return await this.notePulls(uid, await rt.pull(sessionId, remote.sessionId, VOICE_TRACK));
         } catch (e) {
           // جلسة المستمع انتهت لخمولها: جلسة جديدة له ثم نسحب الصوت إليها
           if (!isStaleSession(e) || mine!.mic) throw e;
           const fresh = await rt.newSession();
           await this.change(tableId, (m) => { m[uid] = { ...(m[uid] ?? mine!), sessionId: fresh }; });
-          return { ...(await rt.pull(fresh, remote.sessionId, VOICE_TRACK)), sessionId: fresh };
+          return { ...(await this.notePulls(uid, await rt.pull(fresh, remote.sessionId, VOICE_TRACK))), sessionId: fresh };
         }
       }
       case 'renegotiate': {
@@ -171,10 +171,28 @@ export class VoiceRoom extends DurableObject<Env> {
 
   // ───── أوامر من الطاولة (ما تنتظرها الطاولة: تُرسل وتكمل لعبها) ─────
 
+  /** نحفظ الأصوات اللي سحبها (عشان نقفلها لو طلع من الطاولة، حتى لو تطبيقه ما قفلها) */
+  private async notePulls<T extends { tracks?: { mid?: string }[] }>(uid: string, r: T): Promise<T> {
+    const mids = (r.tracks ?? []).map((t) => t.mid).filter((m): m is string => !!m);
+    if (mids.length) {
+      const prev = (await this.ctx.storage.get<string[]>(`pulls:${uid}`)) ?? [];
+      await this.ctx.storage.put(`pulls:${uid}`, [...prev, ...mids].slice(-40));
+    }
+    return r;
+  }
+
   /** خرج من الطاولة (غادر، أُخرج، انتهت مهلته): يخرج من الصوت */
   async remove(tableId: string, uid: string, quiet = true): Promise<void> {
     const members = await this.load();
     const m = members[uid];
+    // نقفل الأصوات اللي يستقبلها من الخادم (المطرود بتطبيق معدّل ما يظل يسمع)
+    const pulls = (await this.ctx.storage.get<string[]>(`pulls:${uid}`)) ?? [];
+    if (pulls.length) {
+      await this.ctx.storage.delete(`pulls:${uid}`);
+      if (m && this.env.REALTIME_APP_ID && this.env.REALTIME_APP_SECRET) {
+        await new Realtime(this.env.REALTIME_APP_ID, this.env.REALTIME_APP_SECRET).close(m.sessionId, pulls).catch(() => {});
+      }
+    }
     if (!m) return;
     await this.back(uid);
     await this.change(tableId, (x) => { delete x[uid]; }, quiet ? [] : [`${m.name} غادر المحادثة الصوتية`], uid);

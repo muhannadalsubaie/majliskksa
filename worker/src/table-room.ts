@@ -622,9 +622,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** طاولة صديق: هل ما زال فيها، وهل هي مقفلة */
-  async friendTable(uid: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant } | null> {
+  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant } | null> {
     const t = await this.load();
     if (!t || !(seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid))) return null;
+    // الطاولة الثابتة مخفية: ما نكشف إنه فيها إلا لصاحبها واللي يقدرون يشوفونها
+    if (t.pinned && viewer && viewer !== t.pinned.owner && !(t.pinned.viewers ?? []).includes(viewer) && !inTable(t, viewer)) return null;
     return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic' };
   }
 

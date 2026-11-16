@@ -213,19 +213,43 @@ export class UserHub extends DurableObject<Env> {
     return uid in (await this.map('requests'));
   }
 
-  async addRequest(from: FriendInfo): Promise<void> {
+  /**
+   * طلب صداقة: ما يتكرر الإشعار لو الطلب معلّق أصلاً، واللي رفضته ما يقدر يرسل لك يوم كامل (حماية من الإزعاج).
+   * يرجع false لو انرفض (منتظر يوم بعد الرفض)
+   */
+  async addRequest(from: FriendInfo): Promise<boolean> {
     const requests = await this.map('requests');
-    if (from.uid in (await this.map('friends'))) return;
+    if (from.uid in (await this.map('friends'))) return true;
+    const rejected = (await this.ctx.storage.get<Record<string, number>>('rejectedRequests')) ?? {};
+    if ((rejected[from.uid] ?? 0) > Date.now()) return false;
+    const pending = from.uid in requests;
     requests[from.uid] = from.username;
     await this.ctx.storage.put('requests', requests);
-    await this.push({ type: 'notice', text: `طلب صداقة من ${from.username}` });
+    if (!pending) await this.push({ type: 'notice', text: `طلب صداقة من ${from.username}` });
+    return true;
   }
 
-  async removeRequest(uid: string): Promise<void> {
+  async removeRequest(uid: string, rejected = false): Promise<void> {
     const requests = await this.map('requests');
     delete requests[uid];
     await this.ctx.storage.put('requests', requests);
+    if (rejected) {
+      const now = Date.now();
+      const r = Object.fromEntries(Object.entries((await this.ctx.storage.get<Record<string, number>>('rejectedRequests')) ?? {}).filter(([, until]) => until > now));
+      r[uid] = now + 24 * 60 * 60_000;
+      await this.ctx.storage.put('rejectedRequests', r);
+    }
     await this.push();
+  }
+
+  /** طلبات الصداقة اللي أرسلتها (عشان تنحذف من عند الطرف الثاني لو حذفت حسابك) */
+  async noteSentRequest(to: string): Promise<void> {
+    const sent = (await this.ctx.storage.get<string[]>('sentRequests')) ?? [];
+    if (!sent.includes(to)) await this.ctx.storage.put('sentRequests', [...sent, to].slice(-200));
+  }
+
+  async sentRequests(): Promise<string[]> {
+    return (await this.ctx.storage.get<string[]>('sentRequests')) ?? [];
   }
 
   async addFriend(friend: FriendInfo, notice?: string): Promise<void> {
@@ -265,6 +289,18 @@ export class UserHub extends DurableObject<Env> {
     const list = ((await this.ctx.storage.get<string[]>('pushTokens')) ?? []).filter((t) => t !== token);
     list.push(token);
     await this.ctx.storage.put('pushTokens', list.slice(-5));
+  }
+
+  async removePushToken(token: string): Promise<void> {
+    const list = (await this.ctx.storage.get<string[]>('pushTokens')) ?? [];
+    if (list.includes(token)) await this.ctx.storage.put('pushTokens', list.filter((t) => t !== token));
+  }
+
+  /** مركز «__pushTokens__»: رمز الجهاز لمين (آخر حساب سجّل فيه). يرجع الحساب السابق لو تغيّر */
+  async claimToken(hash: string, uid: string): Promise<string | null> {
+    const prev = (await this.ctx.storage.get<string>(`tok:${hash}`)) ?? null;
+    if (prev !== uid) await this.ctx.storage.put(`tok:${hash}`, uid);
+    return prev && prev !== uid ? prev : null;
   }
 
   async pushTokens(): Promise<string[]> {
@@ -413,6 +449,20 @@ export class UserHub extends DurableObject<Env> {
     t.status = from === 'dev' ? 'answered' : 'open';
     await this.ctx.storage.put(`t:${id}`, t);
     return t;
+  }
+
+  /** حذف الحساب: تذاكره وصورها تنحذف كلها */
+  async supportDeleteByUid(uid: string): Promise<void> {
+    const mine = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()].filter((t) => t.uid === uid);
+    for (const t of mine) {
+      await this.ctx.storage.delete([`t:${t.id}`, ...Array.from({ length: t.images ?? 0 }, (_, i) => `img:${t.id}:${i}`)]);
+    }
+  }
+
+  /** حد للتذاكر: كم تذكرة مفتوحة عنده، وكم أرسل آخر ٢٤ ساعة */
+  async supportCounts(uid: string): Promise<{ open: number; today: number }> {
+    const mine = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()].filter((t) => t.uid === uid);
+    return { open: mine.filter((t) => t.status !== 'closed').length, today: mine.filter((t) => t.at > Date.now() - 24 * 60 * 60_000).length };
   }
 
   async supportClose(id: string): Promise<void> {

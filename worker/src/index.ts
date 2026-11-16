@@ -29,6 +29,9 @@ const CORS = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
 
+/** وحدات الإعلانات بمكافأة في تطبيقاتنا (أندرويد والآيفون): مكافأة من أي وحدة ثانية ما تنقبل */
+const REWARDED_UNITS = ['ca-app-pub-4779146366215281/9350713079', 'ca-app-pub-4779146366215281/7054564670'];
+
 export default {
   /** تنظيف دوري: إزالة الطاولات المغلقة/المهجورة من قائمة الانضمام */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
@@ -79,7 +82,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // بدون أي بيانات شخصية: أول ٦ حروف من رقم الجوال، ونوع الخطأ بس
     if (pathname === '/diag/auth' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { device?: unknown; what?: unknown; detail?: unknown };
-      const line = `دخول ضاع: جوال ${String(b.device ?? '').slice(0, 6)} ${String(b.what ?? '').slice(0, 40)} ${String(b.detail ?? '').replace(/\s+/g, ' ').slice(0, 120)}`;
+      const clean = (x: unknown, n: number) => String(x ?? '').replace(/\s+/g, ' ').slice(0, n);
+      const line = `دخول ضاع: جوال ${clean(b.device, 6)} ${clean(b.what, 40)} ${clean(b.detail, 120)}`;
       await env.HUBS.get(env.HUBS.idFromName('__slow__')).appendNote(`${new Date().toISOString()} ${line}`).catch(() => {});
       return json({ ok: true });
     }
@@ -110,6 +114,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // مكافأة إعلان: Google تستدعي هذا الرابط (موقّعاً) بعد مشاهدة الإعلان كاملاً
+    // صفحات التشخيص للإدارة بس (كانت مفتوحة لأي أحد وتكشف أسماء وأخطاء داخلية)
+    const adminOnly = ['/voice-status', '/tables/tie-status', '/tables/slow', '/purchases/status', '/ads/ssv-status'];
+    if (adminOnly.includes(pathname)) {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+    }
     if (pathname === '/voice-status') {
       return json({ lastError: await env.HUBS.get(env.HUBS.idFromName('__voice__')).getNote() });
     }
@@ -145,6 +157,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       // طلب "التحقق من الرابط" في لوحة AdMob يأتي موقّعاً بلا معرّف مستخدم: نقبله دون مكافأة
       if (!reward.userId) return json({ ok: true, verdict: 'no-user' });
+      // الإعلان لازم يكون من وحدات تطبيقنا (مو من حساب AdMob ثاني)، والرابط جديد (ما يعاد استخدام رابط قديم)
+      const unit = url.searchParams.get('ad_unit') ?? '';
+      if (unit && !REWARDED_UNITS.some((u) => u.endsWith(unit) || unit.endsWith(u.split('/').pop()!))) {
+        await env.HUBS.get(env.HUBS.idFromName('__ssv__')).setNote(`${new Date().toISOString()} wrong-ad-unit`);
+        return json({ ok: true, verdict: 'wrong-ad-unit' });
+      }
+      const ts = Number(url.searchParams.get('timestamp') ?? 0);
+      if (ts && (ts < Date.now() - 60 * 60_000 || ts > Date.now() + 10 * 60_000)) return json({ ok: true, verdict: 'stale' });
       const verdict = await env.HUBS.get(env.HUBS.idFromName(reward.userId)).claimAdReward(reward.transactionId, MAX_ADS_PER_DAY);
       if (verdict === 'ok') {
         try {
@@ -335,14 +355,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // ينشئ ملف اللاعب مع الرصيد الترحيبي مرة واحدة فقط (آمن ضد التكرار)
     if (pathname === '/profile/ensure' && request.method === 'POST') {
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      // حساب جديد: هدية الحسابات القديمة ما تشمله. نسجّلها له (بصفر) قبل ما ننشئ ملفه،
+      // عشان طلبين بنفس الوقت ما يعطونه الهدية (كان الثاني يشوف الملف موجود ويعطيه ٤٠٠)
+      const everyoneGift = `${EVERYONE_GIFT.id}-${user.uid}`;
+      if (!(await db.get('users', user.uid))) await db.createIfMissing('gifts', everyoneGift, { uid: user.uid, coins: 0, at: new Date() });
       const created = await db.createIfMissing('users', user.uid, {
         username: '',
         coins: COINS.signupBonus,
         createdAt: new Date(),
       });
-      // حساب جديد: رصيده الترحيبي فيه الهدية، فنسجّلها له حتى ما ياخذها مرة ثانية
-      const everyoneGift = `${EVERYONE_GIFT.id}-${user.uid}`;
-      if (created) await db.createIfMissing('gifts', everyoneGift, { uid: user.uid, coins: 0, at: new Date() });
       // علامة حساب المطوّر تُكتب من الخادم فقط
       const unlimited = await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256);
       if (unlimited) await db.update('users', user.uid, { unlimited: true });
@@ -545,7 +566,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         // المشترك اللي أخفى ظهوره: يبان غير متصل لأصدقائه
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
-        const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid).catch(() => null) : null;
+        const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
         return { ...f, online, ...(t ? { tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
       }));
       return json({ ...state, friends });
@@ -559,7 +580,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const base = { ...p, me: p.uid === user.uid };
         if (i >= 300) return base;
         const tableId = await hub(p.uid).currentTable().catch(() => null);
-        const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid).catch(() => null) : null;
+        const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid, user.uid).catch(() => null) : null;
         return t ? { ...base, tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
@@ -590,7 +611,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         await hub(target.uid).addFriend({ uid: user.uid, username: myName }, `أصبحت أنت و${myName} أصدقاء`);
         return json({ ok: true, friends: true });
       }
-      await hub(target.uid).addRequest({ uid: user.uid, username: myName });
+      if (!(await hub(target.uid).addRequest({ uid: user.uid, username: myName }))) return json({ error: 'request-blocked' }, 429);
+      await hub(user.uid).noteSentRequest(target.uid);
       return json({ ok: true });
     }
 
@@ -599,13 +621,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const from = String(b.uid ?? '');
       if (!(await hub(user.uid).hasRequestFrom(from))) return json({ error: 'no-request' }, 400);
       const state = await hub(user.uid).getState();
-      const fromName = state.requests.find((r) => r.uid === from)!.username;
+      // الاسم الحالي (مو المحفوظ وقت الطلب: ممكن غيّر اسمه وصار اسمه القديم لغيره)
+      const fromName = (await usernameOf(from).catch(() => '')) || state.requests.find((r) => r.uid === from)!.username;
       if (b.accept === true) {
         const myName = await usernameOf(user.uid);
         await hub(user.uid).addFriend({ uid: from, username: fromName });
         await hub(from).addFriend({ uid: user.uid, username: myName }, `قبل ${myName} طلب صداقتك`);
       } else {
-        await hub(user.uid).removeRequest(from);
+        await hub(user.uid).removeRequest(from, true);
       }
       return json({ ok: true });
     }
@@ -734,6 +757,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const kind = b.kind === 'complaint' ? 'complaint' : 'question';
       const text = typeof b.text === 'string' ? b.text.trim().slice(0, 20000) : '';
       if (!text) return json({ error: 'empty' }, 400);
+      // حد للتذاكر (كل التذاكر في مركز واحد): ٥ مفتوحة بالمرة، و١٠ باليوم
+      const counts = await support().supportCounts(user.uid);
+      if (counts.open >= 5 || counts.today >= 10) return json({ error: 'too-many-tickets' }, 429);
       const raw = Array.isArray(b.images) ? b.images.slice(0, 4) : [];
       const images: ArrayBuffer[] = [];
       for (const img of raw) {
@@ -916,6 +942,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const entry = await db.get('usernames', key);
         if (entry?.uid === user.uid) await db.remove('usernames', key);
       }
+      // طلبات الصداقة اللي أرسلها تنشال من عند أصحابها، وتذاكر الدعم تنحذف (قبل ما ينمسح مركزه)
+      const sent = await hub(user.uid).sentRequests().catch(() => [] as string[]);
+      await Promise.all(sent.map((u) => hub(u).removeRequest(user.uid).catch(() => {})));
+      await support().supportDeleteByUid(user.uid).catch(() => {});
       const friends = await hub(user.uid).wipe();
       await Promise.all(friends.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
       await db.remove('users', user.uid);
@@ -950,6 +980,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const token = String(b.token ?? '');
       if (token.length < 20 || token.length > 4096) return json({ error: 'bad-request' }, 400);
       await hub(user.uid).addPushToken(token);
+      // رمز الجهاز يتبع آخر حساب سجّل فيه: نشيله من الحساب السابق (جوال انباع أو تغيّر صاحبه، ما توصله إشعارات غيره)
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+      const prev = await hub('__pushTokens__').claimToken(hash, user.uid).catch(() => null);
+      if (prev) await hub(prev).removePushToken(token).catch(() => {});
       return json({ ok: true });
     }
 
