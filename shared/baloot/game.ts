@@ -741,8 +741,8 @@ export function canShowProject(s: GameState, seat: Seat): boolean {
   const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
   return kindDeclare(s) && s.phase === 'playing' && !s.lastHand && !!pending && !!s.contract
     && autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) !== null && qaidSpreadTeam(s) === teamOf(seat)
-    // اللفة الثالثة (الفريق الثاني ياخذ الحق): يفرش قبل ما يلعب ورقته فيها
-    && !(s.trickNo === 2 && s.trick.some((p) => p.seat === seat));
+    // اللفة الثانية (أو الثالثة للفريق الثاني): يفرش قبل ما يلعب ورقته فيها، لو لعب بدون فرش ينلغي مشروعه
+    && !((s.trickNo === 1 || s.trickNo === 2) && s.trick.some((p) => p.seat === seat));
 }
 
 /**
@@ -762,9 +762,10 @@ export function qaidSpreadTeam(s: GameState): Team | null {
 export function qaidCancelled(s: GameState, p: { seat: Seat; shown?: boolean }): boolean {
   if (p.shown || s.trickNo < 1) return false;
   const win = qaidWinningTeam(s);
-  if (teamOf(p.seat) === win) return s.trickNo >= 2;
+  // لعب ورقته في اللفة الثانية بدون ما يفرش = خلاص انلغى
+  if (teamOf(p.seat) === win) return s.trickNo >= 2 || (s.trickNo === 1 && s.trick.some((x) => x.seat === p.seat));
   const winnerSpread = (s.qaidProjects ?? []).some((x) => x.shown && teamOf(x.seat) === win);
-  return winnerSpread || s.trickNo >= 3;
+  return winnerSpread || s.trickNo >= 3 || (s.trickNo === 2 && s.trick.some((x) => x.seat === p.seat));
 }
 
 function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {

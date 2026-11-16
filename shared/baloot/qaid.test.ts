@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidTargets, sawaAvailable, type GameState } from './game';
+import { applyAction, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidCancelled, qaidTargets, sawaAvailable, type GameState } from './game';
 import { projectFromCards } from './projects';
 import { botAction } from './bot';
 import { cards } from './testing';
@@ -118,6 +118,21 @@ describe('القيد والقطع', () => {
     expect(s.trickNo).toBe(1);
     expect(canShowProject(s, 0)).toBe(true);
     expect(canShowProject(s, 1)).toBe(false);
+  });
+
+  it('اللفة الثانية: يفرش قبل ما يلعب ورقته، لو لعب بدون فرش ينشال الزر وينلغي مشروعه', () => {
+    const base = hokm(['AH KH QH 7S 8D', '9C 8C 7C 8S 9D', '9H 10H 10C JC 7D', 'JH 9S KC QC 10D'], { manualProjects: true });
+    let s = applyAction(base, { type: 'declareKind', seat: 0, kind: 'sira' });
+    s = play(s, 0, '7S');
+    for (const [seat, c] of [[1, '8S'], [2, '10C'], [3, '9S']] as [Seat, string][]) s = play(s, seat, c);
+    expect(s.trickNo).toBe(1);
+    expect(canShowProject(s, 0)).toBe(true);
+    // يلعب المقاعد لين يلعب المقعد ٠ بدون ما يفرش
+    while (!s.trick.some((p) => p.seat === 0)) s = applyAction(s, { type: 'play', seat: s.turn, card: playableCardsFor(s, s.turn)[0] });
+    if (s.trickNo === 1) {
+      expect(canShowProject(s, 0)).toBe(false);
+      expect(qaidCancelled(s, s.qaidProjects![0])).toBe(true);
+    }
   });
 
   it('لو ما فرش فريق المشروع الأقوى في اللفة الثانية، يفرش الفريق الثاني في اللفة الثالثة', () => {
