@@ -19,16 +19,29 @@ describe('domino', () => {
     expect(two.boneyard).toHaveLength(14);
   });
 
-  it('first hand: the holder of double six opens with it', () => {
-    const s = newMatch(seededRng(3));
-    const holder = s.hands.findIndex((h) => h.some((x) => x.a === 6 && x.b === 6));
-    expect(s.turn).toBe(holder);
-    expect(playable(s, holder)).toEqual([expect.objectContaining({ a: 6, b: 6 })]);
+  it('first hand: the holder of double six chooses who starts (him or partner), and the starter plays any tile', () => {
+    const s0 = newMatch(seededRng(3));
+    const holder = s0.hands.findIndex((h) => h.some((x) => x.a === 6 && x.b === 6));
+    expect(s0.phase).toBe('chooseStarter');
+    expect(s0.chooser).toBe(holder);
+    // يخلي شريكه يبدأ: الشريك يلعب أي قطعة
+    const partner = (holder + 2) % 4;
+    const p = applyDomino(s0, { type: 'starter', seat: holder, starter: partner });
+    expect(p.turn).toBe(partner);
+    expect(playable(p, partner)).toHaveLength(7);
+    // يبدأ هو: أي قطعة (مو لازم ٦ ٦)
+    const s = applyDomino(s0, { type: 'starter', seat: holder, starter: holder });
+    expect(playable(s, holder)).toHaveLength(7);
+    // فردي (لاعبين): صاحب أعلى دوس يبدأ مباشرة بأي قطعة
+    const two = newMatch(seededRng(3), { players: 2, target: 100 });
+    expect(two.phase).toBe('playing');
+    expect(playable(two, two.turn)).toHaveLength(7);
     expect(openingTile([[t(5, 5), t(6, 1)], [t(3, 3)]])).toEqual(t(5, 5));
   });
 
   it('places tiles on the right ends and rejects illegal ones', () => {
     let s = newMatch(seededRng(3));
+    s = applyDomino(s, { type: 'starter', seat: s.chooser!, starter: s.chooser! });
     s = applyDomino(s, { type: 'play', seat: s.turn, tile: t(6, 6) });
     expect(ends(s)).toEqual({ left: 6, right: 6 });
     const seat = s.turn;
@@ -40,7 +53,7 @@ describe('domino', () => {
     const base = newMatch(seededRng(5), { players: 2, target: 100 });
     // نصنع حالة: يد بلا قطعة تصلح، وفي البنك 3 قطع
     const s: DominoState = {
-      ...base, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
+      ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
       hands: [[t(1, 2)], [t(3, 4)]], boneyard: [t(6, 5), t(0, 0), t(1, 1)],
     };
     expect(canDraw(s, 0)).toBe(true);
@@ -58,7 +71,7 @@ describe('domino', () => {
   it('blocked draw game: the lowest player scores the others pips minus his own (Pagat)', () => {
     const base = newMatch(seededRng(13), { players: 2, target: 100 });
     const s: DominoState = {
-      ...base, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
+      ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
       hands: [[t(1, 2)], [t(4, 5)]], boneyard: [t(0, 0), t(1, 1)],
     };
     let x = applyDomino(s, { type: 'pass', seat: 0 });
@@ -77,7 +90,7 @@ describe('domino', () => {
   it('domino: the winner scores the pips left in opponents hands (team play counts both opponents)', () => {
     const base = newMatch(seededRng(7));
     const s: DominoState = {
-      ...base, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 3, outer: 6, side: 'first' }],
+      ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 3, outer: 6, side: 'first' }],
       hands: [[t(6, 1)], [t(2, 2), t(3, 1)], [t(5, 5)], [t(4, 0)]],
     };
     const after = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 1) });
@@ -91,7 +104,7 @@ describe('domino', () => {
   it('blocked game: the side with the fewest pips wins the opponents pips', () => {
     const base = newMatch(seededRng(9));
     const s: DominoState = {
-      ...base, handNo: 2, turn: 0,
+      ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0,
       line: [{ tile: t(6, 6), seat: 3, outer: 6, side: 'first' }],
       hands: [[t(1, 1)], [t(2, 2)], [t(0, 1)], [t(3, 3)]],
     };
@@ -134,6 +147,7 @@ describe('domino', () => {
     expect(tileLabel(t(0, 5))).toBe('5 0');
     let s = newMatch(seededRng(3));
     const names = ['أنت', 'سالم', 'فهد', 'علي'];
+    s = applyDomino(s, { type: 'starter', seat: s.chooser!, starter: s.chooser! });
     s = applyDomino(s, { type: 'play', seat: s.turn, tile: t(6, 6) });
     expect(moveAnnouncement(s, names)).toMatch(/لعب 6 6$/);
     expect(endsLabel(s)).toBe('يمين 6 يسار 6');
