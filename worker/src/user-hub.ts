@@ -167,6 +167,19 @@ export class UserHub extends DurableObject<Env> {
     return uid in (await this.map('friends'));
   }
 
+  // ───── قفل قصير لعمليات الحساب اللي ما تتكرر بالتوازي (حجز/تغيير اسم المستخدم) ─────
+  /** يرجع true لو أخذ القفل (الكائن ينفّذ طلب وحد بالمرة، فالقراءة والكتابة هنا ما تتداخل) */
+  async tryLock(name: string, ms: number): Promise<boolean> {
+    const until = (await this.ctx.storage.get<number>(`lock:${name}`)) ?? 0;
+    if (until > Date.now()) return false;
+    await this.ctx.storage.put(`lock:${name}`, Date.now() + ms);
+    return true;
+  }
+
+  async unlock(name: string): Promise<void> {
+    await this.ctx.storage.delete(`lock:${name}`);
+  }
+
   // ───── خصوصية اللاعب: طاولتك العامة للأصدقاء فقط (الخاصة تبقى بدعوة أو طلب انضمام) ─────
   async getPrivacy(): Promise<boolean> {
     return (await this.ctx.storage.get<boolean>('playerPrivacy')) === true;

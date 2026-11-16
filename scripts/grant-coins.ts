@@ -3,6 +3,8 @@
 import { Firestore, parseServiceAccount } from '../worker/src/firestore';
 import { usernameKey } from '../shared/username';
 
+// المستودع عام: سجلات GitHub يشوفها أي أحد، فالأسماء تنطبع مخفية (أول حرف بس) وما نطبع أرصدة ولا تواريخ اشتراك
+const mask = (n?: unknown) => (n ? `${[...String(n)][0]}***` : '?');
 const [amountRaw, namesRaw = ''] = process.argv.slice(2);
 const amount = Number(amountRaw);
 if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 100_000) throw new Error(`مبلغ غير صالح: ${amountRaw}`);
@@ -15,12 +17,13 @@ const names = namesRaw.split(/[,،\n]/).map((n) => n.trim()).filter(Boolean);
 let failed = 0;
 for (const name of names) {
   const holder = await db.get('usernames', usernameKey(name));
-  if (!holder?.uid) { console.log(`✗ ${name}: لا يوجد مستخدم بهذا الاسم`); failed++; continue; }
+  if (!holder?.uid) { console.log(`✗ ${mask(name)}: لا يوجد مستخدم بهذا الاسم`); failed++; continue; }
   try {
     const balance = await db.adjustCoins(String(holder.uid), amount);
-    console.log(`✓ ${holder.username ?? name}: ${amount > 0 ? '+' : ''}${amount} — الرصيد الآن ${balance}`);
+    void balance;
+    console.log(`✓ ${mask(holder.username ?? name)}: ${amount > 0 ? '+' : ''}${amount}`);
   } catch (e) {
-    console.log(`✗ ${name}: ${(e as Error).message}`);
+    console.log(`✗ ${mask(name)}: ${(e as Error).message}`);
     failed++;
   }
 }

@@ -1,6 +1,8 @@
 // الحسابات اللي يعتبرها السيرفر مشتركة الحين (قراءة فقط): Actions ← List pro ← Run workflow
 import { Firestore, parseServiceAccount } from '../worker/src/firestore';
 
+// المستودع عام: سجلات GitHub يشوفها أي أحد، فالأسماء تنطبع مخفية (أول حرف بس) وما نطبع أرصدة ولا تواريخ اشتراك
+const mask = (n?: unknown) => (n ? `${[...String(n)][0]}***` : '?');
 const sa = process.env.FIREBASE_SERVICE_ACCOUNT ?? '';
 const db = new Firestore(parseServiceAccount(sa).project_id, sa);
 const ids = await db.listIds('users');
@@ -11,6 +13,6 @@ for (let i = 0; i < ids.length; i += 25) {
   for (const [id, d] of docs) {
     if (!d || !(typeof d.proUntil === 'number' && d.proUntil > now)) continue;
     const trial = await db.get('gifts', `protrial-${id}`).catch(() => null);
-    console.log(`- ${d.username ?? '?'} · حتى ${day(d.proUntil)} · اشتراك ${day(d.proSubUntil)} · هدية ${day(d.proGiftUntil)} · تجربة ${trial ? 'نعم' : 'لا'} · وصول ${d.proAccess === true ? 'نعم' : 'لا'}`);
+    console.log(`- ${mask(d.username)} · ${d.proSubUntil ? 'مشترك' : d.proGiftUntil ? 'هدية' : 'وصول'}${trial ? ' · تجربة' : ''}`);
   }
 }

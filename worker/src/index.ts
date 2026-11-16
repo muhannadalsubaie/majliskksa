@@ -418,6 +418,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const username = cleanUsername(raw);
       const key = usernameKey(raw);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      // طلب وحد بالمرة لكل حساب: طلبات متزامنة كانت تحجز أكثر من اسم
+      if (!(await hub(user.uid).tryLock('username', 15_000))) return json({ error: 'busy' }, 429);
+      try {
 
       if (await db.createIfMissing('users', user.uid, { username: '', coins: COINS.signupBonus, createdAt: new Date() })) {
         // حساب جديد: الهدية الترحيبية داخلة في رصيده
@@ -433,6 +436,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       await db.update('users', user.uid, { username });
       return json({ ok: true, username });
+      } finally { await hub(user.uid).unlock('username'); }
     }
 
     // تغيير اسم المستخدم: مرة كل ٦ أشهر، والاسم القديم يصير متاح لغيرك.
@@ -440,6 +444,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (pathname === '/profile/rename' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { username?: unknown; check?: unknown };
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      // طلب وحد بالمرة لكل حساب: طلبات متزامنة كانت تتجاوز حد الستة أشهر وتحجز أكثر من اسم
+      if (body.check !== true && !(await hub(user.uid).tryLock('username', 15_000))) return json({ error: 'busy' }, 429);
+      try {
       const profile = await db.get('users', user.uid);
       const current = String(profile?.username ?? '');
       if (!current) return json({ error: 'no-username' }, 400);
@@ -470,6 +477,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const friends = await hub(user.uid).friendIds();
       for (const f of friends) await hub(f).renameFriend(user.uid, username);
       return json({ ok: true, username, nextAt: now + RENAME_EVERY_MS });
+      } finally { if (body.check !== true) await hub(user.uid).unlock('username'); }
     }
 
     // رفع صورتك الشخصية (أو حذفها): صورة JPEG أو PNG صغيرة (التطبيق يقصّها مربعة ويصغّرها)
