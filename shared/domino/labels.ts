@@ -65,7 +65,8 @@ export function handAnnouncement(s: DominoState, names: string[]): string[] {
 /** وصف قطعة في اليد لقارئ الشاشة، مع أين تصلح */
 export function handTileLabel(s: DominoState, t: Tile, sides: ('left' | 'right')[], legal: boolean): string {
   const base = tileLabel(t);
-  if (!legal) return `${base}، لا تصلح`;
+  // ما تصلح: اسمها بس (الضغط عليها يطلع صوت «ما تنلعب» مثل البلوت، بدون كلام)
+  if (!legal) return base;
   const e = ends(s);
   if (sides.length === 2 && e && e.left !== e.right) return `${base}، تصلح على الطرفين`;
   return base;
