@@ -612,7 +612,14 @@ export function contractText(g: GameState): string {
  */
 function equalsEarlier(d: DeclaredProjects, earlier: DeclaredProjects[]): boolean {
   const best = (x: DeclaredProjects) => x.projects.reduce((a, b) => (compareProjects(b, a) > 0 ? b : a));
-  return earlier.some((e) => teamOf(e.seat) !== teamOf(d.seat) && e.projects.length > 0 && d.projects.length > 0 && compareProjects(best(d), best(e)) === 0);
+  if (!d.projects.length) return false;
+  const opp = earlier.filter((e) => teamOf(e.seat) !== teamOf(d.seat) && e.projects.length > 0);
+  if (!opp.some((e) => compareProjects(best(d), best(e)) === 0)) return false;
+  // فريقك فايز أصلاً بمشروع أقوى من مشاريع الخصم (مثل خمسين شريكك): مشاريع فريقك كلها تنحسب، فينعلن
+  const mine = [d, ...earlier.filter((e) => teamOf(e.seat) === teamOf(d.seat) && e.projects.length > 0)].map(best);
+  const ourBest = mine.reduce((a, b) => (compareProjects(b, a) > 0 ? b : a));
+  const theirBest = opp.map(best).reduce((a, b) => (compareProjects(b, a) > 0 ? b : a));
+  return compareProjects(ourBest, theirBest) <= 0;
 }
 
 /** يطبق حركة ويرجع نصوص الإعلانات المناسبة لكل اللاعبين. */
