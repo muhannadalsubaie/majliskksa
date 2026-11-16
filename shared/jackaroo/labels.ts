@@ -139,3 +139,13 @@ export function boardSummary(s: JackarooState, names: string[], me: number): str
     return `${who}: ${parts.join('، ')}`;
   }).join('. ');
 }
+
+/** أحجار الخصم فقط (بدون أحجارك وأحجار شريكك في الفرق). المتفرج يسمع اللوحة كاملة */
+export function opponentsSummary(s: JackarooState, names: string[], me: number): string {
+  if (me < 0) return boardSummary(s, names, me);
+  const teams = isTeams(s);
+  return activeSeats(s).filter((o) => o !== me && !(teams && teamOf(o) === teamOf(me))).map((owner) => {
+    const parts = s.marbles[owner].map((_, index) => `${index + 1} ${marblePlace(s, { owner, index })}`);
+    return `أحجار ${names[owner]}: ${parts.join('، ')}`;
+  }).join('. ');
+}

@@ -4,7 +4,7 @@
 import { type DominoState, type Tile, canDraw, canPass, ends, fits, playable, sameTile, sideOf } from './domino/engine';
 import { endsLabel, handTileLabel, lineLabel, sideName as dominoSideName } from './domino/labels';
 import { type JackarooState, controlledOwner as jkOwner, movesForCard, mustBurn, nextPlayer as jkNext } from './jackaroo/engine';
-import { boardSummary as jkBoard, cardHint, cardName, marblePlace, moveText } from './jackaroo/labels';
+import { boardSummary as jkBoard, opponentsSummary as jkOpp, cardHint, cardName, marblePlace, moveText } from './jackaroo/labels';
 import { type LudoState, controlledOwner as ludoOwner, moveOptions, poolOf } from './ludo/engine';
 import { boardSummary as ludoBoard, optionText, rollName, squareText } from './ludo/labels';
 
@@ -32,6 +32,8 @@ export interface JackarooUi {
   burning: boolean;
   hand: { label: string; usable: boolean; moves: { move: unknown; text: string }[] }[];
   boardText: string;
+  /** أحجار الخصم فقط (للسحب من اليمين لليسار) */
+  oppText: string;
   mineText: string;
   prompt: string;
 }
@@ -102,7 +104,7 @@ export function jackarooUi(s: JackarooState, mySeat: number | null, names: strin
       s.marbles[owner].map((_, index) => `${index + 1} ${marblePlace(s, { owner, index })}`).join('، ')}`;
   }
   return {
-    myTurn, burning, hand, boardText: jkBoard(s, names, me), mineText,
+    myTurn, burning, hand, boardText: jkBoard(s, names, me), oppText: jkOpp(s, names, me), mineText,
     prompt: !myTurn ? '' : s.forcedBurn === me ? 'دورك: عليك أن تحرق ورقة' : burning ? 'دورك: لا لعب صالح، احرق ورقة' : 'دورك',
   };
 }
