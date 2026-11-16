@@ -89,6 +89,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ available: false, error: invalid });
+      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw))) return json({ available: false, error: 'taken' });
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       const existing = await db.get('usernames', usernameKey(raw));
       return json({ available: !existing, error: existing ? 'taken' : undefined });
@@ -412,6 +413,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ error: invalid }, 400);
+      // اسم «المطور» محجوز: ما ياخذه إلا حساب المطور (الإيميل الموثّق)، عشان صلاحيات الدعم مربوطة فيه
+      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw)) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
       const username = cleanUsername(raw);
       const key = usernameKey(raw);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
@@ -448,6 +451,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ error: invalid }, 400);
+      // اسم «المطور» محجوز: ما ياخذه إلا حساب المطور (الإيميل الموثّق)، عشان صلاحيات الدعم مربوطة فيه
+      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw)) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
       const username = cleanUsername(raw);
       if (username === current) return json({ error: 'same' }, 400);
       const oldKey = usernameKey(current), newKey = usernameKey(raw);

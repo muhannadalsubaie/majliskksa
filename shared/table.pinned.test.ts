@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newTable, join, emptyPinned, pinnedPass, type TableData } from './table';
+import { newTable, join, kick, emptyPinned, pinnedPass, type TableData } from './table';
 
 describe('الطاولة الثابتة بكلمة مرور', () => {
   it('بصمة كلمة المرور ثابتة لنفس الطاولة، وتختلف لطاولة ثانية أو كلمة ثانية', async () => {
@@ -27,5 +27,13 @@ describe('الطاولة الثابتة بكلمة مرور', () => {
     t = { ...t, ownerUid: 'guest' };
     t = join(t, { uid: 'owner', username: 'سيف' }).table;
     expect(t.ownerUid).toBe('owner');
+  });
+
+  it('صاحب الطاولة الثابتة الأصلي ما ينطرد ولا ينحظر حتى لو انتقلت الملكية لغيره', async () => {
+    let t: TableData = newTable('t1', { uid: 'owner', username: 'سيف' }, false, 0);
+    t = join(t, { uid: 'other', username: 'خالد' }).table;
+    t = { ...t, pinned: { owner: 'owner', ownerName: 'سيف', pass: await pinnedPass('t1', '1234') }, ownerUid: 'other' };
+    expect(() => kick(t, 'owner', true)).toThrow();
+    expect(() => kick(t, 'owner', false)).toThrow();
   });
 });

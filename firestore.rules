@@ -5,7 +5,8 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
 
     match /users/{uid} {
-      allow read: if signedIn();
+      // كل لاعب يقرأ ملفه بس (العملات والاشتراك ما تنكشف لغيره)
+      allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
 

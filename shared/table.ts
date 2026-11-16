@@ -326,7 +326,8 @@ export function join(t: TableData, user: { uid: string; username: string }, invi
 
 /** المالك يُخرج حاضراً (ويحظره إن طلب): أثناء اللعب يحل روبوت مكانه */
 export function kick(t: TableData, uid: string, ban: boolean, rng: () => number = Math.random, now = Date.now()) {
-  if (uid === t.ownerUid || !memberName(t, uid)) throw new TableError('bad-request');
+  // صاحب الطاولة الثابتة الأصلي ما ينطرد ولا ينحظر من طاولته
+  if (uid === t.ownerUid || uid === t.pinned?.owner || !memberName(t, uid)) throw new TableError('bad-request');
   const r = leave(t, uid, rng);
   const table = ban
     ? { ...r.table, banned: [...new Set([...(r.table.banned ?? []), uid])] }

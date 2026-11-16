@@ -159,6 +159,10 @@ const DIAG_LOG = true;
  */
 const OFFLINE_GRACE_MS = 20_000;
 
+/** الطاولة الثابتة: حد محاولات كلمة المرور الغلط، ومدة الإيقاف بعدها */
+const PW_MAX_FAILS = 5;
+const PW_LOCK_MS = 15 * 60_000;
+
 export class TableRoom extends DurableObject<Env> {
   private table: TableData | null = null;
   /** آخر رسالة دردشة لكل شخص (لمنع الإغراق) */
@@ -459,10 +463,23 @@ export class TableRoom extends DurableObject<Env> {
     // كل اللي يحتاج خدمات برا (الحظر، الرصيد) يصير برا طابور اللعب: كان دخول أي أحد للطاولة يوقف حركات اللاعبين ثواني
     const t0 = await this.load();
     if (!t0) return { error: 'not-found' };
+    // دعوة حقيقية موجودة في الطاولة (مو أي نص يرسله العميل)
+    const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
     // الطاولة الثابتة: كلمة المرور (إلا صاحبها، واللي فيها أصلاً، والمدعو)
-    if (t0.pinned && t0.pinned.owner !== user.uid && !inTable(t0, user.uid) && !invite) {
+    if (t0.pinned && t0.pinned.owner !== user.uid && !inTable(t0, user.uid) && !invited) {
       if (!password) return { error: 'password-required' };
-      if (await pinnedPass(t0.id, password) !== t0.pinned.pass) return { error: 'wrong-password' };
+      // حد للتخمين: ٥ محاولات غلط = يوقف ١٥ دقيقة
+      const fails = (await this.ctx.storage.get<Record<string, { n: number; until: number }>>('pwFails')) ?? {};
+      const now = Date.now();
+      const mine = fails[user.uid];
+      if (mine && mine.until > now) return { error: 'too-many-attempts' };
+      if (await pinnedPass(t0.id, password) !== t0.pinned.pass) {
+        const n = (mine && mine.until <= now && mine.until > 0 ? 0 : mine?.n ?? 0) + 1;
+        fails[user.uid] = n >= PW_MAX_FAILS ? { n: 0, until: now + PW_LOCK_MS } : { n, until: 0 };
+        await this.ctx.storage.put('pwFails', fails);
+        return { error: 'wrong-password' };
+      }
+      if (mine) { delete fails[user.uid]; await this.ctx.storage.put('pwFails', fails); }
     }
     try {
       // من حظره مالك هذه الطاولة لا يدخل أي طاولة يملكها
@@ -470,7 +487,6 @@ export class TableRoom extends DurableObject<Env> {
         return { error: 'banned-by-owner' };
       }
       // خصوصية اللاعب: صاحب الطاولة العامة مفعّلها = للأصدقاء فقط (والمدعو يدخل عادي)
-      const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
       if (!t0.isPrivate && !invited && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
         && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).blocksJoin(user.uid)) {
         return { error: 'friends-only' };
@@ -868,7 +884,8 @@ export class TableRoom extends DurableObject<Env> {
       case 'deleteTable': {
         // الطاولة الثابتة (برقم سري): صاحبها يلغي الرقم السري فترجع عامة عادية (تنحذف تلقائي لو غادرها الكل)، أو يحذفها على طول
         if (!t.pinned) throw new Error('bad-request');
-        if (!isOwner && uid !== t.pinned.owner) throw new Error('not-owner');
+        // صاحبها الأصلي بس (مو اللي انتقلت له الملكية وهو غايب)
+        if (uid !== t.pinned.owner) throw new Error('not-owner');
         const owner = t.pinned.owner;
         const { pinned: _p, ...rest } = t; void _p;
         const next = { ...(rest as TableData), isPrivate: false };
@@ -888,7 +905,8 @@ export class TableRoom extends DurableObject<Env> {
       case 'setPassword': {
         // الطاولة الثابتة: المالك يغيّر كلمة المرور (٦ أرقام) من إعدادات الطاولة
         if (!t.pinned) throw new Error('bad-request');
-        if (!isOwner && uid !== t.pinned.owner) throw new Error('not-owner');
+        // صاحبها الأصلي بس (مو اللي انتقلت له الملكية وهو غايب)
+        if (uid !== t.pinned.owner) throw new Error('not-owner');
         const pw = typeof msg.password === 'string' ? msg.password.trim() : '';
         if (!/^\d{6}$/.test(pw)) throw new TableError('bad-password');
         await this.save({ ...t, pinned: { ...t.pinned, pass: await pinnedPass(t.id, pw) } });
@@ -1098,6 +1116,11 @@ export class TableRoom extends DurableObject<Env> {
           ...(r.newOwner ? [`أصبح ${r.newOwner} مالك الطاولة`] : []),
         ]);
         await this.publish(r.table);
+        // غادر: نقفل اتصاله بالطاولة (ما يظل يستقبل الدردشة والأحداث وهو مو موجود)
+        for (const w of this.ctx.getWebSockets()) {
+          if ((w.deserializeAttachment() as { uid: string }).uid !== uid) continue;
+          try { w.close(1000, 'left'); } catch { /* مغلق أصلاً */ }
+        }
         break;
       }
     }
