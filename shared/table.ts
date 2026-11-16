@@ -874,8 +874,13 @@ export type AutoStep =
   | { kind: 'bot'; seat: Seat; action: Action; delayMs: number }
   | { kind: 'redeal'; delayMs: number }
   | { kind: 'nextHand'; delayMs: number }
+  /** القيد والقطع: نهاية المباراة، مهلة التسجيلة (عشر ثواني) خلصت */
+  | { kind: 'closeQaid'; delayMs: number }
   /** دومينو أو جاكارو: دور روبوت أو صكة جديدة */
   | { kind: 'other'; delayMs: number };
+
+/** القيد والقطع: مهلة التسجيلة بعد آخر أكلة في المباراة */
+export const QAID_LATE_MS = 10_000;
 
 /** ما الذي يجب أن يحدث تلقائياً بعد الآن؟ (null = ننتظر لاعباً بشرياً) */
 export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
@@ -884,6 +889,8 @@ export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
   const g = t.game;
+  // القيد والقطع: بعد آخر أكلة في المباراة، زر التسجيلة يبقى عشر ثواني ثم ينقفل
+  if (g && g.phase === 'matchOver' && g.qaidLate && !g.qaidResult) return { kind: 'closeQaid', delayMs: QAID_LATE_MS };
   if (!g || g.phase === 'matchOver') return null;
   if (needsRedeal(g)) return { kind: 'redeal', delayMs: 2500 };
   // بين نهاية الجولة والجولة اللي بعدها 8 ثوانٍ
@@ -932,6 +939,10 @@ export function runAutoStep(t: TableData, step: AutoStep, rng: Rng): { table: Ta
   if (step.kind === 'redeal') {
     const table = withDealHold({ ...t, game: redeal(t.game!, rng) });
     return { table, events: ['توزيع جديد', dealAnnouncement(table)], voices: ['first'] };
+  }
+  if (step.kind === 'closeQaid') {
+    const { qaidLate: _q, ...game } = t.game!; void _q;
+    return { table: { ...t, game: game as GameState }, events: [] };
   }
   if (step.kind === 'nextHand') {
     const table = withDealHold({ ...t, game: nextHand(t.game!, rng) });
