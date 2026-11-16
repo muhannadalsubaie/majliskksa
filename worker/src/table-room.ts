@@ -489,33 +489,39 @@ export class TableRoom extends DurableObject<Env> {
       }
       if (mine) { delete fails[user.uid]; await this.ctx.storage.put('pwFails', fails); }
     }
+    let friendsBlock = false;
+    let charged = false;
     try {
       // من حظره مالك هذه الطاولة لا يدخل أي طاولة يملكها
       if (!inTable(t0, user.uid) && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).isBanned(user.uid)) {
         return { error: 'banned-by-owner' };
       }
       // خصوصية اللاعب: صاحب الطاولة العامة مفعّلها = للأصدقاء فقط (والمدعو يدخل عادي)
-      if (!t0.isPrivate && !invited && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
-        && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).blocksJoin(user.uid)) {
-        return { error: 'friends-only' };
+      friendsBlock = !t0.isPrivate && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
+        && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).blocksJoin(user.uid);
+      if (friendsBlock && !invited) return { error: 'friends-only' };
+      // عملة الدخول تنخصم قبل الدخول (كانت بعده وتفشل بصمت: دخول طاولات كثيرة بنفس الوقت بعملة وحدة)
+      if (join(t0, user, invite).charge) {
+        try { charged = await this.db().charge(user.uid, COINS.joinTable); } catch { return { error: 'not-enough-coins' }; }
       }
-      // نعرف مسبقاً هل الدخول عليه عملة، ونتأكد إن رصيده يكفي قبل ما ندخله
-      if (join(t0, user, invite).charge && !(await this.db().canPay(user.uid, COINS.joinTable))) return { error: 'not-enough-coins' };
     } catch (e) {
       return { error: (e as Error).message };
     }
-    const r = await this.serial(() => this.joinTableInner(user, invite), 'join');
+    const r = await this.serial(() => this.joinTableInner(user, invite, friendsBlock), 'join');
+    // ما دخل، أو تغيّر الحال وصار الدخول مجاني: نرجع العملة
+    if (charged && ('error' in r || !r.charge)) await this.db().adjustCoins(user.uid, COINS.joinTable).catch((e) => console.log('join refund', (e as Error).message));
     if ('error' in r) return r;
-    // الخصم بعد الدخول (برا الطابور)
-    if (r.charge) await this.db().adjustCoins(user.uid, -COINS.joinTable).catch((e) => console.log('join charge', (e as Error).message));
+
     // جاء المدعو: الحين تنخصم عملة الدعوة من صاحبها (لو ما عنده، المدعو يدخل عادي)
     if (r.invitedBy) await this.db().adjustCoins(r.invitedBy, -COINS.inviteFriend).catch((e) => console.log('invite charge', (e as Error).message));
     return { ok: true };
   }
 
-  private async joinTableInner(user: { uid: string; username: string }, invite?: string): Promise<{ ok: true; charge: boolean; invitedBy?: string } | { error: string }> {
+  private async joinTableInner(user: { uid: string; username: string }, invite?: string, friendsBlock = false): Promise<{ ok: true; charge: boolean; invitedBy?: string } | { error: string }> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
+    // خصوصية اللاعب: دخل بدعوة؟ نتأكد إنها للحين موجودة (ما استخدمها غيره قبله)
+    if (friendsBlock && !(!!invite && (t.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite))) return { error: 'friends-only' };
     try {
       const r = join(t, user, invite);
       // دخول جديد للطاولة (لا رجوع اتصال): لا نعلن "عاد اتصال" عند فتح الطاولة
@@ -592,8 +598,11 @@ export class TableRoom extends DurableObject<Env> {
 
   /** المالك ينشئ رابط دعوة: عملة منه فوراً، والمدعو يدخل مجاناً */
   async createInvite(uid: string, seat?: number, toName?: string): Promise<{ code: string } | { error: string }> {
-    // ما تنخصم العملة الحين: تنخصم لما يدخل المدعو فعلاً. بس لازم يكون عنده عملة تكفي (نفحصها برا طابور اللعب)
-    if (!(await this.db().canPay(uid, COINS.inviteFriend))) return { error: 'not-enough-coins' };
+    // ما تنخصم العملة الحين: تنخصم لما يدخل المدعو فعلاً. بس لازم رصيده يكفي كل دعواته المعلّقة مع هالدعوة
+    // (كانت دعوات كثيرة تنرسل بعملة وحدة، وخصم الباقي يفشل بصمت)
+    // الدعوة صالحة ١٠ دقائق عند المدعو: نحسب المعلّقة من آخر ١٠ دقائق بس
+    const pending = ((await this.load())?.invites ?? []).filter((i) => typeof i !== 'string' && i.by === uid && (i.at ?? 0) > Date.now() - 10 * 60_000).length;
+    if (!(await this.db().canPay(uid, COINS.inviteFriend * (pending + 1)))) return { error: 'not-enough-coins' };
     return this.serial(() => this.createInviteInner(uid, seat, toName), 'invite');
   }
 

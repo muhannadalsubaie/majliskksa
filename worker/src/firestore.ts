@@ -173,6 +173,18 @@ export class Firestore {
     return doc.fields?.unlimited?.booleanValue === true || isPro(Number(doc.fields?.proUntil?.integerValue ?? 0)) || Number(doc.fields?.coins?.integerValue ?? 0) >= amount;
   }
 
+  /** يخصم عملات لو عليه (المشترك وحساب المطوّر مجاناً): true = انخصمت فعلاً (فتنرجع لو تراجعنا) */
+  async charge(uid: string, amount: number): Promise<boolean> {
+    const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
+      headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
+    });
+    if (!res.ok) throw new Error('not-enough-coins');
+    const doc = (await res.json()) as { fields?: { unlimited?: { booleanValue?: boolean }; proUntil?: { integerValue?: string } } };
+    if (doc.fields?.unlimited?.booleanValue === true || isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return false;
+    await this.adjustCoins(uid, -amount);
+    return true;
+  }
+
   async adjustCoins(uid: string, delta: number): Promise<number> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {

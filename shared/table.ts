@@ -35,7 +35,7 @@ export interface TableData {
   botCount: number;
   /** دعوات صالحة (لمرة واحدة) — مدفوعة مسبقاً من المالك، وقد تحجز مقعداً محدداً */
   /** by: صاحب الدعوة — تنخصم منه عملة الدعوة بس لما يدخل المدعو */
-  invites?: (string | { code: string; seat?: Seat; by?: string })[];
+  invites?: (string | { code: string; seat?: Seat; by?: string; at?: number })[];
   /** وافق المالك على طلب انضمامهم للطاولة الخاصة (يدخلون بعملة الدخول العادية) */
   approved?: string[];
   /** طلبات الانضمام للطاولة الخاصة (من قائمة الأصدقاء): المالك يوافق أو يتجاهل */
@@ -384,8 +384,8 @@ export function leave(t0: TableData, uid: string, rng: () => number = Math.rando
 }
 
 /** دعوة جديدة (يدفعها المالك)، ويمكن أن تحجز مقعداً */
-export function addInvite(t: TableData, code: string, seat?: Seat, by?: string): TableData {
-  return { ...t, invites: [...(t.invites ?? []), { code, seat, ...(by ? { by } : {}) }].slice(-30) };
+export function addInvite(t: TableData, code: string, seat?: Seat, by?: string, at = Date.now()): TableData {
+  return { ...t, invites: [...(t.invites ?? []), { code, seat, ...(by ? { by } : {}), at }].slice(-30) };
 }
 
 const inLobby = (t: TableData) => !gameActive(t);
