@@ -392,6 +392,27 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // لغة التطبيق عند اللاعب: الإشعارات توصله بلغته
+    // الطاولات الثابتة المخفية اللي تقدر تشوفها: طاولتك الثابتة، واللي اختارك أصحابها من أصدقائهم
+    if (pathname === '/tables/visible' && request.method === 'POST') {
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      const h = env.HUBS.get(env.HUBS.idFromName(user.uid));
+      const own = String((await db.get('users', user.uid))?.pinnedTable ?? '');
+      const ids = [...new Set([...(own ? [own] : []), ...(await h.visiblePinned())])].filter((x) => /^[0-9a-f]{64}$/.test(x));
+      const out: Record<string, unknown>[] = [];
+      for (const id of ids) {
+        const d = await db.get('pinnedTables', id).catch(() => null);
+        let viewers: string[] = [];
+        try { viewers = JSON.parse(String(d?.viewers ?? '[]')); } catch { /* فاضي */ }
+        if (!d || (d.owner !== user.uid && !viewers.includes(user.uid))) {
+          if (id !== own) await h.removeVisiblePinned(id);
+          continue;
+        }
+        const { owner: _o, viewers: _v, ...pub } = d as Record<string, unknown>; void _o; void _v;
+        out.push({ id, ...pub, locked: true });
+      }
+      return json({ tables: out });
+    }
+
     // خصوصية اللاعب: {on: true/false} يغيّرها، وبدون on يرجع الحالية
     if (pathname === '/profile/privacy' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { on?: unknown };

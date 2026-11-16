@@ -65,7 +65,8 @@ export interface TableData {
    * الطاولة الثابتة (الباقة الاحترافية): ما تتقفل لو فضيت طول ما صاحبها مشترك، وتدخلها بكلمة مرور.
    * owner = صاحبها الدائم (يرجع مالكها كل ما دخل)، pass = بصمة كلمة المرور (ما نحفظ الكلمة نفسها)
    */
-  pinned?: { owner: string; ownerName: string; pass: string };
+  /** الطاولة الثابتة: مخفية عن القائمة، وتطلع بس لصاحبها واللي يختارهم من أصدقائه (viewers) */
+  pinned?: { owner: string; ownerName: string; pass: string; viewers?: string[] };
   /** القيد والقطع: اللعب حر، والغلط يمسكه الخصم بـ«تسجيلة» */
   qaid?: boolean;
   /** زر «سوا» مقفل في هالمباراة (خيار المالك قبل البداية) */
@@ -1016,6 +1017,9 @@ export interface TableView {
   /** زر سوا مسموح في هالمباراة */
   sawaOn: boolean;
   pinned: boolean;
+  /** صاحب الطاولة الثابتة الأصلي: مين يقدر يشوفها من أصدقائه (له بس) */
+  pinnedOwner: boolean;
+  pinnedViewers: string[];
   allPro: boolean;
   /** الدومينو والجاكارو: الحالة كاملة مع إخفاء قطع/أوراق الآخرين */
   domino: DominoState | null;
@@ -1142,6 +1146,8 @@ export function viewFor(t: TableData, uid: string): TableView {
     manualProjects: t.manualProjects === true, qaid: t.qaid === true, sawaOn: t.sawaOff !== true,
     // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
     pinned: !!t.pinned,
+    pinnedOwner: !!t.pinned && t.pinned.owner === uid,
+    pinnedViewers: t.pinned && t.pinned.owner === uid ? t.pinned.viewers ?? [] : [],
     // كل اللاعبين (غير الروبوتات) مشتركين في هالمباراة: يطلع للمالك زر تغيير المؤقت أثناء اللعب
     allPro: t.seats.every((m, i) => !m || m.isBot || (t.proSeats ?? []).includes(i)),
     dominoLog: t.domino ? t.dominoLog ?? [] : [],

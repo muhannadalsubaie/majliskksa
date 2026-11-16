@@ -31,6 +31,7 @@ const TIE_RIG_USERS = ['ياسر', 'البرجوازي', 'محمد', 'خالد']
  */
 
 type ClientMessage =
+  | { type: 'setViewers'; uids: unknown }
   | { type: 'action'; action: unknown }
   | { type: 'domino'; action: unknown }
   | { type: 'jackaroo'; action: unknown }
@@ -418,7 +419,11 @@ export class TableRoom extends DurableObject<Env> {
 
   private async publishNow(t: TableData) {
     try {
-      await this.db().set('tables', t.id, {
+      // الطاولة الثابتة مخفية عن قائمة الانضمام: تنحفظ في مجموعة ما يقراها العميل، والخادم يعطيها لصاحبها واللي اختارهم بس
+      const coll = t.pinned ? 'pinnedTables' : 'tables';
+      if (t.pinned) await this.db().remove('tables', t.id).catch(() => {});
+      await this.db().set(coll, t.id, {
+        ...(t.pinned ? { owner: t.pinned.owner, viewers: JSON.stringify(t.pinned.viewers ?? []) } : {}),
         ownerName: memberName(t, t.ownerUid) ?? t.seats.find((m) => m && !m.isBot)?.username ?? '',
         isPrivate: t.isPrivate,
         // الطاولة الثابتة: تطلع في القائمة بقفل، والدخول بكلمة مرور
@@ -908,6 +913,22 @@ export class TableRoom extends DurableObject<Env> {
         await this.publish(next);
         break;
       }
+      case 'setViewers': {
+        // الطاولة الثابتة: صاحبها يختار من أصدقائه مين يشوفها في القائمة
+        if (!t.pinned || uid !== t.pinned.owner) throw new Error('not-owner');
+        const want = Array.isArray(msg.uids) ? msg.uids.filter((u): u is string => typeof u === 'string').slice(0, 100) : [];
+        const owner = this.env.HUBS.get(this.env.HUBS.idFromName(uid));
+        const friends = new Set(await owner.friendIds());
+        const viewers = [...new Set(want)].filter((u) => friends.has(u));
+        const before = new Set(t.pinned.viewers ?? []);
+        const next = { ...t, pinned: { ...t.pinned, viewers } };
+        await this.save(next);
+        for (const u of viewers) if (!before.has(u)) await this.env.HUBS.get(this.env.HUBS.idFromName(u)).addVisiblePinned(t.id).catch(() => {});
+        for (const u of before) if (!viewers.includes(u)) await this.env.HUBS.get(this.env.HUBS.idFromName(u)).removeVisiblePinned(t.id).catch(() => {});
+        this.broadcast([]);
+        await this.publish(next);
+        break;
+      }
       case 'setPassword': {
         // الطاولة الثابتة: المالك يغيّر كلمة المرور (٦ أرقام) من إعدادات الطاولة
         if (!t.pinned) throw new Error('bad-request');
@@ -1225,6 +1246,7 @@ export class TableRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     if (id && this.env.DEV_AUTH !== '1') {
       await this.db().remove('tables', id).catch((e) => console.error('remove failed', e));
+      await this.db().remove('pinnedTables', id).catch(() => {});
     }
   }
 

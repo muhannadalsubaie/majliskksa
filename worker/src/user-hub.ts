@@ -167,6 +167,21 @@ export class UserHub extends DurableObject<Env> {
     return uid in (await this.map('friends'));
   }
 
+  // ───── الطاولات الثابتة المخفية اللي اختارك صاحبها تشوفها ─────
+  async addVisiblePinned(tableId: string): Promise<void> {
+    const ids = (await this.ctx.storage.get<string[]>('visiblePinned')) ?? [];
+    if (!ids.includes(tableId)) await this.ctx.storage.put('visiblePinned', [...ids, tableId].slice(-50));
+  }
+
+  async removeVisiblePinned(tableId: string): Promise<void> {
+    const ids = (await this.ctx.storage.get<string[]>('visiblePinned')) ?? [];
+    if (ids.includes(tableId)) await this.ctx.storage.put('visiblePinned', ids.filter((x) => x !== tableId));
+  }
+
+  async visiblePinned(): Promise<string[]> {
+    return (await this.ctx.storage.get<string[]>('visiblePinned')) ?? [];
+  }
+
   // ───── قفل قصير لعمليات الحساب اللي ما تتكرر بالتوازي (حجز/تغيير اسم المستخدم) ─────
   /** يرجع true لو أخذ القفل (الكائن ينفّذ طلب وحد بالمرة، فالقراءة والكتابة هنا ما تتداخل) */
   async tryLock(name: string, ms: number): Promise<boolean> {
