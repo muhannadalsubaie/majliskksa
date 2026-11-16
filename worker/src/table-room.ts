@@ -469,6 +469,12 @@ export class TableRoom extends DurableObject<Env> {
       if (!inTable(t0, user.uid) && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).isBanned(user.uid)) {
         return { error: 'banned-by-owner' };
       }
+      // خصوصية اللاعب: صاحب الطاولة العامة مفعّلها = للأصدقاء فقط (والمدعو يدخل عادي)
+      const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
+      if (!t0.isPrivate && !invited && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
+        && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).blocksJoin(user.uid)) {
+        return { error: 'friends-only' };
+      }
       // نعرف مسبقاً هل الدخول عليه عملة، ونتأكد إن رصيده يكفي قبل ما ندخله
       if (join(t0, user, invite).charge && !(await this.db().canPay(user.uid, COINS.joinTable))) return { error: 'not-enough-coins' };
     } catch (e) {

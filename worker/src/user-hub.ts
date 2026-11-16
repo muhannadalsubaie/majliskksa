@@ -167,6 +167,20 @@ export class UserHub extends DurableObject<Env> {
     return uid in (await this.map('friends'));
   }
 
+  // ───── خصوصية اللاعب: طاولتك العامة للأصدقاء فقط (الخاصة تبقى بدعوة أو طلب انضمام) ─────
+  async getPrivacy(): Promise<boolean> {
+    return (await this.ctx.storage.get<boolean>('playerPrivacy')) === true;
+  }
+
+  async setPrivacy(on: boolean): Promise<void> {
+    await this.ctx.storage.put('playerPrivacy', on);
+  }
+
+  /** مفعّل خصوصية اللاعب وهذا مو من أصدقائه: ما يدخل طاولته العامة */
+  async blocksJoin(uid: string): Promise<boolean> {
+    return (await this.getPrivacy()) && !(uid in (await this.map('friends')));
+  }
+
   async hasRequestFrom(uid: string): Promise<boolean> {
     return uid in (await this.map('requests'));
   }

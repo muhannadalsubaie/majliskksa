@@ -391,6 +391,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // لغة التطبيق عند اللاعب: الإشعارات توصله بلغته
+    // خصوصية اللاعب: {on: true/false} يغيّرها، وبدون on يرجع الحالية
+    if (pathname === '/profile/privacy' && request.method === 'POST') {
+      const b = (await request.json().catch(() => ({}))) as { on?: unknown };
+      const h = env.HUBS.get(env.HUBS.idFromName(user.uid));
+      if (typeof b.on === 'boolean') await h.setPrivacy(b.on);
+      return json({ on: await h.getPrivacy() });
+    }
+
     if (pathname === '/profile/lang' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { lang?: unknown };
       await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).update('users', user.uid, { lang: asLang(b.lang) });
