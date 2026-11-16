@@ -32,6 +32,9 @@ const json = (data: unknown, status = 200) =>
 /** وحدات الإعلانات بمكافأة في تطبيقاتنا (أندرويد والآيفون): مكافأة من أي وحدة ثانية ما تنقبل */
 const REWARDED_UNITS = ['ca-app-pub-4779146366215281/9350713079', 'ca-app-pub-4779146366215281/7054564670'];
 
+/** آخر نسخة مرفوعة قبل ما ينتقل رقم النسخة للخادم (تتحدث بعدها تلقائي من أدوات الرفع) */
+const APP_VERSION_SEED = { android: 10224, ios: 1249 };
+
 export default {
   /** تنظيف دوري: إزالة الطاولات المغلقة/المهجورة من قائمة الانضمام */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
@@ -114,6 +117,27 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // مكافأة إعلان: Google تستدعي هذا الرابط (موقّعاً) بعد مشاهدة الإعلان كاملاً
+    // آخر نسخة من التطبيق في المتجر (التطبيق يطلع «تحديث جديد» لو نسخته أقدم). مفتوح بدون دخول
+    if (pathname === '/app/version' && request.method === 'GET') {
+      const v = await env.HUBS.get(env.HUBS.idFromName('__appVersion__')).appVersion();
+      return json({
+        android: { build: v.android ?? APP_VERSION_SEED.android, url: 'https://play.google.com/store/apps/details?id=com.majlisk.app' },
+        ios: { build: v.ios ?? APP_VERSION_SEED.ios, url: 'itms-beta://' },
+      });
+    }
+    // أدوات الرفع في GitHub تحدّث رقم آخر نسخة (برمز Google لحساب الخدمة: Firebase أو Google Play)
+    if (pathname === '/admin/app-version' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
+      const emails = [env.FIREBASE_SERVICE_ACCOUNT, env.PLAY_SERVICE_ACCOUNT].map((j) => { try { return parseServiceAccount(j ?? '').client_email; } catch { return ''; } }).filter(Boolean);
+      if (!info.email || !emails.includes(info.email)) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { platform?: unknown; build?: unknown };
+      const build = Number(b.build);
+      if ((b.platform !== 'android' && b.platform !== 'ios') || !Number.isInteger(build) || build <= 0) return json({ error: 'bad-request' }, 400);
+      await env.HUBS.get(env.HUBS.idFromName('__appVersion__')).setAppVersion(b.platform, build);
+      return json({ ok: true });
+    }
+
     // صفحات التشخيص للإدارة بس (كانت مفتوحة لأي أحد وتكشف أسماء وأخطاء داخلية)
     const adminOnly = ['/voice-status', '/tables/tie-status', '/tables/slow', '/purchases/status', '/ads/ssv-status'];
     if (adminOnly.includes(pathname)) {

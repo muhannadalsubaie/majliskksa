@@ -182,6 +182,16 @@ export class UserHub extends DurableObject<Env> {
     return (await this.ctx.storage.get<string[]>('visiblePinned')) ?? [];
   }
 
+  // ───── آخر نسخة من التطبيق في المتجر (مركز «__appVersion__») ─────
+  async appVersion(): Promise<{ android?: number; ios?: number }> {
+    return (await this.ctx.storage.get<{ android?: number; ios?: number }>('appVersion')) ?? {};
+  }
+
+  async setAppVersion(platform: 'android' | 'ios', build: number): Promise<void> {
+    const v = await this.appVersion();
+    if ((v[platform] ?? 0) < build) await this.ctx.storage.put('appVersion', { ...v, [platform]: build });
+  }
+
   // ───── قفل قصير لعمليات الحساب اللي ما تتكرر بالتوازي (حجز/تغيير اسم المستخدم) ─────
   /** يرجع true لو أخذ القفل (الكائن ينفّذ طلب وحد بالمرة، فالقراءة والكتابة هنا ما تتداخل) */
   async tryLock(name: string, ms: number): Promise<boolean> {
