@@ -690,9 +690,9 @@ export class TableRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
       try {
-        if (events.length && a.uid !== except) ws.send(JSON.stringify({ type: 'events', events }));
+        if (events.length && a.uid !== except) this.out(ws, JSON.stringify({ type: 'events', events }));
         // التطبيقات الجديدة: رسالة صغيرة فيها القائمة بس. القديمة: الحالة كاملة كالسابق
-        ws.send(JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: viewFor(this.withVoice(t), a.uid) }));
+        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: viewFor(this.withVoice(t), a.uid) }));
       } catch { /* اتصال مغلق */ }
     }
   }
@@ -759,7 +759,7 @@ export class TableRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     // قدرات التطبيق: تنحفظ على الاتصال نفسه (بدون طابور)
     if (typeof raw === 'string' && raw.startsWith('{"type":"caps"')) {
-      try { const m = JSON.parse(raw) as { voice?: boolean }; ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), caps: { voice: m.voice === true } }); } catch { /* تجاهل */ }
+      try { const m = JSON.parse(raw) as { voice?: boolean; z?: boolean }; ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), caps: { voice: m.voice === true, z: m.z === true } }); } catch { /* تجاهل */ }
       return;
     }
     let label = 'message';
@@ -783,14 +783,53 @@ export class TableRoom extends DurableObject<Env> {
       if (error) ws.send(JSON.stringify({ type: 'error', message: error }));
       return;
     }
+    // رقم الحركة (mid): التطبيق يعيد إرسال الحركة لو انقطع النت قبل ما يوصله الرد.
+    // لو كانت وصلت ونُفذت قبل، ما تنحسب مرتين: نرد بالحالة الحالية والتأكيد بس
+    const rawMid = (msg as { mid?: unknown }).mid;
+    const mid = typeof rawMid === 'string' ? rawMid.slice(0, 40) : null;
+    if (mid && this.seenMid(uid, mid)) {
+      this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+      this.out(ws, JSON.stringify({ type: 'ack', mid, dup: true }));
+      return;
+    }
     try {
       await this.handle(t, uid, msg);
+      if (mid) { this.rememberMid(uid, mid); this.out(ws, JSON.stringify({ type: 'ack', mid })); }
     } catch (e) {
       const code = (e as Error).message;
       const text = e instanceof IllegalAction || e instanceof DominoError || e instanceof JackarooError || e instanceof LudoError ? code : ERRORS[code] ?? 'تعذّر تنفيذ الطلب';
       this.gl(`${this.seatTag(uid)} ❌ رفض ${msg.type}${'action' in msg && msg.action && typeof msg.action === 'object' ? `:${String((msg.action as { type?: unknown }).type)}` : ''}: ${code}`);
-      ws.send(JSON.stringify({ type: 'error', message: text }));
+      if (mid) this.rememberMid(uid, mid);
+      this.out(ws, JSON.stringify({ type: 'error', message: text, ...(mid ? { mid } : {}) }));
     }
+  }
+
+  /** أرقام آخر الحركات لكل لاعب (لتجاهل الحركة المعادة) — في الذاكرة، تكفي لدقائق الانقطاع */
+  private mids = new Map<string, string[]>();
+  private seenMid(uid: string, mid: string) { return this.mids.get(uid)?.includes(mid) ?? false; }
+  private rememberMid(uid: string, mid: string) {
+    const list = this.mids.get(uid) ?? [];
+    list.push(mid);
+    if (list.length > 30) list.shift();
+    this.mids.set(uid, list);
+  }
+
+  /**
+   * إرسال لاتصال: التطبيقات اللي تدعم الضغط (caps.z) توصلها الرسائل الكبيرة (حالة الطاولة) مضغوطة deflate-raw
+   * (أصغر ٣–٤ مرات، فتوصل أسرع على النت الضعيف). الضغط غير متزامن، فكل رسائل الاتصال تمشي بطابور واحد
+   * عشان توصل بنفس ترتيبها.
+   */
+  private outQ = new WeakMap<WebSocket, Promise<void>>();
+  private out(ws: WebSocket, text: string) {
+    const z = (ws.deserializeAttachment() as { caps?: { z?: boolean } }).caps?.z === true;
+    const prev = this.outQ.get(ws);
+    // رسالة صغيرة (أو تطبيق ما يدعم الضغط) وما قبلها شي ينتظر: ترسل على طول
+    if (!prev && (!z || text.length < 600)) { try { ws.send(text); } catch { /* مغلق */ } return; }
+    const next = (prev ?? Promise.resolve()).then(async () => {
+      try { ws.send(z && text.length >= 600 ? await deflateRaw(text) : text); } catch { /* مغلق */ }
+    });
+    this.outQ.set(ws, next);
+    void next.then(() => { if (this.outQ.get(ws) === next) this.outQ.delete(ws); });
   }
 
   /** سطر من الطاولة نفسها في الدردشة (مثل الدعوات): uid = system، والتطبيق ما يقرأه مرة ثانية */
@@ -1439,8 +1478,8 @@ export class TableRoom extends DurableObject<Env> {
       try {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
         const mine = t.ludo ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
-        if ((events.length || voices?.length) && uid !== except) ws.send(JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
-        ws.send(JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+        if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
+        this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
         // تجربة التعادل: اللي عليه الدور يوصله وش يسوي (هو بس)
         if (t.tieRig && t.game) {
           const seat = seatOf(t, uid);
@@ -1502,4 +1541,13 @@ function stuckReason(t: TableData, r: () => number): string | null {
     if (can) return null;
   }
   return `الدور عند م${seats.map((x) => x + 1).join('/')} وما عنده أي حركة متاحة`;
+}
+
+/** ضغط deflate-raw (التطبيق يفكه: Inflater(nowrap) في أندرويد، و zlib في آيفون) */
+async function deflateRaw(text: string): Promise<ArrayBuffer> {
+  const cs = new CompressionStream('deflate-raw');
+  const w = cs.writable.getWriter();
+  void w.write(new TextEncoder().encode(text));
+  void w.close();
+  return new Response(cs.readable).arrayBuffer();
 }
