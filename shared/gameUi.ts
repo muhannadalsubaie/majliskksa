@@ -81,7 +81,7 @@ export function dominoUi(s: DominoState, mySeat: number | null, names: string[])
     myTurn: myTurn || choosing, starterOptions, canDraw: draw, canPass: pass, hand, ends: e, endsText: endsLabel(s), lineText: lineLabel(s),
     scoreText: `النقاط: ${s.scores.map((n, side) => `${sideNames[side]} ${n}`).join('، ')}. الهدف ${s.rules.target}`,
     sideNames, mySide: mySeat === null ? -1 : sideOf(s.rules, mySeat),
-    prompt: choosing ? (s.handNo === 1 ? 'معك دوس الستة: اختر من يبدأ، أنت أو شريكك' : 'فاز فريقك بالصكة: اختر من يبدأ، أنت أو شريكك') : !myTurn ? '' : legal.length ? `دورك. ${endsLabel(s)}` : draw ? `دورك. لا قطعة تصلح، اسحب من البنك. ${endsLabel(s)}` : `دورك. لا قطعة تصلح، جلا. ${endsLabel(s)}`,
+    prompt: choosing ? 'فاز فريقك بالصكة: اختر من يبدأ، أنت أو شريكك' : !myTurn ? '' : legal.length ? `دورك. ${endsLabel(s)}` : draw ? `دورك. لا قطعة تصلح، اسحب من البنك. ${endsLabel(s)}` : `دورك. لا قطعة تصلح، جلا. ${endsLabel(s)}`,
   };
 }
 

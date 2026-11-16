@@ -139,8 +139,12 @@ export function fits(s: DominoState, t: Tile): Side[] {
 
 export function playable(s: DominoState, seat: number): Tile[] {
   if (s.phase !== 'playing' || s.turn !== seat) return [];
-  // أول قطعة (حتى في أول صكة): حر، يلعب أي قطعة — صاحب دوس الستة يبدأ بأي قطعة أو يخلي شريكه يبدأ
-  if (!s.line.length) return s.hands[seat];
+  // أول قطعة في أول صكة: صاحب أعلى دوس يلعبه إجبارياً (بلا دوس عند أحد: حر)
+  if (!s.line.length && s.handNo === 1) {
+    const forced = openingTile(s.hands);
+    if (forced && isDouble(forced)) return s.hands[seat].filter((t) => sameTile(t, forced));
+    return s.hands[seat];
+  }
   return s.hands[seat].filter((t) => fits(s, t).length > 0);
 }
 
@@ -186,9 +190,7 @@ export function dealHand(rules: DominoRules, scores: number[], handNo: number, s
 
 export function newMatch(rng: Rng, rules: DominoRules = DEFAULT_RULES): DominoState {
   if (rules.players < 2 || rules.players > 4 || rules.target < 1) fail('إعداد غير صالح');
-  const dealt = dealHand(rules, Array(sidesCount(rules)).fill(0), 1, null, rng);
-  // بداية المباراة (فرق): صاحب دوس الستة يختار يبدأ هو (بأي قطعة) أو يخلي شريكه يبدأ
-  return teamPlay(rules) ? { ...dealt, phase: 'chooseStarter', chooser: dealt.turn } : dealt;
+  return dealHand(rules, Array(sidesCount(rules)).fill(0), 1, null, rng);
 }
 
 export function nextHand(s: DominoState, rng: Rng): DominoState {
