@@ -138,6 +138,8 @@ export function ludoUi(s: LudoState, mySeat: number | null, names: string[]): Lu
     pool,
     movableOwner: mySeat === null ? -1 : ludoOwner(s, mySeat),
     boardText: ludoBoard(s, names, me), mineText,
-    prompt: !myTurn ? '' : s.phase === 'roll' ? (pool.length ? 'رميت ستة، ارمِ مرة ثانية' : 'دورك، ارمِ النرد') : options.length > 1 ? `رميت ${poolText}: اختر الحجر` : '',
+    // نص الدور يكمّل الإعلان وما يكرره (كان قارئ الشاشة يقرأ «رميت ستة، ارمِ مرة ثانية» مرتين فيتأخر عن اللعب):
+    // الرمية نفسها انقالت في الإعلان، فهنا بس «اختر الحجر»، ورجوع الدور لك (ستة أو أكل) انقال «ترمي مرة أخرى»
+    prompt: !myTurn ? '' : s.phase === 'roll' ? (pool.length || s.lastRolled?.seat === me ? '' : 'دورك، ارمِ النرد') : options.length > 1 ? 'اختر الحجر' : '',
   };
 }
