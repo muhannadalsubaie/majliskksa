@@ -62,12 +62,14 @@ async function appleToken(env: Env): Promise<string> {
  * يتحقق من شراء App Store بسؤال Apple مباشرة عن رقم العملية (الإنتاج ثم بيئة الاختبار لـ TestFlight).
  * الرد يأتي من Apple عبر اتصال آمن، فنقرأ محتواه دون حاجة للتحقق من سلسلة الشهادات.
  */
-export async function verifyApple(env: Env, transactionId: string): Promise<VerifiedPurchase> {
+export async function verifyApple(env: Env, transactionId: string, allowSandbox = false): Promise<VerifiedPurchase> {
   if (!/^\d{1,30}$/.test(transactionId)) throw new Error('bad-transaction');
   const jwt = await appleToken(env);
   for (const host of ['api.storekit.itunes.apple.com', 'api.storekit-sandbox.itunes.apple.com']) {
     const res = await fetch(`https://${host}/inApps/v1/transactions/${transactionId}`, { headers: { Authorization: `Bearer ${jwt}` } });
     if (res.status === 404) continue;
+    // شراء تجريبي (TestFlight): مجاني على اللاعب، فما ننقبله إلا وقت مراجعة أبل أو لحساب المطوّر
+    if (host.includes('sandbox') && !allowSandbox) throw new Error('sandbox-disabled');
     if (!res.ok) throw new Error(`apple-${res.status}`);
     const { signedTransactionInfo } = (await res.json()) as { signedTransactionInfo: string };
     const t = decodeJwt(signedTransactionInfo) as { bundleId?: string; productId?: string; revocationDate?: number; appAccountToken?: string };
@@ -118,12 +120,13 @@ export async function verifyGoogleSub(env: Env, purchaseToken: string): Promise<
 }
 
 /** يتحقق من اشتراك App Store: آخر حالة للاشتراك (بعد أي تجديد) برقم أي عملية منه */
-export async function verifyAppleSub(env: Env, transactionId: string): Promise<VerifiedSub> {
+export async function verifyAppleSub(env: Env, transactionId: string, allowSandbox = false): Promise<VerifiedSub> {
   if (!/^\d{1,30}$/.test(transactionId)) throw new Error('bad-transaction');
   const jwt = await appleToken(env);
   for (const host of ['api.storekit.itunes.apple.com', 'api.storekit-sandbox.itunes.apple.com']) {
     const res = await fetch(`https://${host}/inApps/v1/subscriptions/${transactionId}`, { headers: { Authorization: `Bearer ${jwt}` } });
     if (res.status === 404) continue;
+    if (host.includes('sandbox') && !allowSandbox) throw new Error('sandbox-disabled');
     if (!res.ok) throw new Error(`apple-sub-${res.status}`);
     const body = (await res.json()) as { bundleId?: string; data?: { lastTransactions?: { status?: number; originalTransactionId?: string; signedTransactionInfo?: string }[] }[] };
     if (body.bundleId !== PACKAGE) throw new Error('wrong-app');

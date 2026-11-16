@@ -434,6 +434,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return json({ tables: out });
     }
 
+    // الشراء التجريبي (نسخ TestFlight، مجاني على اللاعب): مقفل إلا وقت مراجعة أبل (ALLOW_SANDBOX_PURCHASES = "1") أو لحساب المطوّر
+    const sandboxOk = async () => env.ALLOW_SANDBOX_PURCHASES === '1' || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256));
+    if (pathname === '/purchases/config' && request.method === 'POST') {
+      return json({ sandbox: await sandboxOk() });
+    }
+
     // خصوصية اللاعب: {on: true/false} يغيّرها، وبدون on يرجع الحالية
     if (pathname === '/profile/privacy' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { on?: unknown };
@@ -720,12 +726,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       let v: VerifiedPurchase;
       try {
         if (platform === 'android') v = await verifyGoogle(env, String(b.productId ?? ''), String(b.purchaseToken ?? ''));
-        else if (platform === 'ios') v = await verifyApple(env, String(b.transactionId ?? ''));
+        else if (platform === 'ios') v = await verifyApple(env, String(b.transactionId ?? ''), await sandboxOk());
         else return json({ error: 'bad-request' }, 400);
       } catch (e) {
         console.error('purchase verify', (e as Error).message);
         await env.HUBS.get(env.HUBS.idFromName('__purchase__')).setNote(`${new Date().toISOString()} ${platform} ${(e as Error).message}`).catch(() => {});
-        return json({ error: 'not-verified' }, 400);
+        return json({ error: (e as Error).message === 'sandbox-disabled' ? 'sandbox-disabled' : 'not-verified' }, 400);
       }
       // هدية الباقة الاحترافية لها مسارها (/gift/verify): هنا العملات بس، فما نستهلكها بالغلط
       if (v.coins <= 0) return json({ error: 'not-coins' }, 400);
@@ -851,12 +857,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       let v: VerifiedSub;
       try {
         if (platform === 'android') v = await verifyGoogleSub(env, String(b.purchaseToken ?? ''));
-        else if (platform === 'ios') v = await verifyAppleSub(env, String(b.transactionId ?? ''));
+        else if (platform === 'ios') v = await verifyAppleSub(env, String(b.transactionId ?? ''), await sandboxOk());
         else return json({ error: 'bad-request' }, 400);
       } catch (e) {
         console.error('sub verify', (e as Error).message);
         await env.HUBS.get(env.HUBS.idFromName('__purchase__')).setNote(`${new Date().toISOString()} sub ${platform} ${(e as Error).message}`).catch(() => {});
-        return json({ error: 'not-verified' }, 400);
+        return json({ error: (e as Error).message === 'sandbox-disabled' ? 'sandbox-disabled' : 'not-verified' }, 400);
       }
       if (v.accountToken && v.accountToken !== (await accountTokenFor(user.uid))) return json({ error: 'other-account' }, 403);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
@@ -893,13 +899,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       let v: VerifiedPurchase;
       try {
         if (platform === 'android') v = await verifyGoogle(env, PRO_GIFT_ID, String(b.purchaseToken ?? ''));
-        else if (platform === 'ios') v = await verifyApple(env, String(b.transactionId ?? ''));
+        else if (platform === 'ios') v = await verifyApple(env, String(b.transactionId ?? ''), await sandboxOk());
         else return json({ error: 'bad-request' }, 400);
         if (v.productId !== PRO_GIFT_ID) throw new Error('not-a-gift');
       } catch (e) {
         console.error('gift verify', (e as Error).message);
         await env.HUBS.get(env.HUBS.idFromName('__purchase__')).setNote(`${new Date().toISOString()} gift ${platform} ${(e as Error).message}`).catch(() => {});
-        return json({ error: 'not-verified' }, 400);
+        return json({ error: (e as Error).message === 'sandbox-disabled' ? 'sandbox-disabled' : 'not-verified' }, 400);
       }
       if (v.accountToken && v.accountToken !== (await accountTokenFor(user.uid))) return json({ error: 'other-account' }, 403);
       // سجل الشراء يُنشأ مرة وحدة (ذرّياً) قبل إضافة الشهر، فما تتكرر الهدية

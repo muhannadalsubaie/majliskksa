@@ -20,6 +20,8 @@ export interface Env {
   DEV_AUTH?: string;
   /** "1" = نقبل مكافأة الإعلانات التجريبية بلا SSV (أثناء التطوير بإعلانات Google التجريبية فقط) */
   ADS_TEST_REWARDS?: string;
+  /** "1" = الشراء التجريبي (TestFlight) يُقبل — وقت مراجعة أبل بس */
+  ALLOW_SANDBOX_PURCHASES?: string;
   /** Cloudflare Realtime (المحادثة الصوتية): معرّف التطبيق (ليس سرياً) ومفتاحه (سر) */
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
