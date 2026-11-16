@@ -554,9 +554,17 @@ export function canDeclareProject(s: GameState, seat: Seat): boolean {
     && findProjects(s.initialHands[seat], s.contract!.mode).length > 0;
 }
 
-/** البلوت صار تلقائياً مع لعب الورقة الثانية منه، فلا يوجد إعلان يدوي */
-export function canDeclareBaloot(_s: GameState, _seat: Seat): boolean {
-  return false;
+/**
+ * البلوت: تلقائي مع لعب الورقة الثانية منه. مع «إعلان المشاريع يدوي» يصير يدوي:
+ * لعبت الأولى (الشايب أو البنت من الحكم)، وقبل ما تلعب الثانية يطلع زر «إعلان بلوت».
+ * لو لعبت الثانية بدون ما تضغطه، ما ينعلن وما تنحسب نقاطه.
+ */
+export function canDeclareBaloot(s: GameState, seat: Seat): boolean {
+  const c = s.contract;
+  if (!s.manualProjects || !c || c.mode !== 'hokm' || s.phase !== 'playing' || s.balootSeat !== null || s.lastHand) return false;
+  if (s.turn !== seat || s.trick.some((p) => p.seat === seat) || !hasBaloot(s.initialHands[seat], c.trump)) return false;
+  const left = s.hands[seat].filter((x) => x.suit === c.trump && (x.rank === 'K' || x.rank === 'Q')).length;
+  return left === 1;
 }
 
 export function lockedSeat(s: GameState): Seat | null {
@@ -602,7 +610,8 @@ function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
     : s.declared;
   // البلوت تلقائي: يُعلن عندما يلعب صاحب الشايب والبنت من الحكم ثانيهما
   const isKQ = c.mode === 'hokm' && card.suit === c.trump && (card.rank === 'K' || card.rank === 'Q');
-  const balootSeat = s.balootSeat === null && isKQ && hasBaloot(s.initialHands[seat], c.trump)
+  // (مع «إعلان المشاريع يدوي» يعلنه صاحبه بالزر، وإلا يروح عليه)
+  const balootSeat = !s.manualProjects && s.balootSeat === null && isKQ && hasBaloot(s.initialHands[seat], c.trump)
     && !hands[seat].some((x) => x.suit === c.trump && (x.rank === 'K' || x.rank === 'Q'))
     ? seat : s.balootSeat;
   let next: GameState = { ...s, hands, trick, declared, balootSeat, ...(balootSeat !== s.balootSeat ? { balootTrick: s.trickNo } : {}), turn: nextSeat(seat), voids: noteVoids(s, seat, card), discards: noteDiscard(s, seat, card) };
@@ -691,7 +700,7 @@ export function applyAction(s: GameState, a: Action): GameState {
     }
     case 'declareBaloot':
       if (!canDeclareBaloot(s, a.seat)) fail('لا يوجد بلوت');
-      return { ...s, balootSeat: a.seat };
+      return { ...s, balootSeat: a.seat, balootTrick: s.trickNo };
     case 'play': return applyPlay(s, a.seat, a.card);
     case 'sawa': return applySawa(s, a.seat);
     case 'waraq': return applyWaraq(s, a.seat, a.call);

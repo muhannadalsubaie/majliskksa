@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidCancelled, qaidTargets, sawaAvailable, type GameState } from './game';
+import { applyAction, canDeclareBaloot, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidCancelled, qaidTargets, sawaAvailable, type GameState } from './game';
 import { projectFromCards } from './projects';
 import { botAction } from './bot';
 import { cards } from './testing';
@@ -192,5 +192,38 @@ describe('التسجيلة بعد آخر أكلة', () => {
     expect(r.qaidResult!.correct).toBe(true);
     expect(r.scores[0]).toBe(before[0] + r.lastHand!.points[0]);
     expect(qaidTargets(r, 0)).toEqual([]);
+  });
+});
+
+describe('البلوت مع إعلان المشاريع يدوي', () => {
+  // المقعد ٠ معه شايب وبنت السبيت (الحكم)
+  const H = ['KS QS 7H 8H', '7C 8C 9C 10C', '7D 8D 9D 10D', 'JC QC KC AC'];
+  const toSeat0 = (s: GameState) => {
+    for (const [seat, c] of [[1, '7C'], [2, '7D'], [3, 'JC']] as [Seat, string][]) s = play(s, seat, c);
+    return s;
+  };
+  it('زر «إعلان بلوت» قبل الورقة الثانية، ولو ضغطه ينعلن', () => {
+    let s = hokm(H, { manualProjects: true, qaid: false });
+    expect(canDeclareBaloot(s, 0)).toBe(false); // معه الثنتين: بعد ما لعب شي منها
+    s = toSeat0(play(s, 0, 'KS'));
+    expect(s.turn).toBe(0);
+    expect(canDeclareBaloot(s, 0)).toBe(true);
+    s = applyAction(s, { type: 'declareBaloot', seat: 0 });
+    expect(s.balootSeat).toBe(0);
+    expect(canDeclareBaloot(s, 0)).toBe(false);
+  });
+  it('لو لعب الثانية بدون ما يضغط: ما ينعلن ولا ينحسب', () => {
+    let s = hokm(H, { manualProjects: true, qaid: false });
+    s = toSeat0(play(s, 0, 'KS'));
+    s = play(s, 0, 'QS');
+    expect(s.balootSeat).toBeNull();
+    expect(canDeclareBaloot(s, 0)).toBe(false);
+  });
+  it('بدون الإعلان اليدوي: البلوت تلقائي مثل قبل', () => {
+    let s = hokm(H, { qaid: false });
+    expect(canDeclareBaloot(s, 0)).toBe(false);
+    s = toSeat0(play(s, 0, 'KS'));
+    s = play(s, 0, 'QS');
+    expect(s.balootSeat).toBe(0);
   });
 });

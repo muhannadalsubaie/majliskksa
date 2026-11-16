@@ -2,7 +2,7 @@ import {
   type Card, type Rank, type Seat, type Suit, SUITS, cardPoints, cardStrength, createDeck, nextSeat, sameCard, teamOf,
 } from './cards';
 import {
-  type Action, type Bid, type GameState, availableBids, availableDouble, canShowProject, declarableKinds, isDoublingTurn, isLockChoiceTurn, legalCardsFor,
+  type Action, type Bid, type GameState, availableBids, availableDouble, canDeclareBaloot, canShowProject, declarableKinds, isDoublingTurn, isLockChoiceTurn, legalCardsFor,
  canDeclareProject,
 } from './game';
 import { trickWinner } from './play';
@@ -623,6 +623,8 @@ export function choosePlayExpert(s: GameState, seat: Seat): Card {
 export function botAction(s: GameState, seat: Seat, params: BotParams = DEFAULT_BOT): Action | null {
   // إعلان المشاريع يدوي: الروبوت يعلن مشروعه قبل ما يلعب ورقته
   // القيد والقطع: الروبوت يعلن نوع مشروعه قبل ورقته الأولى، ويفرش أوراقه صح في اللفة الثانية
+  // الروبوت يعلن البلوت قبل ما يلعب الورقة الثانية منه
+  if (canDeclareBaloot(s, seat)) return { type: 'declareBaloot', seat };
   if (s.manualProjects && s.phase === 'playing' && s.turn === seat) {
     const mine = findProjects(s.initialHands[seat], s.contract!.mode);
     const said = (s.qaidProjects ?? []).filter((p) => p.seat === seat);
