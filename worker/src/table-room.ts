@@ -633,7 +633,8 @@ export class TableRoom extends DurableObject<Env> {
   /** اسم لعبة الطاولة (لنص إشعار الدعوة) */
   async gameName(): Promise<string> {
     const t = await this.load();
-    return t ? gameTitle(kindOf(t), t.variant) : '';
+    // اسم اللعبة بس (بلوت، لودو، جاكارو، دومينو) بدون النسخة (فرق، كمبلكس، 150)
+    return t ? GAME_NAMES[kindOf(t)] : '';
   }
 
   async isMember(uid: string): Promise<boolean> {
