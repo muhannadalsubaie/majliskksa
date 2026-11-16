@@ -53,8 +53,14 @@ function spotText(owner: number, p: Progress, me: number): string {
  *   ⟦v|مقعد|نص لك|نص لغيرك (%n = اسمه)⟧  ⟦sq|المالك|المكان⟧  ⟦tok|المالك|رقم الحجر⟧  ⟦team|الفريق⟧
  */
 export function personalize(text: string, names: string[], me: number): string {
-  if (!text.includes('⟦')) return text;
-  return text.replace(/⟦([^⟧]*)⟧/g, (_m, body: string) => {
+  // العلامات ممكن تكون داخل بعض (⟦v|…⟦tok|…⟧…⟧): نكمّل الداخلية أول
+  let out = text;
+  for (let n = 0; n < 4 && out.includes('⟦'); n++) out = personalizeOnce(out, names, me);
+  return out;
+}
+
+function personalizeOnce(text: string, names: string[], me: number): string {
+  return text.replace(/⟦([^⟦⟧]*)⟧/g, (_m, body: string) => {
     const [k, a, b, c] = body.split('|');
     const x = Number(a);
     switch (k) {

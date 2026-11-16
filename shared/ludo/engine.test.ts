@@ -182,3 +182,10 @@ describe('النرد العادل', () => {
     expect(counts).toEqual([1000, 1000, 1000, 1000, 1000, 1000]);
   });
 });
+
+it('العلامات المتداخلة تتكمّل صح (تحريك حجر الشريك)', () => {
+  const t = personalize('⟦v|0|أنت حرّكت ⟦tok|2|1⟧|%n حرّك ⟦tok|2|1⟧⟧', ['A', 'B', 'C', 'D'], 1);
+  expect(t).not.toContain('⟦');
+  expect(t).not.toContain('⟧');
+  expect(t.startsWith('A حرّك')).toBe(true);
+});
