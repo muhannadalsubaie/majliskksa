@@ -691,13 +691,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const r = await env.TABLES.get(env.TABLES.idFromString(tableId)).createInvite(user.uid, seat, toName || undefined);
       if ('error' in r) return json(r, r.error === 'not-enough-coins' ? 402 : 400);
       const fromName = await usernameOf(user.uid);
-      await hub(friend).pushInvite({ tableId, code: r.code, fromUid: user.uid, fromName, at: Date.now() });
+      // نوع اللعبة مع الدعوة: «فلان دعاك لطاولة بلوت» (داخل التطبيق وفي الإشعار)
+      const game = (await env.TABLES.get(env.TABLES.idFromString(tableId)).gameName().catch(() => '')) || 'بلوت';
+      await hub(friend).pushInvite({ tableId, code: r.code, fromUid: user.uid, fromName, at: Date.now(), game });
       // انرسلت الدعوة: يبدأ عدّاد العشر دقائق لهالشخص
       await hub(user.uid).inviteCooldown(friend);
       // للتشخيص (بلا أي بيانات شخصية): هل لجواله رمز إشعارات؟
       console.log('invite push', JSON.stringify({ online, tokens: tokens.length }));
       if (tokens.length) {
-        const game = (await env.TABLES.get(env.TABLES.idFromString(tableId)).gameName().catch(() => '')) || 'بلوت';
         // الإشعار بلغة المستلم
         const lang = asLang((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', friend).catch(() => null))?.lang);
         const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, {
