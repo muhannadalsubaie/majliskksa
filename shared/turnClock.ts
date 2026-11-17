@@ -10,6 +10,8 @@ import type { JackarooAction } from './jackaroo/engine';
 import { jackarooBotAction } from './jackaroo/bot';
 import { type LudoAction, moveOptions } from './ludo/engine';
 import { ludoBotAction } from './ludo/bot';
+import { type MallakAction, actor as mallakActor } from './mallak/engine';
+import { mallakBotAction } from './mallak/bot';
 
 /** الخيارات المسموحة (ثواني)؛ ٠ = بدون وقت */
 export const TURN_LIMITS = [0, 10, 20, 30, 40, 50, 60] as const;
@@ -57,6 +59,12 @@ export function humanTurn(t: TableData): { seat: number; key: string } | null {
     if (j.phase !== 'playing' || auto(t, j.turn, true)) return null;
     return { seat: j.turn, key: ['j', j.dealNo, j.turn, j.hands.map((h) => h.length).join(','), JSON.stringify(j.marbles)].join('|') };
   }
+  if (t.mallak) {
+    const m = t.mallak;
+    const who = mallakActor(m);
+    if (who === null || auto(t, who, true)) return null;
+    return { seat: who, key: ['m', m.phase, m.turn, who, m.rollSeq, m.moveSeq, m.auction?.bid ?? '', m.auction?.active.length ?? '', m.debt?.amount ?? '', m.tradesThisTurn].join('|') };
+  }
   if (t.ludo) {
     const l = t.ludo;
     if (l.phase === 'over' || auto(t, l.turn, true)) return null;
@@ -88,7 +96,7 @@ export function refreshClock(t: TableData, now = Date.now()): TableData {
 /** خلص الوقت: الحركة اللي يلعبها الروبوت عن اللاعب (null = الوقت ما خلص، أو ما فيه حركة) */
 export function timeoutAction(t: TableData, now = Date.now()):
   | { game: 'baloot'; action: Action }
-  | { game: 'other'; action: DominoAction | JackarooAction | LudoAction }
+  | { game: 'other'; action: DominoAction | JackarooAction | LudoAction | MallakAction }
   | null {
   const c = t.clock;
   if (!c || now < c.deadline - 50) return null;
@@ -99,6 +107,16 @@ export function timeoutAction(t: TableData, now = Date.now()):
   if (t.domino) { const a = dominoBotAction(t.domino, turn.seat); return a ? { game: 'other', action: a } : null; }
   if (t.jackaroo) { const a = jackarooBotAction(t.jackaroo, turn.seat); return a ? { game: 'other', action: a } : null; }
   if (t.ludo) { const a = ludoBotAction(t.ludo, turn.seat); return a ? { game: 'other', action: a } : null; }
+  // ملّاك: خلص الوقت = الروبوت يتصرف عنه (يشتري/يزايد بعقل، يرفض العروض، ينهي الدور)
+  if (t.mallak) {
+    const m = t.mallak;
+    if (m.phase === 'trade') return { game: 'other', action: { type: 'reject', seat: turn.seat } };
+    // ما نبني ولا نفاوض عنه: بس نرمي أو ننهي دوره
+    if (m.phase === 'roll') return { game: 'other', action: { type: 'roll', seat: turn.seat } };
+    if (m.phase === 'end') return { game: 'other', action: { type: 'endTurn', seat: turn.seat } };
+    const a = mallakBotAction(m);
+    return a ? { game: 'other', action: a } : null;
+  }
   return null;
 }
 

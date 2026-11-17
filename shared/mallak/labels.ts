@@ -83,7 +83,7 @@ export function noteText(n: Note, names: string[]): string {
     case 'unmortgage': return `${v(n.seat, 'فكيت رهن', '%n فك رهن')} ${BOARD[n.sq].name}`;
     case 'debt': return v(n.seat, `عليك ${n.amount} وفلوسك ما تكفي: بِع بيوت أو ارهن، أو أعلن الإفلاس`, `%n عليه ${n.amount} وفلوسه ما تكفي`);
     case 'bankrupt': return v(n.seat, 'أفلست', '%n أفلس') + (n.to !== null ? `، وأملاكه ${v(n.to, 'صارت لك', `راحت لـ ${nm(n.to)}`)}` : '');
-    case 'tradeOffer': return `${v(n.offer.from, 'عرضت', '%n عرض')} على ${v(n.offer.to, 'أنت', nm(n.offer.to))}: ${offerText(n.offer, names)}`;
+    case 'tradeOffer': return `${v(n.offer.from, 'عرضت', '%n عرض')} ${v(n.offer.to, 'عليك', `على ${nm(n.offer.to)}`)}: ${offerText(n.offer, names)}`;
     case 'tradeDone': return `${v(n.offer.to, 'قبلت', `${nm(n.offer.to)} قبل`)} العرض`;
     case 'tradeRejected': return `${v(n.offer.to, 'رفضت', `${nm(n.offer.to)} رفض`)} العرض`;
     case 'turn': return v(n.seat, 'دورك', 'دور %n');
