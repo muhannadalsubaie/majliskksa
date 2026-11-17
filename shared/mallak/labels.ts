@@ -59,7 +59,7 @@ export function noteText(n: Note, names: string[]): string {
   const nm = (x: number) => names[x] ?? '';
   switch (n.k) {
     case 'roll': return v(n.seat, `رميت ${n.d[0]} و${n.d[1]}`, `%n رمى ${n.d[0]} و${n.d[1]}`) + (n.d[0] === n.d[1] ? '، دبل' : '');
-    case 'move': return `${v(n.seat, 'وصلت', 'وصل')} ${BOARD[n.to].name}`;
+    case 'move': return `${v(n.seat, 'وصلت', '%n وصل')} ${BOARD[n.to].name}`;
     case 'again': return v(n.seat, 'دبل: ارمِ مرة ثانية', '%n يرمي مرة ثانية');
     case 'jail': return v(n.seat, 'رحت السجن', '%n راح السجن') + (n.why === 'doubles' ? '، ثلاث دبلات' : '');
     case 'leaveJail': return v(n.seat, 'طلعت من السجن', '%n طلع من السجن') + ({ doubles: ' بالدبل', pay: ' بدفع 50', card: ' ببطاقة الخروج', forced: '، دفع 50 بعد المحاولة الثالثة' } as const)[n.how];
