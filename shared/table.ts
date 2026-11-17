@@ -503,7 +503,11 @@ export function removeBot(t: TableData, seat: Seat): TableData {
   return { ...t, seats };
 }
 
+/** مهلة التسجيلة بعد آخر أكلة في المباراة (القيد والقطع): الفوز ما ينعلن ولا تبدأ مباراة جديدة لين تخلص */
+export const qaidWindow = (g: GameState | null | undefined) => !!g && g.phase === 'matchOver' && !!g.qaidLate && !g.qaidResult;
+
 export function start(t: TableData, rng: Rng): TableData {
+  if (qaidWindow(t.game)) throw new TableError('qaid-window');
   if (!isFull(t)) throw new TableError('not-full');
   if (gameActive(t)) throw new TableError('game-started');
   // مباراة جديدة: سجل جديد لها وحدها (سجل المباراة السابقة يُمسح)
@@ -754,7 +758,9 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       // يُنطق نقاط كل فريق فقط — الفائز والأبناط وباقي التفاصيل في السجل
       events.push(`انتهت الصكة. نتيجة الصكة: ${teamName(t, 0)} ${r.points[0]}، ${teamName(t, 1)} ${r.points[1]}`);
       events.push(`المجموع: ${after.scores[0]} مقابل ${after.scores[1]}`);
-      if (after.outcome.status === 'won') events.push(`انتهت المباراة — فاز ${teamName(t, after.outcome.winner)}`);
+      // القيد والقطع: الفوز ما ينعلن لين تخلص مهلة التسجيلة (عشر ثواني)، عشان اللي يبي يسجّل يلحق
+      if (after.outcome.status === 'won' && qaidWindow(after)) events.push('باقي عشر ثواني للتسجيلة قبل إعلان النتيجة');
+      else if (after.outcome.status === 'won') events.push(`انتهت المباراة — فاز ${teamName(t, after.outcome.winner)}`);
       if (after.outcome.status === 'tiebreak') events.push('تعادل — جولة فاصلة');
     }
   };
@@ -966,7 +972,9 @@ export function runAutoStep(t: TableData, step: AutoStep, rng: Rng): { table: Ta
   }
   if (step.kind === 'closeQaid') {
     const { qaidLate: _q, ...game } = t.game!; void _q;
-    return { table: { ...t, game: game as GameState }, events: [] };
+    // خلصت مهلة التسجيلة: الحين ينعلن الفائز
+    const won = game.outcome.status === 'won' ? [`انتهت المباراة — فاز ${teamName(t, (game.outcome as { winner: Team }).winner)}`] : [];
+    return { table: { ...t, game: game as GameState }, events: won };
   }
   if (step.kind === 'nextHand') {
     const table = withDealHold({ ...t, game: nextHand(t.game!, rng) });
@@ -1105,7 +1113,8 @@ export function viewFor(t: TableData, uid: string): TableView {
     game = {
       phase: g.phase, dealer: g.dealer, scores: g.scores, turn: held ? t.hold!.seat : g.turn, dealing: held && !!t.hold!.deal, qaba: g.qaba, bidRound: g.bidRound,
       hokmBid: g.hokmBid, secondHokmSeat: g.secondHokm?.seat ?? null, pendingBuy: pendingBuy(g), sawaReveal: t.sawa ?? null, contract: g.contract, doubling: g.doubling, trick: g.trick, lastTrick: g.lastTrick,
-      trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, outcome: g.outcome,
+      // مهلة التسجيلة: النتيجة (الفائز) ما تطلع لين تخلص
+      trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, outcome: qaidWindow(g) ? { status: 'ongoing' } as GameState['outcome'] : g.outcome,
       handCounts: g.hands.map((h) => h.length),
       myHand: mySeat !== null ? g.hands[mySeat] : [],
       ...(mySeat !== null && canShowProject(g, mySeat) ? { myInitial: g.initialHands[mySeat] } : {}),

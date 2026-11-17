@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newTable, join, startAny, nextAutoStep, runAutoStep, QAID_LATE_MS, type TableData } from './table';
+import { newTable, join, startAny, nextAutoStep, runAutoStep, viewFor, QAID_LATE_MS, type TableData } from './table';
 import { qaidTargets } from './baloot/game';
 import { seededRng } from './baloot/testing';
 
@@ -15,7 +15,15 @@ describe('القيد والقطع: نهاية المباراة', () => {
     expect(qaidTargets(t.game!, 0)).toEqual([1, 3]);
     const step = nextAutoStep(t, rng);
     expect(step).toEqual({ kind: 'closeQaid', delayMs: QAID_LATE_MS });
-    t = runAutoStep(t, step!, rng).table;
+    // خلال المهلة: النتيجة ما تطلع، وما تبدأ مباراة جديدة
+    t = { ...t, game: { ...t.game!, outcome: { status: 'won', winner: 0 } } as never };
+    expect(viewFor(t, 'u0').game!.outcome.status).toBe('ongoing');
+    expect(() => startAny(t, rng)).toThrow();
+    const closed = runAutoStep(t, step!, rng);
+    t = closed.table;
+    // خلصت المهلة: الحين ينعلن الفائز
+    expect(closed.events.join(' ')).toContain('انتهت المباراة — فاز');
+    expect(viewFor(t, 'u0').game!.outcome.status).toBe('won');
     expect(qaidTargets(t.game!, 0)).toEqual([]);
     expect(nextAutoStep(t, rng)).toBeNull();
   });

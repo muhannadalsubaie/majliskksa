@@ -750,7 +750,9 @@ export function canShowProject(s: GameState, seat: Seat): boolean {
   const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
   return kindDeclare(s) && s.phase === 'playing' && !s.lastHand && !!pending && !!s.contract
     && autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) !== null && qaidSpreadTeam(s) === teamOf(seat)
-    // اللفة الثانية (أو الثالثة للفريق الثاني): يفرش قبل ما يلعب ورقته فيها، لو لعب بدون فرش ينلغي مشروعه
+    // اللفة الثانية (أو الثالثة للفريق الثاني): الزر يطلع بس لما يكون الدور عنده، يفرش قبل ما يلعب ورقته.
+    // تعداه الدور (لعب بدون فرش) = راح عليه وينلغي مشروعه
+    && s.turn === seat
     && !((s.trickNo === 1 || s.trickNo === 2) && s.trick.some((p) => p.seat === seat));
 }
 

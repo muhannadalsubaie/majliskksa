@@ -63,6 +63,9 @@ describe('القيد والقطع', () => {
     for (const [seat, c] of [[0, '7C'], [1, '8C'], [2, '10C'], [3, 'KC']] as [Seat, string][]) s = play(s, seat, c);
     expect(s.trickNo).toBe(1);
     const lead = s.turn;
+    // الزر يطلع بس لما يكون الدور عنده
+    expect(canShowProject({ ...s, turn: 1 }, 0)).toBe(false);
+    s = { ...s, turn: 0 };
     expect(canShowProject(s, 0)).toBe(true);
     s = applyAction(s, { type: 'showProject', seat: 0, cards: cards('AH KH 8D') });
     expect(s.qaidProjects![0]).toMatchObject({ shown: true, ok: false });
@@ -75,6 +78,7 @@ describe('القيد والقطع', () => {
     const s0 = hokm(['AH KH QH 7C', '7H 8H AC 8C', '9H 10H 10C JC', 'JH 7S KC QC'], { manualProjects: true });
     let s = applyAction(s0, { type: 'declareKind', seat: 0, kind: 'sira' });
     for (const [seat, c] of [[0, '7C'], [1, '8C'], [2, '10C'], [3, 'KC']] as [Seat, string][]) s = play(s, seat, c);
+    s = { ...s, turn: 0 };
     s = applyAction(s, { type: 'showProject', seat: 0, cards: cards('QH AH KH') });
     expect(s.qaidProjects![0]).toMatchObject({ shown: true, ok: true });
     expect(s.declared).toHaveLength(1);
@@ -116,8 +120,9 @@ describe('القيد والقطع', () => {
     s = applyAction(s, { type: 'declareKind', seat: 1, kind: 'sira' });
     for (const [seat, c] of [[1, '8S'], [2, '10C'], [3, '9S']] as [Seat, string][]) s = play(s, seat, c);
     expect(s.trickNo).toBe(1);
+    s = { ...s, turn: 0 };
     expect(canShowProject(s, 0)).toBe(true);
-    expect(canShowProject(s, 1)).toBe(false);
+    expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
   });
 
   it('اللفة الثانية: يفرش قبل ما يلعب ورقته، لو لعب بدون فرش ينشال الزر وينلغي مشروعه', () => {
@@ -126,6 +131,7 @@ describe('القيد والقطع', () => {
     s = play(s, 0, '7S');
     for (const [seat, c] of [[1, '8S'], [2, '10C'], [3, '9S']] as [Seat, string][]) s = play(s, seat, c);
     expect(s.trickNo).toBe(1);
+    s = { ...s, turn: 0 };
     expect(canShowProject(s, 0)).toBe(true);
     // يلعب المقاعد لين يلعب المقعد ٠ بدون ما يفرش
     while (!s.trick.some((p) => p.seat === 0)) s = applyAction(s, { type: 'play', seat: s.turn, card: playableCardsFor(s, s.turn)[0] });
@@ -146,7 +152,8 @@ describe('القيد والقطع', () => {
     const lead = s.turn;
     for (let k = 0; k < 4; k++) { const seat = ((lead + k) % 4) as Seat; s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] }); }
     expect(s.trickNo).toBe(2);
-    expect(canShowProject(s, 0)).toBe(false);
+    expect(canShowProject({ ...s, turn: 0 }, 0)).toBe(false);
+    s = { ...s, turn: 1 };
     expect(canShowProject(s, 1)).toBe(true);
     // يفرش قبل ما يلعب ورقته في اللفة الثالثة: بعدها يروح عليه
     const late = s.turn === 1 ? applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] }) : null;
