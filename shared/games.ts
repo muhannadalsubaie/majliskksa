@@ -25,7 +25,7 @@ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'mallak';
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200';
-export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', mallak: 'ملّاك' };
+export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', mallak: 'تاجر العقار' };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number) =>
   GAME_NAMES[kind] + (kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
@@ -70,7 +70,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
     const mallak = newMallak(rng, seats);
     return {
       table: { ...t, mallak, domino: null, jackaroo: null, ludo: null, game: null, mallakLog: [] },
-      events: [`بدأت ملّاك بين ${seats.length} لاعبين، كل واحد معه 1500 ريال`, `يبدأ ${names(t)[mallak.turn]}`],
+      events: [`بدأت تاجر العقار بين ${seats.length} لاعبين، كل واحد معه 1500 ريال`, `يبدأ ${names(t)[mallak.turn]}`],
     };
   }
   if (kindOf(t) === 'ludo') {
