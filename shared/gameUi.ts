@@ -9,7 +9,7 @@ import { type LudoState, controlledOwner as ludoOwner, moveOptions, poolOf } fro
 import { boardSummary as ludoBoard, optionText, rollName, squareText } from './ludo/labels';
 import { type MallakState, MAX_TRADES_PER_TURN, MIN_BID, actor as mallakActor, canBuild as mallakCanBuild, canMortgage as mallakCanMortgage, canSell as mallakCanSell, canUnmortgage as mallakCanUnmortgage, liquidValue as mallakLiquid, ownedBy as mallakOwned } from './mallak/engine';
 import { BOARD as MALLAK_BOARD, JAIL_FINE } from './mallak/board';
-import { playerSummary as mallakPlayerSummary, squareInfo as mallakSquareInfo } from './mallak/labels';
+import { offerText as mallakOfferText, playerSummary as mallakPlayerSummary, squareInfo as mallakSquareInfo } from './mallak/labels';
 
 export interface DominoUi {
   myTurn: boolean;
@@ -167,6 +167,12 @@ export interface MallakUi {
   /** وين أنا الحين */
   hereText: string;
   turnText: string;
+  /** العرض المطروح الحين (لو فيه تفاوض) */
+  tradeText: string;
+  /** حالة المزاد الحين */
+  auctionText: string;
+  /** آخر بطاقة انسحبت */
+  cardText: string;
 }
 
 export function mallakUi(s: MallakState, mySeat: number | null, names: string[]): MallakUi {
@@ -227,6 +233,9 @@ export function mallakUi(s: MallakState, mySeat: number | null, names: string[])
     squares: MALLAK_BOARD.map((_, i) => mallakSquareInfo(s, i, names, me)),
     players: s.seats.map((x) => ({ seat: x, text: mallakPlayerSummary(s, x, names, me), cash: s.players[x]!.cash, pos: s.players[x]!.pos, bankrupt: s.players[x]!.bankrupt, inJail: s.players[x]!.inJail })),
     hereText: p ? mallakSquareInfo(s, p.pos, names, me) : '',
+    tradeText: s.trade ? `${s.trade.from === me ? 'عرضك على' : `عرض ${names[s.trade.from] ?? ''} على`} ${s.trade.to === me ? 'أنت' : names[s.trade.to] ?? ''}: ${mallakOfferText(s.trade, names)}` : '',
+    auctionText: s.auction ? `مزاد ${MALLAK_BOARD[s.auction.square].name}: ${s.auction.bidder === null ? 'ما أحد زايد' : `أعلى مزايدة ${s.auction.bid} ${s.auction.bidder === me ? 'لك' : `لـ ${names[s.auction.bidder] ?? ''}`}`}` : '',
+    cardText: s.lastCard ? `${s.lastCard.deck === 'chance' ? 'فرصة' : 'صندوق المجلس'}: ${s.lastCard.text}` : '',
     turnText: s.phase === 'over' ? (s.winner === me ? 'فزت!' : `فاز ${names[s.winner ?? 0] ?? ''}`)
       : act === me ? 'دورك' : s.phase === 'auction' ? `مزاد، دور ${names[act ?? 0] ?? ''}` : s.phase === 'trade' ? `${names[act ?? 0] ?? ''} يفكر في العرض` : `دور ${names[s.turn] ?? ''}`,
   };
