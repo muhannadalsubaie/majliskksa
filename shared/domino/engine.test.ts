@@ -10,6 +10,18 @@ import { endsLabel, handAnnouncement, lineLabel, moveAnnouncement, tileLabel } f
 const t = (a: number, b: number) => ({ a, b }) as Tile;
 
 describe('domino', () => {
+  it('3 players: 0-0 removed, 9 tiles each, no boneyard; 2 players: 7 each and 14 in the boneyard', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const three = newMatch(seededRng(seed), { players: 3, target: 61 });
+      expect(three.hands.map((h) => h.length)).toEqual([9, 9, 9]);
+      expect(three.boneyard).toHaveLength(0);
+      expect(three.hands.flat().some((x) => x.a === 0 && x.b === 0)).toBe(false);
+      const two = newMatch(seededRng(seed), { players: 2, target: 100 });
+      expect(two.hands.map((h) => h.length)).toEqual([7, 7]);
+      expect(two.boneyard).toHaveLength(14);
+    }
+  });
+
   it('has 28 tiles and deals 7 each', () => {
     expect(fullSet()).toHaveLength(28);
     const s = newMatch(seededRng(1));
@@ -49,7 +61,7 @@ describe('domino', () => {
     if (wrong) expect(() => applyDomino(s, { type: 'play', seat, tile: wrong })).toThrow(DominoError);
   });
 
-  it('draw game: draws when stuck, but the last two boneyard tiles are never drawn (Pagat)', () => {
+  it('draw game: draws when stuck, the whole boneyard can be drawn, then passes when it is empty', () => {
     const base = newMatch(seededRng(5), { players: 2, target: 100 });
     // نصنع حالة: يد بلا قطعة تصلح، وفي البنك 3 قطع
     const s: DominoState = {
@@ -61,8 +73,10 @@ describe('domino', () => {
     const drawn = applyDomino(s, { type: 'draw', seat: 0 });
     expect(drawn.hands[0]).toHaveLength(2);
     expect(playable(drawn, 0)).toEqual([t(6, 5)]);
-    // بقيت قطعتان فقط: لا سحب، يدق
-    const stuck: DominoState = { ...s, boneyard: [t(0, 0), t(1, 1)] };
+    // آخر قطعة تنسحب بعد
+    expect(canDraw({ ...s, boneyard: [t(1, 1)] }, 0)).toBe(true);
+    // البنك فاضي: لا سحب، يدق
+    const stuck: DominoState = { ...s, boneyard: [] };
     expect(canDraw(stuck, 0)).toBe(false);
     expect(canPass(stuck, 0)).toBe(true);
     expect(() => applyDomino(stuck, { type: 'draw', seat: 0 })).toThrow(DominoError);
@@ -72,7 +86,7 @@ describe('domino', () => {
     const base = newMatch(seededRng(13), { players: 2, target: 100 });
     const s: DominoState = {
       ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
-      hands: [[t(1, 2)], [t(4, 5)]], boneyard: [t(0, 0), t(1, 1)],
+      hands: [[t(1, 2)], [t(4, 5)]], boneyard: [],
     };
     let x = applyDomino(s, { type: 'pass', seat: 0 });
     x = applyDomino(x, { type: 'pass', seat: 1 });
@@ -129,8 +143,8 @@ describe('domino', () => {
           // لا تضيع ولا تتكرر قطعة
           if (s.phase === 'playing') {
             const all = [...s.hands.flat(), ...s.boneyard, ...s.line.map((p) => p.tile)];
-            expect(all).toHaveLength(28);
-            expect(new Set(all.map((x) => `${Math.max(x.a, x.b)}${Math.min(x.a, x.b)}`)).size).toBe(28);
+            expect(all).toHaveLength(players === 3 ? 27 : 28);
+            expect(new Set(all.map((x) => `${Math.max(x.a, x.b)}${Math.min(x.a, x.b)}`)).size).toBe(players === 3 ? 27 : 28);
           }
           if (++steps > 20000) throw new Error('too many steps');
         }

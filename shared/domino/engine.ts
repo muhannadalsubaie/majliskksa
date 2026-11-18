@@ -2,9 +2,10 @@
 //
 // القوانين — مطابقة لـ Pagat (Partnership Dominoes و Draw Dominoes) ودليل جواكر العربي:
 //  • 2 أو 3 أو 4 لاعبين. مع 4: شراكة، كل لاعب وشريكه متقابلان (0 و2 ضد 1 و3).
-//  • لكل لاعب 7 قطع. مع 4 لاعبين لا يبقى "بنك" فمن لا يملك قطعة مناسبة "يدق" (يمرّر).
-//    مع 2 أو 3 (لعبة السحب): من لا يملك قطعة مناسبة يسحب من البنك حتى يجد قطعة يلعبها،
-//    وآخر قطعتين في البنك لا تُسحبان أبداً — إن بقيتا فقط يدق.
+//  • مع 4 لاعبين: لكل لاعب 7 قطع ولا يبقى "بنك"، فمن لا يملك قطعة مناسبة "يدق" (يمرّر).
+//    مع 3 لاعبين: تُشال قطعة الصفر-صفر، ولكل لاعب 9 قطع، فلا يبقى بنك (من ما عنده يدق).
+//    مع لاعبين اثنين (فردي): لكل لاعب 7 قطع ويبقى 14 في البنك، من لا يملك قطعة مناسبة
+//    يسحب من البنك حتى يجد قطعة، ويقدر يسحب البنك كله — إن خلص البنك يدق.
 //  • أول صكة يبدأها صاحب دوس الستة ويلعبه إجبارياً (إن لم يكن مع أحد — في السحب — فأعلى دوس،
 //    ثم أعلى قطعة). الصكات التالية يبدأها الفائز بالصكة السابقة بأي قطعة (قاعدة جواكر).
 //  • "القفل": من تخلص قطعه أولاً يأخذ (هو أو فريقه) مجموع نقاط قطع الخصوم. قطع الشريك لا تُحسب.
@@ -30,8 +31,14 @@ export const defaultTarget = (players: 2 | 3 | 4) => (players === 3 ? 61 : 100);
 
 export const DEFAULT_RULES: DominoRules = { players: 4, target: 100 };
 
-/** آخر قطعتين في البنك لا تُسحبان (لعبة السحب) */
-export const BONEYARD_RESERVE = 2;
+/** كم قطعة تبقى في البنك ما تنسحب: البنك كله ينسحب (لاعبين اثنين) */
+export const BONEYARD_RESERVE = 0;
+
+/** عدد القطع لكل لاعب: 9 مع ثلاثة لاعبين، و7 غير كذا */
+export const handSize = (players: number) => (players === 3 ? 9 : 7);
+
+/** قطع التوزيع: مع ثلاثة لاعبين تُشال الصفر-صفر (27 قطعة = 9 لكل واحد) */
+const dealSet = (players: number) => (players === 3 ? fullSet().filter((t) => t.a !== 0 || t.b !== 0) : fullSet());
 
 export interface PlacedTile {
   tile: Tile;
@@ -161,15 +168,16 @@ export function openingTile(hands: Tile[][]): Tile | null {
 
 /** توزيع غير عادل: لاعب عنده 6 قطع أو أكثر فيها نفس الرقم، أو 5 دوس أو أكثر */
 function unfair(hands: Tile[][]): boolean {
-  return hands.some((h) => h.filter(isDouble).length >= 5 || ([0, 1, 2, 3, 4, 5, 6] as Pip[]).some((v) => h.filter((t) => t.a === v || t.b === v).length >= 6));
+  return hands.some((h) => h.filter(isDouble).length >= 5 || ([0, 1, 2, 3, 4, 5, 6] as Pip[]).some((v) => h.filter((t) => t.a === v || t.b === v).length >= (h.length > 7 ? 7 : 6)));
 }
 
 export function dealHand(rules: DominoRules, scores: number[], handNo: number, starter: number | null, rng: Rng): DominoState {
   // توزيع عادل: نعيد التوزيع (حتى 100 مرة) إن كان غير عادل
-  let set = shuffle(fullSet(), rng);
-  for (let i = 0; i < 100 && unfair(Array.from({ length: rules.players }, (_, k) => set.slice(k * 7, k * 7 + 7))); i++) set = shuffle(fullSet(), rng);
-  const hands = Array.from({ length: rules.players }, (_, i) => set.slice(i * 7, i * 7 + 7));
-  const boneyard = set.slice(rules.players * 7);
+  const n = handSize(rules.players);
+  let set = shuffle(dealSet(rules.players), rng);
+  for (let i = 0; i < 100 && unfair(Array.from({ length: rules.players }, (_, k) => set.slice(k * n, k * n + n))); i++) set = shuffle(dealSet(rules.players), rng);
+  const hands = Array.from({ length: rules.players }, (_, i) => set.slice(i * n, i * n + n));
+  const boneyard = set.slice(rules.players * n);
   let turn = starter ?? 0;
   if (handNo === 1 || starter === null) {
     // يبدأ صاحب أعلى دوس، وإن ما فيه دوس عند أحد فصاحب أعلى مجموع نقاط في يده
