@@ -3,7 +3,7 @@ import { usernameKey } from '../../shared/username';
 import { DurableObject } from 'cloudflare:workers';
 import type { Card, Rank, Seat, Suit } from '../../shared/baloot/cards';
 import { RANKS, SUITS } from '../../shared/baloot/cards';
-import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor, rigProjectsDeal } from '../../shared/baloot/game';
+import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
@@ -18,12 +18,7 @@ import { JackarooError } from '../../shared/jackaroo/engine';
 import type { VoiceInfo } from './voice-room';
 import type { Env } from './env';
 import { Firestore } from './firestore';
-import { rigTieDeal, tieHint } from '../../shared/baloot/tieRig';
-import { rigAcesTensDeal, rigAcesTensFinish } from '../../shared/baloot/rigAcesTens';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
-
-/** تجربة التعادل 81–81: مرة وحدة بس، لأول توزيع حكم في طاولة جالس فيها هالأربعة */
-const TIE_RIG_USERS = ['ياسر', 'البرجوازي', 'محمد', 'خالد'].map(usernameKey);
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -301,84 +296,6 @@ export class TableRoom extends DurableObject<Env> {
     return new Firestore(this.env.FIREBASE_PROJECT_ID, this.env.FIREBASE_SERVICE_ACCOUNT);
   }
 
-  /**
-   * طلب إداري لمرة وحدة: أول توزيع جديد (بلوت) فيه اللاعب المطلوب تكون أوراقه الخمس فيها الأكات الأربع،
-   * وبعدها ينمسح الطلب ويرجع التوزيع عشوائي كالعادة
-   */
-  /** توزيع جديد: الأكات (لو مطلوبة) ثم تجربة التعادل (لو هالطاولة فيها الأربعة ولسا ما انلعبت) */
-  private async rigDeal(t0: TableData): Promise<TableData> {
-    let t = await this.rigAcesTens(await this.rigProjects(await this.rigAces(t0)));
-    const g = t.game;
-    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
-    // توزيع جديد: أي تجربة سابقة في هالطاولة خلصت
-    if (t.tieRig) { const { tieRig: _r, ...rest } = t; void _r; t = rest as TableData; }
-    const keys = t.seats.map((m) => (m && !m.isBot ? usernameKey(m.username) : ''));
-    const dbg = (why: string) => void this.env.HUBS.get(this.env.HUBS.idFromName('__rig_tie_dbg__')).setNote(`${new Date().toISOString()} ${why} seats=${keys.join('|')}`).catch(() => {});
-    if (!TIE_RIG_USERS.every((k) => keys.includes(k))) { if (TIE_RIG_USERS.some((k) => keys.includes(k))) dbg('names-mismatch'); return t; }
-    const hub = this.env.HUBS.get(this.env.HUBS.idFromName('__rig_tie__'));
-    const used = await hub.getNote().catch(() => 'err');
-    if (used !== '') { dbg(`already-used: ${used}`); return t; } // انلعبت قبل (مرة وحدة بس)
-    dbg('applied');
-    await hub.setNote(`used ${new Date().toISOString()}`);
-    console.log('tie rig applied');
-    return { ...t, tieRig: true, game: rigTieDeal(g) };
-  }
-
-  /** طلب إداري لمرة وحدة: أول توزيع فيه هاللاعب يجيه الأكات الأربع والعشرات الأربع */
-  private async rigAcesTens(t: TableData): Promise<TableData> {
-    const g = t.game;
-    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
-    const key = await this.env.HUBS.get(this.env.HUBS.idFromName('__rig_aces_tens__')).getNote().catch(() => '');
-    if (!key) return t;
-    const seat = t.seats.findIndex((m) => m && !m.isBot && usernameKey(m.username) === key);
-    if (seat < 0) return t;
-    console.log('rig aces+tens deal');
-    return { ...t, rigAT: seat as Seat, game: rigAcesTensDeal(g, seat as Seat) };
-  }
-
-  /** طلب إداري: طاولة فيها هاللاعب (أو طاولته الثابتة) — كل الأربعة يجيهم مشروع لعدد جولات محدد، وبعدها التوزيع عشوائي */
-  private async rigProjects(t: TableData): Promise<TableData> {
-    const g = t.game;
-    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
-    const hub = this.env.HUBS.get(this.env.HUBS.idFromName('__rig_projects__'));
-    const note = await hub.getNote().catch(() => '');
-    if (!note) return t;
-    const [key, left] = note.split('|');
-    const n = Number(left) || 0;
-    const here = t.seats.some((m) => m && !m.isBot && usernameKey(m.username) === key) || (!!t.pinned && usernameKey(t.pinned.ownerName) === key);
-    if (!key || n <= 0 || !here) return t;
-    await hub.setNote(n > 1 ? `${key}|${n - 1}` : '');
-    console.log('rig projects applied', n);
-    return { ...t, game: rigProjectsDeal(g, n) };
-  }
-
-  private async rigAces(t: TableData): Promise<TableData> {
-    const g = t.game;
-    if (!g || g.phase !== 'bidding' || g.bidRound !== 1 || g.bidsInRound !== 0 || g.hands.some((h) => h.length !== 5)) return t;
-    const hub = this.env.HUBS.get(this.env.HUBS.idFromName('__rig_aces__'));
-    const key = await hub.getNote().catch(() => '');
-    if (!key) return t;
-    const seat = t.seats.findIndex((m) => m && !m.isBot && usernameKey(m.username) === key);
-    if (seat < 0) return t;
-    const hands = g.hands.map((h) => [...h]);
-    const stock = [...g.stock];
-    let qaba = g.qaba;
-    for (const suit of ['S', 'H', 'C', 'D'] as const) {
-      if (hands[seat].some((c) => c.suit === suit && c.rank === 'A')) continue;
-      const give = hands[seat].findIndex((c) => c.rank !== 'A');
-      if (give < 0) break;
-      const mine = hands[seat][give];
-      const o = hands.findIndex((h, i) => i !== seat && h.some((c) => c.suit === suit && c.rank === 'A'));
-      if (o >= 0) { const j = hands[o].findIndex((c) => c.suit === suit && c.rank === 'A'); hands[seat][give] = hands[o][j]; hands[o][j] = mine; continue; }
-      const k = stock.findIndex((c) => c.suit === suit && c.rank === 'A');
-      if (k >= 0) { hands[seat][give] = stock[k]; stock[k] = mine; continue; }
-      if (qaba && qaba.suit === suit && qaba.rank === 'A') { hands[seat][give] = qaba; qaba = mine; }
-    }
-    await hub.setNote('');
-    console.log('rig aces applied');
-    return { ...t, game: { ...g, hands, stock, qaba } };
-  }
-
   private async load(): Promise<TableData | null> {
     if (!this.table) {
       const stored = (await this.ctx.storage.get<TableData>('table')) ?? null;
@@ -392,14 +309,6 @@ export class TableRoom extends DurableObject<Env> {
   private publishedScore?: string;
   private async save(t00: TableData) {
     let t0 = t00;
-    // توزيع الأكات والعشرات: أول ما يبدأ اللعب نكمّل العشرات، والطلب ينمسح (مرة وحدة بس)
-    if (t0.rigAT !== undefined && t0.game && (t0.game.phase === 'playing' || t0.game.phase === 'matchOver' || t0.game.lastHand)) {
-      const { rigAT: seat, ...rest } = t0;
-      const g = t0.game.phase === 'playing' ? rigAcesTensFinish(t0.game, seat) : t0.game;
-      t0 = { ...(rest as TableData), game: g };
-      await this.env.HUBS.get(this.env.HUBS.idFromName('__rig_aces_tens__')).setNote('').catch(() => {});
-      console.log('rig aces+tens finished');
-    }
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
     const t = refreshClock(stampMatchOptions(t1));
@@ -937,7 +846,7 @@ export class TableRoom extends DurableObject<Env> {
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
-        const next = await this.rigDeal(stampMatchOptions(started.table));
+        const next = stampMatchOptions(started.table);
         await this.save(next);
         this.broadcast(events, undefined, voices);
         await this.publish(next);
@@ -1439,7 +1348,6 @@ export class TableRoom extends DurableObject<Env> {
         // الحركة ما نفعت: نوقف المؤقت لهالدور بدل ما يعيد المحاولة على طول
         r = { table: { ...cur, clock: { ...cur.clock!, deadline: Infinity } }, events: [] };
       }
-      r.table = await this.rigDeal(r.table);
       await this.save(r.table);
       this.broadcast(r.events.length ? [`خلص وقت ${name}`, ...r.events] : [], undefined, r.voices);
       if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);
@@ -1455,7 +1363,6 @@ export class TableRoom extends DurableObject<Env> {
       if (late > 2500) this.noteSlow(`روبوت تأخر ${late}ms t=${cur.id.slice(0, 4)} ${kindOf(cur)}`);
       this.gl(`آلي ${step.kind}${step.kind === 'bot' ? ` م${step.seat + 1} ${actionSig(step.action)}` : ''}${late > 2500 ? ` (تأخر ${late}ms)` : ''}`);
       const r = runAutoStep(cur, step, rng);
-      r.table = await this.rigDeal(r.table);
       await this.save(r.table);
       this.broadcast(r.events, undefined, r.voices);
       if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);
@@ -1481,15 +1388,6 @@ export class TableRoom extends DurableObject<Env> {
         const mine = t.ludo ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
         if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
         this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
-        // تجربة التعادل: اللي عليه الدور يوصله وش يسوي (هو بس)
-        if (t.tieRig && t.game) {
-          const seat = seatOf(t, uid);
-          const hint = seat === null ? null : tieHint(t.game, seat);
-          if (hint) {
-            ws.send(JSON.stringify({ type: 'events', events: [`تجربة التعادل: ${hint}`] }));
-            ws.send(JSON.stringify({ type: 'chat', uid: 'tie-rig', name: 'تجربة التعادل', text: hint }));
-          }
-        }
       } catch { /* اتصال مغلق */ }
     }
   }

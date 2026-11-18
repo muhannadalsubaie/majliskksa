@@ -139,7 +139,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // صفحات التشخيص للإدارة بس (كانت مفتوحة لأي أحد وتكشف أسماء وأخطاء داخلية)
-    const adminOnly = ['/voice-status', '/tables/tie-status', '/tables/slow', '/purchases/status', '/ads/ssv-status'];
+    const adminOnly = ['/voice-status', '/tables/slow', '/purchases/status', '/ads/ssv-status'];
     if (adminOnly.includes(pathname)) {
       const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
       const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
@@ -151,11 +151,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // آخر سبب رفض لتحقق شراء (بدون أي بيانات شخصية) — للتشخيص
-    // تجربة التعادل: هل انطبقت، وآخر سبب لو ما انطبقت
-    if (pathname === '/tables/tie-status') {
-      return json({ used: await env.HUBS.get(env.HUBS.idFromName('__rig_tie__')).getNote(), last: await env.HUBS.get(env.HUBS.idFromName('__rig_tie_dbg__')).getNote() });
-    }
-
     // تشخيص: آخر طلبات أخّرت حركات اللعب (بدون بيانات شخصية)
     if (pathname === '/tables/slow') {
       // الأحدث أول
@@ -265,49 +260,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const friends = await hubOf(uid).friendIds();
       for (const f of friends) await hubOf(f).renameFriend(uid, username);
       return json({ ok: true, friendsUpdated: friends.length });
-    }
-
-    // إدارة: أول توزيع جديد في طاولة فيها هاللاعب يعطيه الأكات الأربع (مرة وحدة بس، وبعدها التوزيع عشوائي كالعادة)
-    if (pathname === '/admin/rig-aces' && request.method === 'POST') {
-      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
-      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
-      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
-      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
-      const b = (await request.json().catch(() => ({}))) as { username?: string };
-      const key = usernameKey(String(b.username ?? ''));
-      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-      if (!key || !(await db.get('usernames', key))?.uid) return json({ error: 'not-found' }, 404);
-      await env.HUBS.get(env.HUBS.idFromName('__rig_aces__')).setNote(key);
-      return json({ ok: true });
-    }
-
-    // إدارة: أول توزيع فيه هاللاعب يجيه الأكات الأربع والعشرات الأربع (مرة وحدة)
-    if (pathname === '/admin/rig-aces-tens' && request.method === 'POST') {
-      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
-      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
-      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
-      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
-      const b = (await request.json().catch(() => ({}))) as { username?: string };
-      const key = usernameKey(String(b.username ?? ''));
-      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-      if (!key || !(await db.get('usernames', key))?.uid) return json({ error: 'not-found' }, 404);
-      await env.HUBS.get(env.HUBS.idFromName('__rig_aces_tens__')).setNote(key);
-      return json({ ok: true });
-    }
-
-    // إدارة: الطاولة اللي فيها هاللاعب — كل الأربعة يجيهم مشروع لعدد جولات (count)، وبعدها التوزيع عشوائي كالعادة
-    if (pathname === '/admin/rig-projects' && request.method === 'POST') {
-      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
-      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
-      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
-      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
-      const b = (await request.json().catch(() => ({}))) as { username?: string; count?: number };
-      const key = usernameKey(String(b.username ?? ''));
-      const count = Math.max(0, Math.min(20, Math.floor(Number(b.count) || 0)));
-      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-      if (!key || !(await db.get('usernames', key))?.uid) return json({ error: 'not-found' }, 404);
-      await env.HUBS.get(env.HUBS.idFromName('__rig_projects__')).setNote(count > 0 ? `${key}|${count}` : '');
-      return json({ ok: true, count });
     }
 
     const user = await verifyUser(request, env.FIREBASE_PROJECT_ID, devAuth);
