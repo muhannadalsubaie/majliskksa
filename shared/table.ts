@@ -11,11 +11,10 @@ import { type GameKind, type GameVariant, dominoViewFor, jackarooViewFor, otherA
 import type { DominoState } from './domino/engine';
 import type { JackarooState } from './jackaroo/engine';
 import type { LudoState } from './ludo/engine';
-import type { MallakState } from './mallak/engine';
 import { personalize as personalizeLudo } from './ludo/labels';
 import { human } from './botPace';
 import { type TurnClock, clockView } from './turnClock';
-import { type DominoUi, type JackarooUi, type LudoUi, type MallakUi, dominoUi, jackarooUi, ludoUi, mallakUi } from './gameUi';
+import { type DominoUi, type JackarooUi, type LudoUi, dominoUi, jackarooUi, ludoUi } from './gameUi';
 
 /** أسماء المقاعد (للنصوص) */
 const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
@@ -103,14 +102,7 @@ export interface TableData {
   dominoLog?: { hand: number; lines: string[] }[];
   /** سجل اللودو: الرميات والحركات بالترتيب */
   ludoLog?: string[];
-  /** ملّاك (لعبة العقارات): 6 مقاعد، والحالة مكشوفة للكل */
-  mallak?: MallakState | null;
-  mallakLog?: string[];
 }
-
-/** عدد مقاعد الطاولة: ملّاك 6، وباقي الألعاب 4 */
-export const seatCount = (kind?: GameKind) => (kind === 'mallak' ? 6 : 4);
-const emptySeats = (kind?: GameKind): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
 
 /** سطر في السجل: نوع اللعب والمشتري وأبناط ونقاط كل فريق */
 export interface HandRecord {
@@ -134,7 +126,7 @@ export interface HandRecord {
 
 const gameActive = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t);
 /** بدأت لعبة على الطاولة (حتى لو انتهت المباراة) */
-const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.mallak);
+const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo);
 
 /** انقطع اتصال لاعب جالس أثناء المباراة: نحجز مقعده */
 export function markAway(t: TableData, uid: string, now: number): TableData {
@@ -235,7 +227,7 @@ export function newTable(
 ): TableData {
   return {
     id, ownerUid: owner.uid, isPrivate, createdAt: now, kind, variant,
-    seats: [{ uid: owner.uid, username: owner.username, isBot: false }, ...emptySeats(kind).slice(1)],
+    seats: [{ uid: owner.uid, username: owner.username, isBot: false }, null, null, null],
     spectators: [], paid: [owner.uid], game: null, botCount: 0, joinOrder: [owner.uid],
   };
 }
@@ -465,8 +457,8 @@ export function replaceSeat(t: TableData, seat: Seat, spectatorUid: string): Tab
 export function stopGame(t: TableData): TableData {
   const humans = t.seats.filter((m): m is Member => m !== null && !m.isBot);
   return {
-    ...t, game: null, domino: null, jackaroo: null, ludo: null, mallak: null, history: [], matchNo: 0, away: {},
-    seats: emptySeats(t.kind),
+    ...t, game: null, domino: null, jackaroo: null, ludo: null, history: [], matchNo: 0, away: {},
+    seats: [null, null, null, null],
     spectators: [...humans, ...t.spectators.filter((s) => !humans.some((h) => h.uid === s.uid))],
   };
 }
@@ -522,7 +514,6 @@ export function allowedPlayers(t: TableData): number[] {
   if (kind === 'ludo') return t.variant === 'teams' ? [4] : [2, 3, 4];
   // الجاكارو: لاعبين أو ثلاثة (كل واحد لنفسه) أو أربعة (فريقين)
   if (kind === 'jackaroo') return [2, 3, 4];
-  if (kind === 'mallak') return [2, 3, 4, 5, 6];
   return [4];
 }
 export const seatedCount = (t: TableData) => t.seats.filter(Boolean).length;
@@ -531,11 +522,11 @@ export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount
 /** نرتّب الجالسين على المقاعد اللي تلعبها اللعبة: الدومينو المقاعد الأولى، واللودو مقعدين متقابلين أو ثلاثة متتالية */
 function compactSeats(t: TableData): TableData {
   const n = seatedCount(t);
-  if (n === t.seats.length) return t;
+  if (n === 4) return t;
   const members = t.seats.filter((m): m is Member => m !== null);
   // اللودو والجاكارو: لاعبين متقابلين أو ثلاثة متتالية
-  const targets = (t.kind === 'ludo' || t.kind === 'jackaroo') && n < 4 ? (n === 2 ? [0, 2] : [0, 1, 2]) : t.seats.map((_, i) => i).slice(0, n);
-  const seats: (Member | null)[] = emptySeats(t.kind);
+  const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [0, 1, 2, 3].slice(0, n));
+  const seats: (Member | null)[] = [null, null, null, null];
   members.forEach((m, i) => { seats[targets[i]] = m; });
   return { ...t, seats };
 }
@@ -554,25 +545,10 @@ export function startAny(t: TableData, rng: Rng): { table: TableData; events: st
 
 /** المالك يغيّر لعبة الطاولة: تنتهي اللعبة الحالية، ويبقى الكل في أماكنهم للعبة الجديدة */
 export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): TableData {
-  // عدد المقاعد يتغيّر (ملّاك 6، الباقي 4): الجالسين يتوزعون على المقاعد الجديدة، والزايدين يصيرون مشاهدين
-  let seats = t.seats;
-  let spectators = t.spectators;
-  if (seats.length !== seatCount(kind)) {
-    const n = seatCount(kind);
-    const keep = seats.slice(0, n);
-    const extra = seats.slice(n).filter((m): m is Member => m !== null);
-    // اللي بعد المقعد الرابع: يجلس في مقعد فاضي لو فيه، وإلا مشاهد (والروبوت يطلع)
-    for (const m of extra) {
-      const free = keep.indexOf(null);
-      if (free >= 0) keep[free] = m;
-      else if (!m.isBot) spectators = [...spectators, m];
-    }
-    seats = [...keep, ...emptySeats(kind)].slice(0, n);
-  }
   return {
-    ...t, kind, variant, seats, spectators,
-    game: null, domino: null, jackaroo: null, ludo: null, mallak: null, history: [], matchNo: 0, away: {}, hold: undefined,
-    dominoLog: undefined, ludoLog: undefined, mallakLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
+    ...t, kind, variant,
+    game: null, domino: null, jackaroo: null, ludo: null, history: [], matchNo: 0, away: {}, hold: undefined,
+    dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
   };
 }
 
@@ -914,7 +890,7 @@ export const QAID_LATE_MS = 10_000;
 
 /** ما الذي يجب أن يحدث تلقائياً بعد الآن؟ (null = ننتظر لاعباً بشرياً) */
 export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
-  if (t.domino || t.jackaroo || t.ludo || t.mallak) {
+  if (t.domino || t.jackaroo || t.ludo) {
     const delayMs = otherAutoDelay(t, rng);
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
@@ -1076,12 +1052,8 @@ export interface TableView {
   jackaroo: JackarooState | null;
   /** لودو: لا شيء مخفي (النرد يرميه الخادم) */
   ludo: LudoState | null;
-  /** ملّاك: الحالة كاملة (كل شي مكشوف) */
-  mallak: Omit<MallakState, 'notes'> | null;
-  /** سجل ملّاك (مكمّل لكل واحد) */
-  mallakLog: string[];
-  /** مساعدات العرض للدومينو والجاكارو واللودو وملّاك (التطبيقات الأصلية) */
-  ui: DominoUi | JackarooUi | LudoUi | MallakUi | null;
+  /** مساعدات العرض للدومينو والجاكارو واللودو (التطبيقات الأصلية) */
+  ui: DominoUi | JackarooUi | LudoUi | null;
   /** كم لاعب يقدر يبدأ اللعبة (البلوت والجاكارو 4، الدومينو 2 أو 4، اللودو 2 أو 3 أو 4) */
   startCounts: number[];
   /** مؤقت الدور: limit = الثواني المختارة (٠ = بدون)، seat = اللي عليه الوقت، remainingMs = الباقي له */
@@ -1195,8 +1167,6 @@ export function viewFor(t: TableData, uid: string): TableView {
     domino: t.domino ? dominoViewFor(t.domino, mySeat) : null,
     jackaroo: t.jackaroo ? jackarooViewFor(t.jackaroo, mySeat) : null,
     ludo: t.ludo ?? null,
-    mallak: t.mallak ? (({ notes: _n, ...rest }) => { void _n; return rest; })(t.mallak) : null,
-    mallakLog: t.mallak ? (t.mallakLog ?? []).map((e) => personalizeLudo(e, seatNames(t), mySeat ?? -1)) : [],
     // للتطبيقات الأصلية: الحركات المسموحة ونصوصها وقراءات اللوحة
     startCounts: allowedPlayers(t),
     clock: clockView(t),
@@ -1210,25 +1180,22 @@ export function viewFor(t: TableData, uid: string): TableView {
     dominoLog: t.domino ? t.dominoLog ?? [] : [],
     // السجل يُكمَّل لكل واحد: أرقام الخانات من خانة بدايته و"أنت" بدل اسمه
     ludoLog: t.ludo ? (t.ludoLog ?? []).map((e) => personalizeLudo(e, seatNames(t), mySeat ?? -1)) : [],
-    ui: heldUi(t, t.domino ? dominoUi(t.domino, mySeat, seatNames(t)) : t.jackaroo ? jackarooUi(t.jackaroo, mySeat, seatNames(t)) : t.ludo ? ludoUi(t.ludo, mySeat, seatNames(t))
-      : t.mallak ? mallakUi(t.mallak, mySeat, seatNames(t)) : null),
+    ui: heldUi(t, t.domino ? dominoUi(t.domino, mySeat, seatNames(t)) : t.jackaroo ? jackarooUi(t.jackaroo, mySeat, seatNames(t)) : t.ludo ? ludoUi(t.ludo, mySeat, seatNames(t)) : null),
   };
 }
 
 /** الحجر لسه يمشي (مهلة بعد الحركة): ما أحد يقدر يلعب، ودور اللي بعده يبدأ لما يوصل */
-function heldUi(t: TableData, ui: DominoUi | JackarooUi | LudoUi | MallakUi | null): DominoUi | JackarooUi | LudoUi | MallakUi | null {
+function heldUi(t: TableData, ui: DominoUi | JackarooUi | LudoUi | null): DominoUi | JackarooUi | LudoUi | null {
   if (!ui || t.game || !holding(t)) return ui;
   if (t.jackaroo) { const j = ui as JackarooUi; return { ...j, myTurn: false, burning: false, prompt: '', hand: j.hand.map((h) => ({ ...h, usable: false, moves: [] })) }; }
   if (t.ludo) { const l = ui as LudoUi; return { ...l, myTurn: false, canRoll: false, options: [], prompt: '' }; }
-  // ملّاك: الحجر يمشي، الأزرار تطلع بعد ما يوصل (والبرومبت معها)
-  if (t.mallak) { const m = ui as MallakUi; return { ...m, myTurn: false, actions: [], prompt: '', canTrade: false, myProps: m.myProps.map((p) => ({ ...p, build: false, sell: false, mortgage: false, unmortgage: false })) }; }
   return ui;
 }
 
 /** للعميل: هل بدأت لعبة على الطاولة (أي نوع)، وهل هي جارية الآن */
-export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo || v.mallak);
+export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo);
 export const viewPlaying = (v: TableView) => Boolean(
-  (v.game && v.game.phase !== 'matchOver') || (v.domino && v.domino.phase !== 'matchOver') || v.jackaroo?.phase === 'playing' || (v.ludo && v.ludo.phase !== 'over') || (v.mallak && v.mallak.phase !== 'over'),
+  (v.game && v.game.phase !== 'matchOver') || (v.domino && v.domino.phase !== 'matchOver') || v.jackaroo?.phase === 'playing' || (v.ludo && v.ludo.phase !== 'over'),
 );
 
 /** خيارات المباراة تنكتب على حالة اللعب (كل صكة جديدة تبدأ بحالة نظيفة، فنرجّعها عليها) */
@@ -1253,7 +1220,7 @@ export async function pinnedPass(tableId: string, password: string): Promise<str
 export function emptyPinned(t: TableData): TableData {
   return {
     id: t.id, ownerUid: t.pinned!.owner, isPrivate: t.isPrivate, createdAt: t.createdAt, kind: t.kind, variant: t.variant,
-    seats: emptySeats(t.kind), spectators: [], paid: [], game: null, botCount: 0, pinned: t.pinned,
+    seats: [null, null, null, null], spectators: [], paid: [], game: null, botCount: 0, pinned: t.pinned,
     ...(t.turnLimit ? { turnLimit: t.turnLimit } : {}),
   };
 }

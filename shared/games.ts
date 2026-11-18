@@ -16,16 +16,12 @@ import { moveAnnouncement as jackarooMoveText } from './jackaroo/labels';
 import { type LudoAction, type LudoState, DEFAULT_RULES as LUDO_SOLO, TEAM_RULES as LUDO_TEAMS, applyLudo, moveOptions, poolOf, newGame as newLudo } from './ludo/engine';
 import { ludoBotAction } from './ludo/bot';
 import { COLOR_NAMES, moveAnnouncement as ludoMoveText, rollName } from './ludo/labels';
-import { type MallakAction, type MallakState, type TradeOffer, actor as mallakActor, alive as mallakAlive, applyMallak, newGame as newMallak } from './mallak/engine';
-import { mallakBotAction } from './mallak/bot';
-import { notesText as mallakNotes } from './mallak/labels';
-import { SQUARES as MALLAK_SQUARES } from './mallak/board';
 
-export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'mallak';
+export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo';
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200';
-export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', mallak: 'تاجر العقار' };
+export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو' };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number) =>
   GAME_NAMES[kind] + (kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
@@ -33,7 +29,7 @@ export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number
 /** هدف مباراة الدومينو: 100 أو 150 أو 200 */
 export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150 : variant === 't200' ? 200 : 100);
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
-export const VARIANTS: Record<GameKind, GameVariant[]> = { baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], mallak: ['classic'] };
+export const VARIANTS: Record<GameKind, GameVariant[]> = { baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'] };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
 export const TABLE_DOMINO_RULES = { players: 4, target: 100 } as const;
@@ -48,7 +44,6 @@ export function otherActive(t: TableData): boolean {
   if (t.domino) return t.domino.phase !== 'matchOver';
   if (t.jackaroo) return t.jackaroo.phase === 'playing';
   if (t.ludo) return t.ludo.phase !== 'over';
-  if (t.mallak) return t.mallak.phase !== 'over';
   return false;
 }
 
@@ -63,14 +58,6 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
       events: [`بدأت مباراة الدومينو${players < 4 ? ` بين ${players} لاعبين، كل واحد لنفسه` : ''}، الهدف ${domino.rules.target} نقطة`, domino.phase === 'chooseStarter' && opening
         ? `${names(t)[domino.turn]} معه ${opening.a} ${opening.a}: يختار من يبدأ، هو أو شريكه`
         : opening ? `يبدأ ${names(t)[domino.turn]}، معه ${opening.a} ${opening.a}، ويلعب أي قطعة` : `يبدأ ${names(t)[domino.turn]}، صاحب أعلى مجموع`],
-    };
-  }
-  if (kindOf(t) === 'mallak') {
-    const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-    const mallak = newMallak(rng, seats);
-    return {
-      table: { ...t, mallak, domino: null, jackaroo: null, ludo: null, game: null, mallakLog: [] },
-      events: [`بدأت تاجر العقار بين ${seats.length} لاعبين، كل واحد معه 1500 ريال`, `يبدأ ${names(t)[mallak.turn]}`],
     };
   }
   if (kindOf(t) === 'ludo') {
@@ -137,42 +124,6 @@ export function parseLudo(raw: unknown, seat: number): LudoAction | null {
   return null;
 }
 
-const sqList = (x: unknown): number[] | null =>
-  Array.isArray(x) && x.length <= MALLAK_SQUARES && x.every((i) => Number.isInteger(i) && i >= 0 && i < MALLAK_SQUARES) ? (x as number[]) : null;
-const amount = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 1_000_000 ? (x as number) : null);
-
-/** حركة ملّاك من رسالة العميل (المحرك يتحقق من كل شي) */
-export function parseMallak(raw: unknown, seat: number): MallakAction | null {
-  const a = raw as Record<string, unknown> | null;
-  if (!a || typeof a.type !== 'string') return null;
-  switch (a.type) {
-    case 'roll': case 'buy': case 'decline': case 'pass': case 'payJail': case 'useCard': case 'autoRaise':
-    case 'bankrupt': case 'accept': case 'reject': case 'endTurn':
-      return { type: a.type, seat } as MallakAction;
-    case 'bid': { const n = amount(a.amount); return n === null ? null : { type: 'bid', seat, amount: n }; }
-    case 'build': case 'sell': case 'mortgage': case 'unmortgage':
-      return Number.isInteger(a.square) && (a.square as number) >= 0 && (a.square as number) < MALLAK_SQUARES ? { type: a.type, seat, square: a.square as number } : null;
-    case 'propose': {
-      const o = a.offer as Record<string, unknown> | null;
-      if (!o || !Number.isInteger(o.to)) return null;
-      const give = sqList(o.give ?? []), get = sqList(o.get ?? []);
-      const nums = [amount(o.giveCash ?? 0), amount(o.getCash ?? 0), amount(o.giveCards ?? 0), amount(o.getCards ?? 0)];
-      if (!give || !get || nums.some((n) => n === null)) return null;
-      const offer: Omit<TradeOffer, 'from'> = { to: o.to as number, give, get, giveCash: nums[0]!, getCash: nums[1]!, giveCards: nums[2]!, getCards: nums[3]! };
-      return { type: 'propose', seat, offer };
-    }
-  }
-  return null;
-}
-
-function applyMallakEvents(t: TableData, action: MallakAction, rng: Rng): { table: TableData; events: string[] } {
-  const after = applyMallak(t.mallak!, action, rng);
-  const events = mallakNotes(after, names(t));
-  // سجل اللعبة (آخر 200 إعلان)
-  const mallakLog = [...(t.mallakLog ?? []), ...events].slice(-200);
-  return { table: { ...t, mallak: after, mallakLog }, events };
-}
-
 function applyLudoEvents(t: TableData, action: LudoAction, rng: Rng): { table: TableData; events: string[] } {
   const after = applyLudo(t.ludo!, action, rng);
   // رمية تنتظر اختيار الحجر: نعلن الرمية وحدها (والحركة تُعلن بعدها بلا تكرار الرمية)
@@ -191,12 +142,6 @@ export const STEP_MS = 220;
 
 /** كم خطوة مشى الحجر في آخر حركة (لين يوصل): لودو أو جاكارو */
 function movedSteps(before: TableData, after: TableData): { steps: number; captured: boolean } {
-  if (after.mallak) {
-    const m = after.mallak.lastMove;
-    if (!m || m.seq === before.mallak?.lastMove?.seq || m.kind === 'jail') return { steps: 0, captured: false };
-    // المشي خانة خانة (ورجوع ٣ خانات من البطاقة): بس آخر حركة (لو بطاقة نقلته بعد الرمية تمشي مع بعض)
-    return { steps: Math.min(13, (m.to - m.from + MALLAK_SQUARES) % MALLAK_SQUARES || 3), captured: false };
-  }
   if (after.ludo) {
     const m = after.ludo.lastMove;
     if (!m || m === before.ludo?.lastMove || !m.token || m.from === null || m.to === null) return { steps: 0, captured: false };
@@ -213,7 +158,7 @@ function movedSteps(before: TableData, after: TableData): { steps: number; captu
 }
 
 /** يطبق حركة لعبة غير البلوت، ولو مشى حجر: ما يبدأ اللاعب اللي بعده لين يوصل الحجر لمكانه */
-export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction | MallakAction, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
+export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
   const { hold: _old, ...base } = t;
   void _old;
   const r = applyOtherMove(base, action, rng);
@@ -224,8 +169,7 @@ export function applyOther(t: TableData, action: DominoAction | JackarooAction |
   return { ...r, table: { ...r.table, hold: { until: now + ms, seat: 0 } } };
 }
 
-function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | LudoAction | MallakAction, rng: Rng): { table: TableData; events: string[] } {
-  if (t.mallak) return applyMallakEvents(t, action as MallakAction, rng);
+function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | LudoAction, rng: Rng): { table: TableData; events: string[] } {
   if (t.ludo) return applyLudoEvents(t, action as LudoAction, rng);
   if (t.domino) {
     const after = applyDomino(t.domino, action as DominoAction);
@@ -263,15 +207,6 @@ const autoSeat = (t: TableData, seat: number) => {
 
 /** هل يجب أن يحدث شيء تلقائياً (روبوت، أو صكة دومينو جديدة)؟ ومتى؟ */
 export function otherAutoDelay(t: TableData, rng: Rng): number | null {
-  if (t.mallak) {
-    const m = t.mallak;
-    const who = mallakActor(m);
-    if (who === null || !autoSeat(t, who)) return null;
-    // قرارات المزاد والتفاوض أسرع، والرمي والشراء مثل اللاعب
-    if (m.phase === 'auction' || m.phase === 'trade') return human(rng, 1200, 2400);
-    if (m.phase === 'end') return human(rng, 900, 1600);
-    return human(rng, 1400, 2600);
-  }
   // وقت تفكير مثل اللاعب الحقيقي، حسب القرار
   if (t.domino) {
     const d = t.domino;
@@ -303,16 +238,6 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
 }
 
 export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events: string[] } {
-  if (t.mallak) {
-    const who = mallakActor(t.mallak);
-    // لاعب منقطع (مو روبوت): نتصرف عنه بحذر (نرمي وننهي الدور ونرفض العروض، بلا بناء ولا تفاوض)
-    const m = t.mallak;
-    const away = who !== null && !t.seats[who]?.isBot;
-    const careful: MallakAction | null = !away || who === null ? null
-      : m.phase === 'trade' ? { type: 'reject', seat: who } : m.phase === 'roll' ? { type: 'roll', seat: who } : m.phase === 'end' ? { type: 'endTurn', seat: who } : null;
-    const a = who !== null && autoSeat(t, who) ? careful ?? mallakBotAction(m) : null;
-    return a ? applyOther(t, a, rng) : { table: t, events: [] };
-  }
   if (t.domino?.phase === 'handOver') {
     const domino = nextDominoHand(t.domino, rng);
     const first = domino.phase === 'chooseStarter' ? `صكة جديدة، ${names(t)[domino.chooser!]} يختار من يبدأ: هو أو شريكه` : `صكة جديدة، يبدأ ${names(t)[domino.turn]}`;
@@ -358,7 +283,6 @@ export function otherStatus(t: TableData): 'waiting' | 'playing' | 'finished' {
   if (t.domino) return t.domino.phase === 'matchOver' ? 'finished' : 'playing';
   if (t.jackaroo) return t.jackaroo.phase === 'over' ? 'finished' : 'playing';
   if (t.ludo) return t.ludo.phase === 'over' ? 'finished' : 'playing';
-  if (t.mallak) return t.mallak.phase === 'over' ? 'finished' : 'playing';
   return 'waiting';
 }
 
@@ -381,10 +305,6 @@ export function scoreSummary(t: TableData): string {
     const l = t.ludo;
     const home = (o: number) => l.tokens[o].filter((p) => p === 56).length;
     return `النتيجة: ${l.seats.map((o) => `${n[o]} وصل ${home(o)} من 4`).join('، ')}`;
-  }
-  if (t.mallak && t.mallak.phase !== 'over') {
-    const m = t.mallak;
-    return `الباقين: ${mallakAlive(m).map((x) => `${n[x]} ${m.players[x]!.cash}`).join('، ')}`;
   }
   return '';
 }

@@ -10,7 +10,7 @@ import {
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved,
 } from '../../shared/table';
-import { type GameKind, type GameVariant, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseDomino, parseJackaroo, parseLudo, parseMallak, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { LudoError } from '../../shared/ludo/engine';
 import { personalize as personalizeLudo } from '../../shared/ludo/labels';
 import { DominoError } from '../../shared/domino/engine';
@@ -36,7 +36,6 @@ type ClientMessage =
   | { type: 'domino'; action: unknown }
   | { type: 'jackaroo'; action: unknown }
   | { type: 'ludo'; action: unknown }
-  | { type: 'mallak'; action: unknown }
   | { type: 'addBot'; seat: number }
   | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean }
   | { type: 'setPassword'; password?: unknown }
@@ -76,8 +75,6 @@ const CHAT_GAP_MS = 2000;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 const isSeat = (n: unknown): n is Seat => n === 0 || n === 1 || n === 2 || n === 3;
-/** مقعد موجود في هالطاولة (ملّاك فيها 6 مقاعد، والباقي 4) */
-const isTableSeat = (t: TableData, n: unknown): n is Seat => Number.isInteger(n) && (n as number) >= 0 && (n as number) < t.seats.length;
 const isSuit = (s: unknown): s is Suit => SUITS.includes(s as Suit);
 const isCard = (c: unknown): c is Card =>
   typeof c === 'object' && c !== null && isSuit((c as Card).suit) && RANKS.includes((c as Card).rank as Rank);
@@ -434,7 +431,6 @@ export class TableRoom extends DurableObject<Env> {
         locked: !!t.pinned,
         ...(t.pinned ? { ownerName: t.pinned.ownerName } : {}),
         players: t.seats.filter(Boolean).length,
-        capacity: t.seats.length,
         people: peopleCount(t),
         // قائمة الموجودين (ضغطة مطولة على الطاولة في قائمة الانضمام): اللاعبين بالترتيب ثم المشاهدين
         // (نص JSON: [{name, role: player|bot|spectator}])
@@ -617,10 +613,10 @@ export class TableRoom extends DurableObject<Env> {
     if (t.ownerUid !== uid) return { error: 'not-owner' };
     const bytes = crypto.getRandomValues(new Uint8Array(6));
     const code = [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
-    await this.save(addInvite(t, code, isTableSeat(t, seat) && t.seats[seat] === null ? seat : undefined, uid));
+    await this.save(addInvite(t, code, isSeat(seat) && t.seats[seat] === null ? seat : undefined, uid));
     // كل اللي على الطاولة: صوت «أُرسلت دعوة»، وقارئ الشاشة يقرأ «فلان أرسل دعوة إلى فلان»، وتنكتب في الدردشة
     const from = memberName(t, uid) ?? 'مالك الطاولة';
-    const line = toName ? `${from} أرسل دعوة إلى ${toName}${isTableSeat(t, seat) ? ` للمقعد ${seat + 1}` : ''}` : `${from} أرسل دعوة`;
+    const line = toName ? `${from} أرسل دعوة إلى ${toName}${isSeat(seat) ? ` للمقعد ${seat + 1}` : ''}` : `${from} أرسل دعوة`;
     this.broadcast([line], undefined, ['invite']);
     this.systemChat(line);
     return { code };
@@ -886,12 +882,10 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'domino':
       case 'jackaroo':
-      case 'ludo':
-      case 'mallak': {
+      case 'ludo': {
         const seat = seatOf(t, uid);
         if (seat === null || !t[msg.type]) throw new Error('not-a-player');
-        const action = msg.type === 'domino' ? parseDomino(msg.action, seat) : msg.type === 'jackaroo' ? parseJackaroo(msg.action, seat)
-          : msg.type === 'mallak' ? parseMallak(msg.action, seat) : parseLudo(msg.action, seat);
+        const action = msg.type === 'domino' ? parseDomino(msg.action, seat) : msg.type === 'jackaroo' ? parseJackaroo(msg.action, seat) : parseLudo(msg.action, seat);
         if (!action) throw new Error('bad-action');
         // الحجر لسه يمشي: ما يُقبل لعب جديد لين يوصل
         if (holding(t)) break;
@@ -903,7 +897,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'addBot': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isTableSeat(t, msg.seat)) throw new Error('bad-seat');
+        if (!isSeat(msg.seat)) throw new Error('bad-seat');
         const next = addBot(t, msg.seat);
         try {
           await this.db().adjustCoins(uid, -COINS.addBot);
@@ -1019,7 +1013,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'replace': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isTableSeat(t, msg.seat) || typeof msg.uid !== 'string') throw new Error('bad-request');
+        if (!isSeat(msg.seat) || typeof msg.uid !== 'string') throw new Error('bad-request');
         const before = t.seats[msg.seat];
         // «روبوت»: يحل روبوت مكان اللي في المقعد (قبل اللعب أو أثناءه)
         if (msg.uid === 'bot') {
@@ -1049,7 +1043,7 @@ export class TableRoom extends DurableObject<Env> {
       case 'botNow': {
         // المالك لا يريد انتظار لاعب منقطع: روبوت مكانه الآن (بعملة من المالك)
         if (!isOwner) throw new Error('not-owner');
-        if (!isTableSeat(t, msg.seat)) throw new Error('bad-request');
+        if (!isSeat(msg.seat)) throw new Error('bad-request');
         const who = t.seats[msg.seat];
         if (!who || who.isBot || t.away?.[who.uid] === undefined) throw new Error('bad-request');
         await this.db().adjustCoins(uid, -COINS.addBot);
@@ -1177,7 +1171,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'vacate': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isTableSeat(t, msg.seat)) throw new Error('bad-request');
+        if (!isSeat(msg.seat)) throw new Error('bad-request');
         const who = t.seats[msg.seat];
         const next = vacateSeat(t, msg.seat);
         await this.save(next);
@@ -1448,7 +1442,7 @@ export class TableRoom extends DurableObject<Env> {
       r.table = await this.rigDeal(r.table);
       await this.save(r.table);
       this.broadcast(r.events.length ? [`خلص وقت ${name}`, ...r.events] : [], undefined, r.voices);
-      if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo || r.table.mallak) && !otherActive(r.table))) await this.publish(r.table);
+      if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);
       await this.schedule();
       return;
     }
@@ -1464,7 +1458,7 @@ export class TableRoom extends DurableObject<Env> {
       r.table = await this.rigDeal(r.table);
       await this.save(r.table);
       this.broadcast(r.events, undefined, r.voices);
-      if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo || r.table.mallak) && !otherActive(r.table))) await this.publish(r.table);
+      if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);
     }
     if (step || !botAt || botAt <= Date.now() + 50) await this.schedule();
     else {
@@ -1484,7 +1478,7 @@ export class TableRoom extends DurableObject<Env> {
       const { uid } = ws.deserializeAttachment() as { uid: string };
       try {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
-        const mine = t.ludo || t.mallak ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
+        const mine = t.ludo ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
         if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
         this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
         // تجربة التعادل: اللي عليه الدور يوصله وش يسوي (هو بس)
@@ -1512,7 +1506,7 @@ function stateSig(t: TableData): string {
     const opts = [g.qaid ? 'قيد' : '', g.manualProjects ? 'يدوي' : ''].filter(Boolean).join('+');
     return `بلوت ${g.phase} لفة=${g.trickNo} أرض=${g.trick.length} دور=م${g.turn + 1}${hold}${sawa}${opts ? ` [${opts}]` : ''} مقاعد=${t.seats.map((m) => (m ? (m.isBot ? 'R' : 'H') : '-')).join('')}`;
   }
-  if (t.domino || t.jackaroo || t.ludo || t.mallak) return `${kindOf(t)}${hold} مقاعد=${t.seats.map((m) => (m ? (m.isBot ? 'R' : 'H') : '-')).join('')}`;
+  if (t.domino || t.jackaroo || t.ludo) return `${kindOf(t)}${hold} مقاعد=${t.seats.map((m) => (m ? (m.isBot ? 'R' : 'H') : '-')).join('')}`;
   return `لوبي مقاعد=${t.seats.map((m) => (m ? (m.isBot ? 'R' : 'H') : '-')).join('')}`;
 }
 
