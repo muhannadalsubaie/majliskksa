@@ -183,10 +183,11 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
       // لاعبين أو ثلاثة: اسم الفائز بس (بدون «فريق» ولا مقعد فاضي)
       events.push(`انتهت المباراة — فاز ${dominoSideName(after, best, names(t))}`);
     }
-    // سجل الجولة: كل حركة ونتيجة الصكة
+    // سجل الجولة: القطع الملعوبة ونتيجة الصكة (السحب ما ينكتب في السجل، يُعلن بس)
     const log = [...(t.dominoLog ?? [{ hand: t.domino.handNo, lines: [] }])];
     const cur = log[log.length - 1];
-    log[log.length - 1] = { ...cur, lines: [...cur.lines, ...events.filter(Boolean)] };
+    const logged = da.type === 'draw' ? [] : events.filter(Boolean);
+    log[log.length - 1] = { ...cur, lines: [...cur.lines, ...logged] };
     return { table: { ...t, domino: after, dominoLog: log }, events };
   }
   const before = t.jackaroo!;
