@@ -105,6 +105,13 @@ describe('domino قفلة', () => {
     expect(n.chooser).toBe(holder);
   });
 
+  it('a player on an old app (no lock button) is not charged ghashim: plain blocked scoring instead', () => {
+    let s = { ...table(3, [[t(6, 5), t(6, 6)], [t(0, 1)], [t(4, 4)]], false), noLockSeats: [0] };
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
+    s = passAll(s, 1, 3);
+    expect(s.lastHand!.kind).toBe('blocked');
+  });
+
   it('the bot announces the lock before a blocking move (never ghashim)', () => {
     const s = table(3, [[t(6, 5), t(1, 1)], [t(2, 3)], [t(4, 4)]], false);
     expect(dominoBotAction(s, 0)).toEqual({ type: 'lock', seat: 0, double: false });

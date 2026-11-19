@@ -669,7 +669,7 @@ export class TableRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     // قدرات التطبيق: تنحفظ على الاتصال نفسه (بدون طابور)
     if (typeof raw === 'string' && raw.startsWith('{"type":"caps"')) {
-      try { const m = JSON.parse(raw) as { voice?: boolean; z?: boolean }; ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), caps: { voice: m.voice === true, z: m.z === true } }); } catch { /* تجاهل */ }
+      try { const m = JSON.parse(raw) as { voice?: boolean; z?: boolean; lock?: boolean }; ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), caps: { voice: m.voice === true, z: m.z === true, lock: m.lock === true } }); } catch { /* تجاهل */ }
       return;
     }
     let label = 'message';
@@ -798,7 +798,7 @@ export class TableRoom extends DurableObject<Env> {
         if (!action) throw new Error('bad-action');
         // الحجر لسه يمشي: ما يُقبل لعب جديد لين يوصل
         if (holding(t)) break;
-        const r = applyOther(t, action, rng);
+        const r = applyOther(this.withLockCaps(t), action, rng);
         await this.save(r.table);
         this.broadcast(r.events);
         if (!otherActive(r.table)) await this.publish(r.table);
@@ -1127,6 +1127,19 @@ export class TableRoom extends DurableObject<Env> {
     this.noteSlow(`خطأ اتصال ${this.who(ws)} ${String((error as Error)?.message ?? error).slice(0, 60)}`);
   }
 
+  /**
+   * الدومينو: اللاعبين اللي نسخة تطبيقهم ما فيها زر «قفلة» (ما أرسلت caps.lock) ما تنحسب عليهم قفلة غشيم.
+   * الروبوت يعلن القفلة بنفسه، فما يدخل فيهم
+   */
+  private withLockCaps(t: TableData): TableData {
+    if (!t.domino) return t;
+    const capable = new Set(this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.OPEN)
+      .map((w) => w.deserializeAttachment() as { uid: string; caps?: { lock?: boolean } })
+      .filter((a) => a.caps?.lock === true).map((a) => a.uid));
+    const noLockSeats = t.seats.map((m, i) => (m && !m.isBot && !capable.has(m.uid) ? i : -1)).filter((i) => i >= 0);
+    return { ...t, domino: { ...t.domino, noLockSeats } };
+  }
+
   private async webSocketCloseInner(ws: WebSocket) {
     try { ws.close(); } catch { /* already closed */ }
     // انقطع اتصاله بالطاولة: يخرج من المحادثة الصوتية (إن لم يكن متصلاً من جهاز آخر)
@@ -1343,7 +1356,7 @@ export class TableRoom extends DurableObject<Env> {
       try {
         r = timeout.game === 'baloot'
           ? applyWithEvents(cur, timeout.action as Parameters<typeof applyWithEvents>[1], rng)
-          : applyOther(cur, timeout.action as Parameters<typeof applyOther>[1], rng);
+          : applyOther(this.withLockCaps(cur), timeout.action as Parameters<typeof applyOther>[1], rng);
       } catch {
         // الحركة ما نفعت: نوقف المؤقت لهالدور بدل ما يعيد المحاولة على طول
         r = { table: { ...cur, clock: { ...cur.clock!, deadline: Infinity } }, events: [] };
@@ -1362,7 +1375,7 @@ export class TableRoom extends DurableObject<Env> {
       const late = botAt ? Date.now() - botAt : 0;
       if (late > 2500) this.noteSlow(`روبوت تأخر ${late}ms t=${cur.id.slice(0, 4)} ${kindOf(cur)}`);
       this.gl(`آلي ${step.kind}${step.kind === 'bot' ? ` م${step.seat + 1} ${actionSig(step.action)}` : ''}${late > 2500 ? ` (تأخر ${late}ms)` : ''}`);
-      const r = runAutoStep(cur, step, rng);
+      const r = runAutoStep(this.withLockCaps(cur), step, rng);
       await this.save(r.table);
       this.broadcast(r.events, undefined, r.voices);
       if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);

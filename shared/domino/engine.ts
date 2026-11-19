@@ -92,6 +92,8 @@ export interface DominoState {
   lockClaim?: { seat: number; double: boolean } | null;
   /** آخر لاعب لعب حجر غيّر الأطراف (هو صاحب القفلة لو انسدّ اللعب) */
   lastChanger?: number | null;
+  /** مقاعد نسخة تطبيقهم قديمة (ما فيها زر «قفلة»): ما تنحسب عليهم قفلة غشيم، ينحسب انسداد عادي */
+  noLockSeats?: number[];
 }
 
 /** عقوبة القفلة الغلط (عادي / دبل) والقفلة الغشيم: لكل لاعب في الفردي، وللفريق الثاني في الفرق */
@@ -275,7 +277,7 @@ export function applyDomino(s: DominoState, a: DominoAction): DominoState {
       // دقّ الجميع: انسدّ اللعب — قفلة معلنة صحيحة، أو قفلة غشيم لصاحب آخر حجر غيّر الأطراف
       if (passes < s.rules.players) return next;
       if (s.lockClaim) return finishHand(next, 'lock', null, s.lockClaim);
-      if (s.lastChanger != null) return finishHand(next, 'ghashim', null, { seat: s.lastChanger, double: false });
+      if (s.lastChanger != null && !(s.noLockSeats ?? []).includes(s.lastChanger)) return finishHand(next, 'ghashim', null, { seat: s.lastChanger, double: false });
       return finishHand(next, 'blocked', null);
     }
   }
