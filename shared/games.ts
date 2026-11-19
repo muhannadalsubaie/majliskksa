@@ -241,7 +241,8 @@ export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events
   if (t.domino?.phase === 'handOver') {
     const domino = nextDominoHand(t.domino, rng);
     const first = domino.phase === 'chooseStarter' ? `صكة جديدة، ${names(t)[domino.chooser!]} يختار من يبدأ: هو أو شريكه` : `صكة جديدة، يبدأ ${names(t)[domino.turn]}`;
-    return { table: { ...t, domino, dominoLog: [...(t.dominoLog ?? []), { hand: domino.handNo, lines: [] }] }, events: [first] };
+    // صكة جديدة: سجل الصكة اللي قبلها ينحذف، ويبدأ سجل جديد للصكة هذي بس
+    return { table: { ...t, domino, dominoLog: [{ hand: domino.handNo, lines: [] }] }, events: [first] };
   }
   if (t.domino) {
     const a = dominoBotAction(t.domino, t.domino.turn);
