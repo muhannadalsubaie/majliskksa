@@ -2,10 +2,17 @@
 // أكثر لعب لاحقاً، ويصعّب على الخصم التالي إن أمكن.
 import {
   type DominoAction, type DominoState, type Pip, type Side, type Tile,
-  canDraw, ends, fits, isDouble, nextSeat, pips, playable, sameTile, sideOf,
+  canDraw, canLock, ends, fits, isDouble, locksAfter, nextSeat, pips, playable, sameTile, sideOf,
 } from './engine';
 
+/** الروبوت: لو حركته بتسدّ اللعب يعلن «قفلة» (عادي) قبلها، فما تنحسب عليه قفلة غشيم */
 export function dominoBotAction(s: DominoState, seat: number): DominoAction | null {
+  const a = dominoBotMove(s, seat);
+  if (a?.type === 'play' && canLock(s, seat) && locksAfter(s, seat, a.tile, a.side)) return { type: 'lock', seat, double: false };
+  return a;
+}
+
+function dominoBotMove(s: DominoState, seat: number): DominoAction | null {
   // اختيار البادئ: يبدأ من عنده دوس أكثر (أو هو نفسه)
   if (s.phase === 'chooseStarter' && s.chooser === seat) {
     const partner = (seat + 2) % 4;

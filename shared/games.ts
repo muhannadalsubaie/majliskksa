@@ -94,6 +94,7 @@ export function parseDomino(raw: unknown, seat: number): DominoAction | null {
   if (a.type === 'draw') return { type: 'draw', seat };
   if (a.type === 'pass') return { type: 'pass', seat };
   if (a.type === 'starter' && typeof a.starter === 'number') return { type: 'starter', seat, starter: a.starter };
+  if (a.type === 'lock') return { type: 'lock', seat, double: a.double === true };
   if (a.type === 'play' && isTile(a.tile)) {
     const side = a.side === 'left' || a.side === 'right' ? (a.side as Side) : undefined;
     return { type: 'play', seat, tile: { a: a.tile.a, b: a.tile.b }, side };
@@ -176,7 +177,8 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
     const da = action as DominoAction;
     const events = da.type === 'starter'
       ? [da.starter === da.seat ? `${names(t)[da.seat]} اختار يبدأ بنفسه` : `${names(t)[da.seat]} اختار شريكه ${names(t)[da.starter]} يبدأ`]
-      : [dominoMoveText(after, names(t))];
+      : da.type === 'lock' ? [`${names(t)[da.seat]} أعلن قفلة${da.double ? ' دبل' : ''}`]
+        : [dominoMoveText(after, names(t))];
     if (after.phase !== 'playing') events.push(...dominoHandText(after, names(t)).filter((e) => !e.startsWith('انتهت المباراة')));
     if (after.phase === 'matchOver') {
       const best = after.scores.indexOf(Math.max(...after.scores));

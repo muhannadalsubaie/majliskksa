@@ -1,5 +1,5 @@
 // أسماء القطع ونصوص الإعلانات بالعربي — لقارئ الشاشة (TalkBack / VoiceOver) وللنطق.
-import { type DominoState, type Pip, type PlacedTile, type Tile, ends, sideOf, sidesCount } from './engine';
+import { type DominoState, type Pip, type PlacedTile, type Tile, ends, sideOf, sidesCount, LOCK_GHASHIM, LOCK_WRONG, LOCK_WRONG_DOUBLE } from './engine';
 
 // الأرقام تُقرأ كما هي (والفاضي صفر)
 const NUM: Record<Pip, string> = { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' };
@@ -51,7 +51,11 @@ export function handAnnouncement(s: DominoState, names: string[]): string[] {
   const r = s.lastHand;
   if (!r) return [];
   const out: string[] = [];
+  const locker = r.lock ? names[r.lock.seat] : '';
   if (r.kind === 'blocked') out.push('انسدّ اللعب');
+  else if (r.kind === 'lock') out.push(`قفلة${r.lock?.double ? ' دبل' : ''} صحيحة من ${locker}${r.winnerSeat === null ? '، تعادل الأقل فما انحسبت لأحد' : `، الأقل ${names[r.winnerSeat]}`}`);
+  else if (r.kind === 'lockWrong') out.push(`قفلة${r.lock?.double ? ' دبل' : ''} غلط من ${locker}، عليه ${r.lock?.double ? LOCK_WRONG_DOUBLE : LOCK_WRONG}`);
+  else if (r.kind === 'ghashim') out.push(`قفلة غشيم من ${locker}، عليه ${LOCK_GHASHIM}`);
   else if (r.winnerSeat !== null) out.push(`قفل ${names[r.winnerSeat]}`);
   out.push(`نتيجة الصكة: ${r.points.map((n, side) => `${sideName(s, side, names)} ${n}`).join('، ')}`);
   out.push(`المجموع: ${s.scores.join(' مقابل ')}`);

@@ -49,8 +49,14 @@ export interface PlacedTile {
 }
 
 export interface HandResult {
-  /** "قفل": خلصت قطع لاعب — "مسدود": لا أحد يستطيع اللعب */
-  kind: 'domino' | 'blocked';
+  /**
+   * "قفل": خلصت قطع لاعب — "مسدود": لا أحد يستطيع اللعب.
+   * قفلة معلنة بالزر: lock (صحيحة) / lockWrong (غلط: انلعب بعدها حجر غيّر الأطراف) —
+   * ghashim: انسدّ اللعب بحجر لاعب ما أعلن القفلة
+   */
+  kind: 'domino' | 'blocked' | 'lock' | 'lockWrong' | 'ghashim';
+  /** صاحب القفلة (المعلنة أو الغشيم) ونوعها */
+  lock?: { seat: number; double: boolean };
   /** الفائز: مقعد (للفردي) — مع الفرق نحفظ مقعد اللاعب الذي قفل أو الأقل مجموعاً */
   winnerSeat: number | null;
   /** نقاط كل جانب في هذه الصكة (فريق أو لاعب) */
@@ -80,14 +86,27 @@ export interface DominoState {
   lastHand: HandResult | null;
   /** آخر حركة (للإعلانات والمؤثرات) */
   lastMove: { seat: number; kind: 'play' | 'draw' | 'pass'; placed?: PlacedTile } | null;
+  /** أعلن «قفلة» (عادي أو دبل) وبيلعب حجره الحين */
+  lockCall?: { seat: number; double: boolean } | null;
+  /** قفلة معلنة ولعب حجرها: تنتظر هل ينسدّ اللعب (صحيحة) أو ينلعب حجر يغيّر الأطراف (غلط) */
+  lockClaim?: { seat: number; double: boolean } | null;
+  /** آخر لاعب لعب حجر غيّر الأطراف (هو صاحب القفلة لو انسدّ اللعب) */
+  lastChanger?: number | null;
 }
+
+/** عقوبة القفلة الغلط (عادي / دبل) والقفلة الغشيم: لكل لاعب في الفردي، وللفريق الثاني في الفرق */
+export const LOCK_WRONG = 25;
+export const LOCK_WRONG_DOUBLE = 50;
+export const LOCK_GHASHIM = 25;
 
 export type DominoAction =
   | { type: 'play'; seat: number; tile: Tile; side?: Side }
   | { type: 'draw'; seat: number }
   | { type: 'pass'; seat: number }
   /** الفائز يختار من يبدأ الصكة: هو أو شريكه */
-  | { type: 'starter'; seat: number; starter: number };
+  | { type: 'starter'; seat: number; starter: number }
+  /** زر «قفلة»: يعلنها قبل ما يلعب حجره (عادي أو دبل)، وما تنلغي */
+  | { type: 'lock'; seat: number; double: boolean };
 
 export class DominoError extends Error {}
 const fail = (m: string): never => { throw new DominoError(m); };
@@ -151,6 +170,22 @@ export function playable(s: DominoState, seat: number): Tile[] {
   return s.hands[seat].filter((t) => fits(s, t).length > 0);
 }
 
+/**
+ * هل هالحركة تسدّ اللعب: بعدها ما أحد يقدر يلعب حجر يغيّر الأطراف (يبقى بس دوس على نفس الرقم)،
+ * والبنك فاضي. (للروبوت: يعلن القفلة قبلها بدل ما تنحسب عليه غشيم)
+ */
+export function locksAfter(s: DominoState, seat: number, tile: Tile, side?: Side): boolean {
+  if (s.boneyard.length > BONEYARD_RESERVE) return false;
+  let after: DominoState;
+  try { after = applyDomino({ ...s, lockCall: null, lockClaim: null }, { type: 'play', seat, tile, side }); } catch { return false; }
+  if (after.phase !== 'playing') return false;
+  return after.hands.every((_, i) => playable(after, i).every(isDouble));
+}
+
+/** يقدر يعلن «قفلة»: دوره، وعنده قطعة يلعبها، وما فيه قفلة معلنة قائمة */
+export const canLock = (s: DominoState, seat: number) =>
+  s.phase === 'playing' && s.turn === seat && s.line.length > 0 && !s.lockCall && !s.lockClaim && playable(s, seat).length > 0;
+
 export const canDraw = (s: DominoState, seat: number) =>
   s.phase === 'playing' && s.turn === seat && s.line.length > 0 && playable(s, seat).length === 0 && s.boneyard.length > BONEYARD_RESERVE;
 export const canPass = (s: DominoState, seat: number) =>
@@ -201,7 +236,10 @@ export function newMatch(rng: Rng, rules: DominoRules = DEFAULT_RULES): DominoSt
 
 export function nextHand(s: DominoState, rng: Rng): DominoState {
   if (s.phase !== 'handOver') fail('الصكة لم تنته');
-  const dealt = dealHand(s.rules, s.scores, s.handNo + 1, s.nextStarter, rng);
+  // بعد أي قفلة (صحيحة أو غلط أو غشيم): يبدأ صاحب دوس الستة (مثل أول المباراة)
+  const afterLock = ['lock', 'lockWrong', 'ghashim'].includes(s.lastHand?.kind ?? '');
+  const dealt = dealHand(s.rules, s.scores, s.handNo + 1, afterLock ? null : s.nextStarter, rng);
+  if (afterLock) return teamPlay(s.rules) ? { ...dealt, phase: 'chooseStarter', chooser: dealt.turn } : dealt;
   // فاز فريق بالصكة (في الشراكة): يختار من يبدأ، هو أو شريكه
   const winner = s.lastHand?.winnerSeat ?? null;
   if (teamPlay(s.rules) && winner !== null) return { ...dealt, phase: 'chooseStarter', chooser: winner, turn: winner };
@@ -219,6 +257,10 @@ export function applyDomino(s: DominoState, a: DominoAction): DominoState {
   if (s.phase !== 'playing') fail('اللعب متوقف');
   if (s.turn !== a.seat) fail('ليس دورك');
   switch (a.type) {
+    case 'lock': {
+      if (!canLock(s, a.seat)) fail(s.lockCall || s.lockClaim ? 'القفلة معلنة' : 'ما تقدر تعلن قفلة الحين');
+      return { ...s, lockCall: { seat: a.seat, double: a.double } };
+    }
     case 'play': return applyPlay(s, a.seat, a.tile, a.side);
     case 'draw': {
       if (!canDraw(s, a.seat)) fail('لا يمكنك السحب الآن');
@@ -230,8 +272,11 @@ export function applyDomino(s: DominoState, a: DominoAction): DominoState {
       if (!canPass(s, a.seat)) fail('عندك قطعة تصلح، أو يمكنك السحب');
       const passes = s.passes + 1;
       const next = { ...s, passes, turn: nextSeat(s.rules, a.seat), lastMove: { seat: a.seat, kind: 'pass' as const } };
-      // دقّ الجميع: انسدّ اللعب
-      return passes >= s.rules.players ? finishHand(next, 'blocked', null) : next;
+      // دقّ الجميع: انسدّ اللعب — قفلة معلنة صحيحة، أو قفلة غشيم لصاحب آخر حجر غيّر الأطراف
+      if (passes < s.rules.players) return next;
+      if (s.lockClaim) return finishHand(next, 'lock', null, s.lockClaim);
+      if (s.lastChanger != null) return finishHand(next, 'ghashim', null, { seat: s.lastChanger, double: false });
+      return finishHand(next, 'blocked', null);
     }
   }
 }
@@ -258,13 +303,20 @@ function applyPlay(s: DominoState, seat: number, tile: Tile, side?: Side): Domin
     placed = { tile: held!, seat, outer, side: where as Side };
     line = where === 'left' ? [placed, ...s.line] : [...s.line, placed];
   }
-  const next: DominoState = { ...s, hands, line, passes: 0, turn: nextSeat(s.rules, seat), lastMove: { seat, kind: 'play', placed } };
-  if (!hands[seat].length) return finishHand(next, 'domino', seat);
+  // الحجر يغيّر الأطراف إلا الدوس (نفس الرقم يرجع نفس الطرف)
+  const changes = s.line.length === 0 || !isDouble(held!);
+  const base: DominoState = { ...s, hands, line, passes: 0, turn: nextSeat(s.rules, seat), lastMove: { seat, kind: 'play', placed } };
+  // قفلة معلنة وانلعب بعدها حجر غيّر الأطراف: قفلة غلط، تنتهي الصكة على طول
+  if (s.lockClaim && changes) return finishHand(base, 'lockWrong', null, s.lockClaim);
+  const claim = s.lockCall && s.lockCall.seat === seat ? { seat, double: s.lockCall.double } : s.lockClaim ?? null;
+  const next: DominoState = { ...base, lockCall: null, lockClaim: claim, lastChanger: changes ? seat : s.lastChanger ?? null };
+  if (!hands[seat].length) return claim ? finishHand(next, 'lock', null, claim) : finishHand(next, 'domino', seat);
   // الانسداد (الصدّة) بعد أربع تمريرات متتالية فقط
   return next;
 }
 
-function finishHand(s: DominoState, kind: 'domino' | 'blocked', dominoSeat: number | null): DominoState {
+function finishHand(s0: DominoState, kind: HandResult['kind'], dominoSeat: number | null, lock?: { seat: number; double: boolean }): DominoState {
+  const s: DominoState = { ...s0, lockCall: null, lockClaim: null, lastChanger: null };
   const r = s.rules;
   const remaining = s.hands.map((h) => h.reduce((sum, t) => sum + pips(t), 0));
   const sides = sidesCount(r);
@@ -272,7 +324,20 @@ function finishHand(s: DominoState, kind: 'domino' | 'blocked', dominoSeat: numb
   remaining.forEach((n, seat) => { sideTotals[sideOf(r, seat)] += n; });
   const points = Array(sides).fill(0);
   let winnerSeat: number | null = dominoSeat;
-  if (kind === 'blocked') {
+  // قفلة غلط أو غشيم: العقوبة بس (بدون نقاط الحجار) — لكل لاعب في الفردي، وللفريق الثاني في الفرق
+  if ((kind === 'lockWrong' || kind === 'ghashim') && lock) {
+    const fine = kind === 'ghashim' ? LOCK_GHASHIM : lock.double ? LOCK_WRONG_DOUBLE : LOCK_WRONG;
+    const offender = sideOf(r, lock.seat);
+    for (let i = 0; i < sides; i++) if (i !== offender) points[i] = fine;
+    const scores = s.scores.map((n, i) => n + points[i]);
+    return {
+      ...s, scores,
+      phase: scores.some((n) => n >= r.target) ? 'matchOver' : 'handOver',
+      lastHand: { kind, winnerSeat: null, points, remaining, lock },
+      nextStarter: null,
+    };
+  }
+  if (kind === 'blocked' || kind === 'lock') {
     // الأقل مجموعاً (فريقاً أو لاعباً) يفوز؛ التعادل بلا نقاط
     const min = Math.min(...sideTotals);
     const winners = sideTotals.map((n, i) => (n === min ? i : -1)).filter((i) => i >= 0);
@@ -288,16 +353,17 @@ function finishHand(s: DominoState, kind: 'domino' | 'blocked', dominoSeat: numb
     const side = sideOf(r, winnerSeat);
     const losers = sideTotals.reduce((sum, n, i) => (i === side ? sum : sum + n), 0);
     // القفل والانسداد في كل الأوضاع: الفائز ياخذ مجموع أيدي الخصوم كامل (ما ينخصم منه مجموع يده)
-    points[side] = losers;
+    // قفلة دبل صحيحة: الفائز (الأقل، حتى لو مو اللي قفل) ياخذها مضاعفة
+    points[side] = kind === 'lock' && lock?.double ? losers * 2 : losers;
   }
   const scores = s.scores.map((n, i) => n + points[i]);
   const done = scores.some((n) => n >= r.target);
   return {
     ...s, scores,
     phase: done ? 'matchOver' : 'handOver',
-    lastHand: { kind, winnerSeat, points, remaining },
-    // لا فائز (تعادل الانسداد): يبدأ من بدأ الصكة نفسها
-    nextStarter: winnerSeat ?? s.line[0]?.seat ?? 0,
+    lastHand: { kind, winnerSeat, points, remaining, ...(lock ? { lock } : {}) },
+    // لا فائز (تعادل الانسداد): يبدأ من بدأ الصكة نفسها — وبعد القفلة يبدأ صاحب دوس الستة
+    nextStarter: kind === 'lock' ? null : winnerSeat ?? s.line[0]?.seat ?? 0,
   };
 }
 

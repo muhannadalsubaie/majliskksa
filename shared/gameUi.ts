@@ -1,7 +1,7 @@
 // مساعدات العرض للتطبيقات الأصلية (أندرويد وآيفون) في الدومينو والجاكارو واللودو:
 // الخادم يحسب لكل لاعب حركاته المسموحة ونصوصها بالعربي، وقراءات اللوحة، ونص بداية دوره،
 // فلا تحتاج التطبيقات تعيد كتابة قوانين الألعاب — ترسم اللوحة وتعرض الأزرار وترسل الحركة كما هي.
-import { type DominoState, type Tile, canDraw, canPass, ends, fits, playable, sameTile, sideOf } from './domino/engine';
+import { type DominoState, type Tile, canDraw, canLock, canPass, ends, fits, playable, sameTile, sideOf } from './domino/engine';
 import { endsLabel, handTileLabel, lineLabel, sideName as dominoSideName } from './domino/labels';
 import { type JackarooState, controlledOwner as jkOwner, movesForCard, mustBurn, nextPlayer as jkNext } from './jackaroo/engine';
 import { boardSummary as jkBoard, opponentsSummary as jkOpp, cardHint, cardName, marblePlace, moveText } from './jackaroo/labels';
@@ -25,6 +25,12 @@ export interface DominoUi {
   mySide: number;
   /** نص بداية دورك */
   prompt: string;
+  /** زر «قفلة»: يقدر يعلنها الحين (دوره وعنده حجر يلعبه) */
+  canLock: boolean;
+  /** أعلنت قفلة وبتلعب حجرها: "عادي" أو "دبل" (null لو ما أعلنت) */
+  myLockCall: 'normal' | 'double' | null;
+  /** قفلة معلنة قائمة على الطاولة: نصها (فاضي لو ما فيه) */
+  lockText: string;
 }
 
 export interface JackarooUi {
@@ -82,6 +88,10 @@ export function dominoUi(s: DominoState, mySeat: number | null, names: string[])
     scoreText: `النقاط: ${s.scores.map((n, side) => `${sideNames[side]} ${n}`).join('، ')}. الهدف ${s.rules.target}`,
     sideNames, mySide: mySeat === null ? -1 : sideOf(s.rules, mySeat),
     prompt: choosing ? (s.handNo === 1 ? 'معك دوس الستة: اختر من يبدأ، أنت أو شريكك' : 'فاز فريقك بالصكة: اختر من يبدأ، أنت أو شريكك') : !myTurn ? '' : legal.length ? `دورك. ${endsLabel(s)}` : draw ? `دورك. لا قطعة تصلح، اسحب من البنك. ${endsLabel(s)}` : `دورك. لا قطعة تصلح، جلا. ${endsLabel(s)}`,
+    canLock: mySeat !== null && canLock(s, mySeat),
+    myLockCall: mySeat !== null && s.lockCall?.seat === mySeat ? (s.lockCall.double ? 'double' : 'normal') : null,
+    lockText: s.lockClaim ? `قفلة${s.lockClaim.double ? ' دبل' : ''} معلنة من ${s.lockClaim.seat === mySeat ? 'أنت' : names[s.lockClaim.seat]}`
+      : s.lockCall ? `${s.lockCall.seat === mySeat ? 'أعلنت' : `${names[s.lockCall.seat]} أعلن`} قفلة${s.lockCall.double ? ' دبل' : ''}` : '',
   };
 }
 
