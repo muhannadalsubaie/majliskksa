@@ -82,7 +82,7 @@ describe('domino', () => {
     expect(() => applyDomino(stuck, { type: 'draw', seat: 0 })).toThrow(DominoError);
   });
 
-  it('blocked draw game: the lowest player scores the others pips minus his own (Pagat)', () => {
+  it('blocked game: the lowest player scores all the opponents pips (nothing subtracted)', () => {
     const base = newMatch(seededRng(13), { players: 2, target: 100 });
     const s: DominoState = {
       ...base, phase: 'playing', chooser: null, handNo: 2, turn: 0, line: [{ tile: t(6, 6), seat: 1, outer: 6, side: 'first' }],
@@ -91,8 +91,8 @@ describe('domino', () => {
     let x = applyDomino(s, { type: 'pass', seat: 0 });
     x = applyDomino(x, { type: 'pass', seat: 1 });
     expect(x.lastHand!.kind).toBe('blocked');
-    // 3 مقابل 9: الفائز يأخذ 9 − 3 = 6
-    expect(x.lastHand!.points).toEqual([6, 0]);
+    // 3 مقابل 9: الفائز يأخذ 9 كاملة
+    expect(x.lastHand!.points).toEqual([9, 0]);
   });
 
   it('match targets follow Pagat: 100 for two players and partnerships, 61 for three', () => {
