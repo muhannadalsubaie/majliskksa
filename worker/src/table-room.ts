@@ -1259,6 +1259,16 @@ export class TableRoom extends DurableObject<Env> {
     if (changed) await this.ctx.storage.put('pendingOffline', pending);
   }
 
+  /** بصمة الخطوة التلقائية وحالة اللعب: لو ما تغيّرت، موعدها ما يتأجل */
+  private stepKey(t: TableData, step: { kind: string; seat?: number }): string {
+    const g = t.game;
+    const game = g ? `${g.phase}|${g.scores}|${g.trickNo}|${g.trick.length}|${g.bidRound}|${g.bidsInRound}|${g.turn}|${g.qaidResult ? 1 : 0}`
+      : t.domino ? `d|${t.domino.phase}|${t.domino.handNo}|${t.domino.line.length}|${t.domino.turn}|${t.domino.passes}|${t.domino.hands.map((h) => h.length)}`
+        : t.jackaroo ? `j|${t.jackaroo.phase}|${t.jackaroo.dealNo}|${t.jackaroo.turn}|${JSON.stringify(t.jackaroo.lastMove ?? null).length}|${t.jackaroo.hands.map((h) => h.length)}`
+          : t.ludo ? `l|${t.ludo.phase}|${t.ludo.turn}|${t.ludo.lastRolled?.seq ?? 0}|${t.ludo.lastMove ? JSON.stringify(t.ludo.lastMove).length : 0}|${t.ludo.tokens}` : '';
+    return `${t.matchNo}|${step.kind}|${step.seat ?? ''}|${game}`;
+  }
+
   private async schedule() {
     const t = await this.load();
     if (t) { try { this.checkStuck(t); } catch { /* التشخيص ما يوقف اللعب */ } }
@@ -1274,9 +1284,15 @@ export class TableRoom extends DurableObject<Env> {
     // في التطوير المحلي نسرّع الروبوتات للاختبار
     // الروبوت يفكّر بعد انتهاء مهلة القرار السابق (ينتقل له الدور أولاً)
     const holdUntil = t && holding(t) ? t.hold!.until : 0;
-    const botAt = step ? Math.max(Date.now() + (this.env.DEV_AUTH === '1' ? 5 : step.delayMs), holdUntil ? holdUntil + 400 : 0) : null;
-    if (botAt) await this.ctx.storage.put('botAt', botAt);
-    else await this.ctx.storage.delete('botAt');
+    // موعد الخطوة التلقائية (الصكة الجاية، دور روبوت…) ثابت لنفس الحالة: أي حدث ثاني بالطاولة
+    // (مشاهد دخل أو طلع، اتصال رجع، دردشة) كان يعيد العدّاد من الصفر، فتتأخر الصكة الجاية دقيقة وأكثر
+    const stepKey = step && t ? this.stepKey(t, step) : null;
+    const prevKey = await this.ctx.storage.get<string>('botKey');
+    const prevAt = await this.ctx.storage.get<number>('botAt');
+    const fresh = step ? Math.max(Date.now() + (this.env.DEV_AUTH === '1' ? 5 : step.delayMs), holdUntil ? holdUntil + 400 : 0) : null;
+    const botAt = fresh !== null && stepKey !== null && stepKey === prevKey && prevAt ? Math.max(prevAt, holdUntil ? holdUntil + 400 : 0) : fresh;
+    if (botAt) { await this.ctx.storage.put('botAt', botAt); await this.ctx.storage.put('botKey', stepKey ?? ''); }
+    else { await this.ctx.storage.delete('botAt'); await this.ctx.storage.delete('botKey'); }
     const awayAt = t ? nextAwayDeadline(t) : null;
     const lobbyAt = t ? nextLobbyDeadline(t) : null;
     // فحص النبضات ما دام فيه اتصالات تنبض
