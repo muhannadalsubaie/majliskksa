@@ -688,6 +688,12 @@ export class TableRoom extends DurableObject<Env> {
       ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), chatOff: msg.off === true });
       return;
     }
+    // التطبيق يطلب الحالة الحالية (ما وصله شي من الطاولة فترة، أو رجع للتطبيق): نرسلها له هو بس.
+    // تضمن إن شاشته ما تبقى على حالة قديمة (مثل: صار دوره وما درى)، وتكشف الاتصال الميت بسرعة
+    if ((msg as { type?: string }).type === 'sync') {
+      this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+      return;
+    }
     if (msg.type === 'chat') {
       const error = this.chat(ws, t, uid, msg.text);
       if (error) ws.send(JSON.stringify({ type: 'error', message: error }));
