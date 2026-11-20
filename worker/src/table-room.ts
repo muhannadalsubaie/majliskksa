@@ -1306,7 +1306,8 @@ export class TableRoom extends DurableObject<Env> {
     const pendingAt = await this.nextPendingOffline();
     const clockAt = t?.clock?.deadline ?? Infinity;
     const at = Math.min(holdUntil || Infinity, botAt ?? Infinity, awayAt ?? Infinity, lobbyAt ?? Infinity, staleAt ?? Infinity, pendingAt ?? Infinity, clockAt);
-    if (Number.isFinite(at)) await this.ctx.storage.setAlarm(at);
+    // منبه في الماضي (وخصوصاً من داخل المنبه نفسه) ممكن ما يشتغل لين يصحّي الطاولة شي ثاني: دايماً بعد لحظة من الحين
+    if (Number.isFinite(at)) await this.ctx.storage.setAlarm(Math.max(at, Date.now() + 100));
     else await this.ctx.storage.deleteAlarm();
   }
 
@@ -1398,6 +1399,9 @@ export class TableRoom extends DurableObject<Env> {
       if (late > 2500) this.noteSlow(`روبوت تأخر ${late}ms t=${cur.id.slice(0, 4)} ${kindOf(cur)}`);
       this.gl(`آلي ${step.kind}${step.kind === 'bot' ? ` م${step.seat + 1} ${actionSig(step.action)}` : ''}${late > 2500 ? ` (تأخر ${late}ms)` : ''}`);
       const r = runAutoStep(this.withLockCaps(cur), step, rng);
+      // نفّذنا الخطوة: الخطوة الجاية (مثل لعب الورقة بعد إعلان الروبوت مشروعه) تاخذ وقتها من جديد،
+      // ما ترث موعد اللي قبلها (موعد فات = منبه في الماضي، وكان يتأخر الروبوت ٣٧ ثانية)
+      await this.ctx.storage.delete('botKey');
       await this.save(r.table);
       this.broadcast(r.events, undefined, r.voices);
       if (r.table.game?.phase === 'matchOver' || ((r.table.domino || r.table.jackaroo || r.table.ludo) && !otherActive(r.table))) await this.publish(r.table);
