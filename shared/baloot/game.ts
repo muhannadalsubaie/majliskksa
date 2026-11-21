@@ -416,9 +416,10 @@ function applyBid(s: GameState, seat: Seat, bid: Bid): GameState {
   }
 
   // ───── حكم ثاني ─────
-  // الحكم الثاني: اللي قالوا «ولا» قبله ما ينسألون مرة ثانية — يُسأل بس اللي بعده (لين الموزع)
+  // الحكم الثاني: اللي قالوا «ولا» قبله ما ينسألون مرة ثانية — يُسأل بس اللي بعده (لين الموزع).
+  // إلا لو ورقة الأرض إكة: يكمل الدور على الباقين ويرجع حتى للي قالوا «ولا» قبله (بس أو صن أو دبل، وأشكل لمن يحق له)
   if (bid.type === 'secondHokm') {
-    const remaining = 3 - s.bidsInRound;
+    const remaining = s.qaba?.rank === 'A' ? 3 : 3 - s.bidsInRound;
     return { ...s, secondHokm: { seat, remaining }, turn: remaining === 0 ? seat : nextSeat(seat) };
   }
   if (s.secondHokm) {

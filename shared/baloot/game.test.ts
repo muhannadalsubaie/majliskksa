@@ -139,6 +139,24 @@ describe('game flow', () => {
     expect(availableBids(s, 3).map((b) => b.type)).toEqual(['confirmHokm', 'sun']);
   });
 
+  it('round 2 second hokm with an ace on the ground: everyone else is asked, even those who said wala before', () => {
+    let s = newMatch(seededRng(2), 0);
+    s = { ...s, qaba: { ...s.qaba!, rank: 'A' } };
+    for (const seat of [1, 2, 3, 0] as Seat[]) s = applyAction(s, { type: 'bid', seat, bid: { type: 'pass' } });
+    s = applyAction(s, { type: 'bid', seat: 1, bid: { type: 'pass' } });
+    s = applyAction(s, { type: 'bid', seat: 2, bid: { type: 'secondHokm' } });
+    // يكمل على 3 و0، ويرجع لـ1 اللي قال ولا قبله
+    expect(s.turn).toBe(3);
+    s = applyAction(s, { type: 'bid', seat: 3, bid: { type: 'pass' } });
+    expect(s.turn).toBe(0);
+    s = applyAction(s, { type: 'bid', seat: 0, bid: { type: 'pass' } });
+    expect(s.turn).toBe(1);
+    expect(availableBids(s, 1).map((b) => b.type)).toEqual(expect.arrayContaining(['pass', 'sun', 'double']));
+    s = applyAction(s, { type: 'bid', seat: 1, bid: { type: 'pass' } });
+    expect(s.turn).toBe(2);
+    expect(availableBids(s, 2).map((b) => b.type)).toEqual(['confirmHokm', 'sun']);
+  });
+
   it('round 2 second hokm by the dealer: nobody after him — straight to confirm', () => {
     let s = newMatch(seededRng(2), 0);
     for (const seat of [1, 2, 3, 0] as Seat[]) s = applyAction(s, { type: 'bid', seat, bid: { type: 'pass' } });
