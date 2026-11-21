@@ -148,8 +148,10 @@ const STALE_AFTER_MS = 25_000;
  * نضبط المنبه على أقدم نبضة + المهلة فقط، فتنام الطاولة بين الفحوص.
  */
 const STALE_CHECK_MS = 1_000;
-/** سجل متابعة الاتصال والتأخير (/tables/slow): شغّال */
-const DIAG_LOG = true;
+/** سجل اللعب: كل كم ثانية ترسل الطاولة أسطرها المتجمعة دفعة وحدة */
+const GL_FLUSH_MS = 8_000;
+/** سجل المتابعة القديم (/tables/slow): مقفل، سجل اللعب الشامل ياخذ نفس الأسطر (كان يكررها بطلب ثاني لكل سطر) */
+const DIAG_LOG = false;
 /**
  * انقطاع قصير (شبكة الجوال تتقطع ثواني، أو التطبيق يعيد الاتصال) ما يُعلن ولا يحجز المقعد:
  * ننتظر هذي المهلة، وإن رجع خلالها ما نقول شي (لا "انقطع" ولا "عاد")، ولا يلعب الروبوت عنه.
@@ -209,7 +211,19 @@ export class TableRoom extends DurableObject<Env> {
     const t = this.table;
     const id = this.ctx.id.toString().slice(0, 4);
     const out = `${new Date().toISOString()} t=${id} ${line}${t ? ` | ${stateSig(t)}` : ''}`;
-    void this.env.HUBS.get(this.env.HUBS.idFromName('__game__')).logPush([out]).catch(() => {});
+    // الأسطر تتجمّع وتنرسل دفعة وحدة (بدل طلب لكل سطر يصحّي مكان الحفظ طول الوقت ويزيد مدة التشغيل)
+    this.glBuf.push(out);
+    if (this.glBuf.length >= 60) this.glFlush();
+    else if (!this.glTimer) this.glTimer = setTimeout(() => this.glFlush(), GL_FLUSH_MS);
+  }
+  private glBuf: string[] = [];
+  private glTimer: ReturnType<typeof setTimeout> | null = null;
+  private glFlush() {
+    if (this.glTimer) { clearTimeout(this.glTimer); this.glTimer = null; }
+    if (!this.glBuf.length) return;
+    const lines = this.glBuf;
+    this.glBuf = [];
+    void this.env.HUBS.get(this.env.HUBS.idFromName('__game__')).logPush(lines).catch(() => {});
   }
   private seatTag(uid: string): string {
     const seat = this.table ? seatOf(this.table, uid) : null;
@@ -1198,6 +1212,7 @@ export class TableRoom extends DurableObject<Env> {
 
   /** إغلاق الطاولة نهائياً: إشعار المتصلين، حذف الحالة، وإزالتها من قائمة الطاولات. */
   private async closeTable() {
+    this.glFlush();
     const current = this.table ?? (await this.load());
     // الطاولة الثابتة: ما تنقفل طول ما صاحبها مشترك وهي طاولته الثابتة — ترجع فاضية بانتظار أحد
     if (current?.pinned && await this.keepPinned(current)) {
