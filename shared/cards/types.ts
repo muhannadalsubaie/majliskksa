@@ -1,0 +1,63 @@
+// الواجهة المشتركة لألعاب الورق الجديدة: كل لعبة محرك مستقل، والخادم والتطبيقات تتعامل معها بنفس الشكل.
+// التطبيقات ما تعرف قوانين أي لعبة: الخادم يرسل لكل لاعب «ما يشوفه» (CardsUi) — أوراقه وأزرار
+// حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
+import type { Card, Rank, Rng, Suit } from './deck';
+
+export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb';
+
+/** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
+export type CardAction =
+  | { op: 'card'; id: number }
+  | { op: 'button'; id: string; cards?: number[] };
+
+export interface CardFace { id: number; r: Rank; s: Suit }
+export const face = (c: Card): CardFace => ({ id: c.id, r: c.r, s: c.s });
+
+export interface CardsUi {
+  game: CardGameKind;
+  myTurn: boolean;
+  /** نص بداية دورك (ينقال مرة لما يجيك الدور) */
+  prompt: string;
+  /** سطر الحالة الثابت: العقد، الطرنيب، المشتري… */
+  status: string;
+  /** النقاط: اسم الفريق/اللاعب وقيمته */
+  scores: { name: string; value: number }[];
+  /** اللاعبين حول الطاولة: عدد أوراقهم وملاحظة قصيرة (طلبه، خلص…) */
+  seats: { seat: number; name: string; count: number; note: string; turn: boolean }[];
+  /** الأكلة الحالية في وسط الطاولة */
+  center: { seat: number; card: CardFace }[];
+  /** مجموعات على الطاولة: تنزيلات الكنكان، صفوف التركس، المكب */
+  piles: { id: string; title: string; text: string; cards: CardFace[] }[];
+  /** أوراقك بالترتيب: نصها لقارئ الشاشة، وهل تقدر تلعبها الحين */
+  hand: { id: number; r: Rank; s: Suit; label: string; legal: boolean }[];
+  /** الكنكان: تحدد أكثر من ورقة ثم تضغط زر (بدل ما الضغط يلعب الورقة على طول) */
+  select: boolean;
+  /** أزرار الحركات المتاحة الحين (مكانها محجوز في التطبيق) */
+  buttons: { id: string; label: string; primary?: boolean; needsSelection?: boolean }[];
+  /** إيماءات القراءة السريعة (سحب بإصبعين) */
+  reads: { up: string; down: string; left: string; right: string };
+}
+
+export interface ApplyResult<S> { state: S; events: string[] }
+
+export interface CardEngine<S> {
+  kind: CardGameKind;
+  /** كم لاعب يقدر يبدأ */
+  counts: number[];
+  newGame(rng: Rng, seats: number[], names: string[], opts?: Record<string, unknown>): ApplyResult<S>;
+  apply(s: S, seat: number, a: CardAction, rng: Rng, names: string[]): ApplyResult<S>;
+  /** حركة الروبوت (أو اللاعب الغايب) */
+  bot(s: S, seat: number, rng: Rng): CardAction | null;
+  /** مين عليه الحركة الحين (null = ما أحد، مثلاً بين الجولات) */
+  turn(s: S): number | null;
+  /** خطوة تلقائية بدون لاعب (توزيع جولة جديدة…) ومتى */
+  autoDelay(s: S): number | null;
+  auto(s: S, rng: Rng, names: string[]): ApplyResult<S>;
+  over(s: S): boolean;
+  ui(s: S, mySeat: number | null, names: string[]): CardsUi;
+  /** نتيجة مختصرة لقائمة الطاولات */
+  summary(s: S, names: string[]): string;
+}
+
+export class CardsError extends Error {}
+export const fail = (m: string): never => { throw new CardsError(m); };
