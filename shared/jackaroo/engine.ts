@@ -182,14 +182,16 @@ export function newGame(rng: Rng, rules: JackarooRules = DEFAULT_RULES, seats: n
 }
 
 /**
- * اللي عليه الدور وما يقدر يلعب أي ورقة من أوراقه (مثلاً كل أحجاره في البيت وما عنده أص ولا شايب):
+ * اللي عليه الدور وكل أحجاره في البيت وما يقدر يلعب أي ورقة (ما عنده أص ولا شايب):
  * تنحرق أوراقه كلها تلقائياً ويتجاوزه الدور على طول لين التوزيعة الجاية. ويتكرر على اللي بعده.
+ * لو عنده ولو حجر واحد برا البيت: ما تنحرق تلقائياً، هو يختار الورقة اللي يحرقها بنفسه.
  */
 function burnStuck(s: JackarooState, rng: Rng, burned: number[]): JackarooState {
   let next = s;
   for (let guard = 0; guard < PLAYERS * 2 && next.phase === 'playing'; guard++) {
     const t = next.turn;
     if (next.hands[t].length === 0 || next.forcedBurn === t || legalMoves(next, t).length > 0) break;
+    if (next.marbles[t].some((m) => m.zone !== 'home')) break;
     next = { ...next, pile: [...next.pile, ...next.hands[t]], hands: next.hands.map((h, i) => (i === t ? [] : h)), turn: nextPlayer(next, t) };
     burned.push(t);
     if (next.hands.every((h) => h.length === 0)) { next = deal(next, rng); continue; }

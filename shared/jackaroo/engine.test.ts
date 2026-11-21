@@ -39,6 +39,16 @@ describe('jackaroo', () => {
     expect(after.turn).toBe(1);
   });
 
+  it('no auto-burn when a marble is outside home: the player picks the card to burn', () => {
+    // حجر واحد برا البيت (في آخر خانات الأمان) وما فيه لعب: ما تنحرق تلقائياً، يختار هو
+    const s = setup([[{ zone: 'safe', pos: 3 }], [], [], []], [card('5'), card('Q'), card('9')]);
+    const s1 = { ...s, turn: 3, hands: [[card('5')], [card('A')], [card('7')], [card('2')]] };
+    const after = applyJackaroo(s1, { type: 'burn', seat: 3, card: card('2') }, seededRng(1));
+    expect(after.autoBurned ?? []).toEqual([]);
+    expect(after.turn).toBe(0);
+    expect(mustBurn(after, 0)).toBe(true);
+  });
+
   it('only Ace or King brings a marble out to its base', () => {
     const s = setup([[], [], [], []], [card('A'), card('5'), card('Q')]);
     expect(movesForCard(s, 0, card('A'))).toEqual([{ kind: 'out', marble: { owner: 0, index: 0 } }]);
