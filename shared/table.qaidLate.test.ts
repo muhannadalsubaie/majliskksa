@@ -28,3 +28,19 @@ describe('القيد والقطع: نهاية المباراة', () => {
     expect(nextAutoStep(t, rng)).toBeNull();
   });
 });
+
+describe('القيد والقطع: السجل', () => {
+  it('التسجيلة تنكتب في سجل الصكة: مين سجّل، على مين، نوعها، وصحيحة أو غلط', async () => {
+    const { applyWithEvents } = await import('./table');
+    const rng = seededRng(4);
+    let t: TableData = newTable('x'.repeat(64), { uid: 'u0', username: 'a' }, false, 0);
+    for (const i of [1, 2, 3]) t = join(t, { uid: 'u' + i, username: 'p' + i }).table;
+    t = startAny(t, rng).table;
+    // نمشي لين يبدأ اللعب (المزايدة بالروبوت نفسه عن طريق الخطوات التلقائية ما تشتغل للبشر): نحط الصكة جاهزة
+    const g = t.game!;
+    t = { ...t, game: { ...g, qaid: true, phase: 'playing', contract: { mode: 'hokm', trump: 'S', buyer: 0, qabaTo: 0 }, turn: 0, fouls: [] } as never };
+    const r = applyWithEvents(t, { type: 'qaid', seat: 0, target: 1, kind: 'revoke' } as never, rng);
+    const rec = r.table.history!.at(-1)!;
+    expect(rec.qaid).toEqual({ by: 'a', target: 'p1', kind: 'قاطع', correct: false });
+  });
+});

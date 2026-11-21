@@ -125,6 +125,8 @@ export interface HandRecord {
   points: [number, number];
   buyerFailed: boolean;
   kaboot: Team | null;
+  /** القيد والقطع: تسجيلة الصكة (مين سجّل، على مين، نوعها، وهل هي صحيحة) */
+  qaid?: { by: string; target: string; kind: string; correct: boolean };
 }
 
 const gameActive = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t);
@@ -734,6 +736,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
         teams: [teamName(t, 0), teamName(t, 1)], contract: contractText(after), level, gahwa: after.doubling.gahwa,
         buyer: nameOf(t, c.buyer), buyerTeam, abnat, projects: r.projectPoints ?? [0, 0], points: r.points, buyerFailed: r.buyerFailed, kaboot: r.kaboot,
       };
+      const q = after.qaidResult;
+      if (q && q !== before.qaidResult) record.qaid = { by: nameOf(t, q.by), target: nameOf(t, q.target), kind: QAID_NAMES[q.kind], correct: q.correct };
       history = before.lastHand ? [...(t.history ?? []).slice(0, -1), record] : [...(t.history ?? []), record];
       // يُنطق نقاط كل فريق فقط — الفائز والأبناط وباقي التفاصيل في السجل
       events.push(`انتهت الصكة. نتيجة الصكة: ${teamName(t, 0)} ${r.points[0]}، ${teamName(t, 1)} ${r.points[1]}`);
