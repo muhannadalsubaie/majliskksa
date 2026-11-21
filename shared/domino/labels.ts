@@ -52,11 +52,12 @@ export function handAnnouncement(s: DominoState, names: string[]): string[] {
   if (!r) return [];
   const out: string[] = [];
   const locker = r.lock ? names[r.lock.seat] : '';
-  if (r.kind === 'blocked') out.push('انسدّ اللعب');
+  if (r.kind === 'blocked') out.push('قفلة');
   else if (r.kind === 'lock') out.push(`قفلة${r.lock?.double ? ' دبل' : ''} صحيحة من ${locker}${r.winnerSeat === null ? '، تعادل الأقل فما انحسبت لأحد' : `، الأقل ${names[r.winnerSeat]}`}`);
   else if (r.kind === 'lockWrong') out.push(`قفلة${r.lock?.double ? ' دبل' : ''} غلط من ${locker}، عليه ${r.lock?.double ? LOCK_WRONG_DOUBLE : LOCK_WRONG}`);
   else if (r.kind === 'ghashim') out.push(`قفلة غشيم من ${locker}، عليه ${LOCK_GHASHIM}`);
-  else if (r.winnerSeat !== null) out.push(`قفل ${names[r.winnerSeat]}`);
+  // نزّل آخر حجر معه: «وصل فلان»
+  else if (r.winnerSeat !== null) out.push(`وصل ${names[r.winnerSeat]}`);
   out.push(`نتيجة الصكة: ${r.points.map((n, side) => `${sideName(s, side, names)} ${n}`).join('، ')}`);
   out.push(`المجموع: ${s.scores.join(' مقابل ')}`);
   if (s.phase === 'matchOver') {
