@@ -13,7 +13,8 @@ function table(players: 2 | 3 | 4, hands: Tile[][], teams = true): DominoState {
   };
 }
 const passAll = (s: DominoState, from: number, n: number) => {
-  for (let i = 0; i < n; i++) s = applyDomino(s, { type: 'pass', seat: (from + i) % s.rules.players });
+  // تنتهي الصكة أول ما يرجع الدور لصاحب القفلة المعلنة (ما يحتاج يدقّ هو)
+  for (let i = 0; i < n && s.phase === 'playing'; i++) s = applyDomino(s, { type: 'pass', seat: (from + i) % s.rules.players });
   return s;
 };
 
@@ -91,6 +92,22 @@ describe('domino قفلة', () => {
     w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
     w = applyDomino(w, { type: 'play', seat: 1, tile: t(5, 1), side: 'right' });
     expect(w.lastHand!.kind).toBe('domino');
+  });
+
+  it('two tiles: one makes both ends the same, the other goes out — going out unless you pressed lock', () => {
+    // بدون قفلة: يلعب 6-5 (الطرفين 5 و5)، البقية يدقّون، ويرجع له يلعب 5-2 = وصول
+    let s = table(4, [[t(6, 5), t(5, 2)], [t(0, 1)], [t(4, 4)], [t(2, 3)]]);
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
+    s = passAll(s, 1, 3);
+    expect(s.turn).toBe(0);
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(5, 2), side: 'right' });
+    expect(s.lastHand!.kind).toBe('domino');
+    // ضغط «قفلة» قبل ما يلعب 6-5: البقية يدقّون، ولما يرجع له الدور تنتهي الصكة قفلة صحيحة
+    let w = table(4, [[t(6, 5), t(5, 2)], [t(0, 1)], [t(4, 4)], [t(2, 3)]]);
+    w = applyDomino(w, { type: 'lock', seat: 0, double: false });
+    w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
+    w = passAll(w, 1, 3);
+    expect(w.lastHand!.kind).toBe('lock');
   });
 
   it('tie for the lowest after a correct lock: nobody scores', () => {

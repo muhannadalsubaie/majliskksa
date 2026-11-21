@@ -275,6 +275,9 @@ export function applyDomino(s: DominoState, a: DominoAction): DominoState {
       if (!canPass(s, a.seat)) fail('عندك قطعة تصلح، أو يمكنك السحب');
       const passes = s.passes + 1;
       const next = { ...s, passes, turn: nextSeat(s.rules, a.seat), lastMove: { seat: a.seat, kind: 'pass' as const } };
+      // قفلة معلنة ودقّ كل البقية لين رجع الدور لصاحبها: القفلة صحيحة وتنتهي الصكة على طول
+      // (حتى لو معه حجر يصلح، مثل اللي يوصل فيه: اختار القفلة بنفسه، فما يُجبر يلعبه)
+      if (s.lockClaim && passes >= s.rules.players - 1 && next.turn === s.lockClaim.seat) return finishHand(next, 'lock', null, s.lockClaim);
       // دقّ الجميع: انسدّ اللعب — قفلة معلنة صحيحة، أو قفلة غشيم لصاحب آخر حجر غيّر الأطراف
       if (passes < s.rules.players) return next;
       if (s.lockClaim) return finishHand(next, 'lock', null, s.lockClaim);
