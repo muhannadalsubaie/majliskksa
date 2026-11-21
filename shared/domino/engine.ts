@@ -79,6 +79,8 @@ export interface DominoState {
   handNo: number;
   /** من يبدأ الصكة التالية */
   nextStarter: number | null;
+  /** اختيار البادئ لأن معه دوس الستة (أول المباراة أو بعد قفلة)، مو لأن فريقه فاز بالصكة */
+  sixStart?: boolean;
   /** chooseStarter: الفريق الفائز بالصكة السابقة يختار من يبدأ (هو أو شريكه) */
   phase: 'playing' | 'handOver' | 'matchOver' | 'chooseStarter';
   /** من يختار البادئ (في chooseStarter) */
@@ -181,7 +183,9 @@ export function locksAfter(s: DominoState, seat: number, tile: Tile, side?: Side
   let after: DominoState;
   try { after = applyDomino({ ...s, lockCall: null, lockClaim: null }, { type: 'play', seat, tile, side }); } catch { return false; }
   if (after.phase !== 'playing') return false;
-  return after.hands.every((_, i) => playable(after, i).every(isDouble));
+  // نشيك يد كل لاعب كأن الدور عنده (playable ترجع فاضي لغير اللي عليه الدور: كانت تشيك اللي بعده بس،
+  // فيعلن الروبوت قفلة واللي بعدها عنده حجر يغيّر الأطراف = قفلة غلط)
+  return after.hands.every((_, i) => playable({ ...after, turn: i }, i).every(isDouble));
 }
 
 /** يقدر يعلن «قفلة»: دوره، وعنده قطعة يلعبها، وما فيه قفلة معلنة قائمة */
@@ -242,7 +246,7 @@ export function nextHand(s: DominoState, rng: Rng): DominoState {
   // بعد أي قفلة (صحيحة أو غلط أو غشيم): يبدأ صاحب دوس الستة (مثل أول المباراة)
   const afterLock = ['lock', 'lockWrong', 'ghashim'].includes(s.lastHand?.kind ?? '');
   const dealt = dealHand(s.rules, s.scores, s.handNo + 1, afterLock ? null : s.nextStarter, rng);
-  if (afterLock) return teamPlay(s.rules) ? { ...dealt, phase: 'chooseStarter', chooser: dealt.turn } : dealt;
+  if (afterLock) return teamPlay(s.rules) ? { ...dealt, phase: 'chooseStarter', chooser: dealt.turn, sixStart: true } : dealt;
   // فاز فريق بالصكة (في الشراكة): يختار من يبدأ، هو أو شريكه
   const winner = s.lastHand?.winnerSeat ?? null;
   if (teamPlay(s.rules) && winner !== null) return { ...dealt, phase: 'chooseStarter', chooser: winner, turn: winner };

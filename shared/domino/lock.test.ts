@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../baloot/testing';
-import { type DominoState, type Tile, applyDomino, canLock, newMatch, nextHand } from './engine';
+import { type DominoState, type Tile, applyDomino, canLock, locksAfter, newMatch, nextHand } from './engine';
 import { dominoBotAction } from './bot';
 
 const t = (a: number, b: number) => ({ a, b }) as Tile;
@@ -128,6 +128,22 @@ describe('domino قفلة', () => {
     w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 3), side: 'right' });
     w = passAll(w, 1, 3);
     expect(w.lastHand!.kind).toBe('lock');
+  });
+
+  it('bot only calls a lock when nobody at all can change the ends (not just the next player)', () => {
+    // 0 يلعب 6-5 فيصير البابين 5 و5: اللي بعده (1) ما عنده شي، بس 2 عنده 5-3 = مو قفلة
+    const s = table(4, [[t(6, 5), t(1, 1)], [t(0, 0)], [t(5, 3)], [t(2, 2)]]);
+    expect(locksAfter(s, 0, t(6, 5), 'right')).toBe(false);
+    // لو أعلن الروبوت قفلة، الحركة اللي بعدها لازم تكون قفلة حقيقية
+    if (dominoBotAction(s, 0)?.type === 'lock') {
+      const after = applyDomino(s, { type: 'lock', seat: 0, double: false });
+      const mv = dominoBotAction(after, 0);
+      expect(mv?.type).toBe('play');
+      if (mv?.type === 'play') expect(locksAfter(s, 0, mv.tile, mv.side)).toBe(true);
+    }
+    // ما أحد عنده 5: قفلة حقيقية
+    const r = table(4, [[t(6, 5), t(1, 1)], [t(0, 0)], [t(4, 3)], [t(2, 2)]]);
+    expect(locksAfter(r, 0, t(6, 5), 'right')).toBe(true);
   });
 
   it('tie for the lowest after a correct lock: nobody scores', () => {
