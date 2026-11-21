@@ -185,7 +185,7 @@ function ui(s: TarneebState, mySeat: number | null, names: string[]): CardsUi {
     for (let b = s.high ? s.high.bid + 1 : 7; b <= 13; b++) buttons.push({ id: `bid:${b}`, label: `${b}`, primary: true });
   }
   if (myTurn && s.phase === 'trump') for (const su of ['S', 'H', 'D', 'C'] as Suit[]) buttons.push({ id: `trump:${su}`, label: SUIT_NAMES[su], primary: true });
-  const contract = s.high ? `المشتري ${names[s.high.seat]} ${s.high.bid}${s.trump ? `، الطرنيب ${SUIT_NAMES[s.trump]}` : ''}` : 'المزايدة';
+  const contract = s.high ? `الطلب ${s.high.bid} لـ${names[s.high.seat]}${s.trump ? `، الطرنيب ${SUIT_NAMES[s.trump]}` : ''}` : 'المزايدة';
   const note = (x: number) => (s.phase === 'bidding' || s.phase === 'trump' ? (s.said[x] === 'pass' ? 'بس' : s.said[x] != null ? `${s.said[x]}` : '') : s.high?.seat === x ? `طلب ${s.high.bid}` : '');
   const turnText = s.phase === 'over' ? `انتهت، فاز فريق ${teamName(names, s.winner ?? 0)}`
     : s.phase === 'handOver' ? 'انتهت الجولة'
@@ -193,7 +193,7 @@ function ui(s: TarneebState, mySeat: number | null, names: string[]): CardsUi {
   return {
     game: 'tarneeb',
     myTurn,
-    prompt: !myTurn ? '' : s.phase === 'bidding' ? `دورك في المزايدة${s.high ? `، أعلى طلب ${s.high.bid}` : ''}` : s.phase === 'trump' ? 'اشتريت، اختر الطرنيب' : 'دورك',
+    prompt: !myTurn ? '' : s.phase === 'bidding' ? `دورك في المزايدة${s.high ? `، أعلى طلب ${s.high.bid}` : ''}` : s.phase === 'trump' ? 'طلبك الأعلى، اختر الطرنيب' : 'دورك',
     status: contract,
     scores: [0, 1].map((t) => ({ name: teamName(names, t), value: s.scores[t] })),
     seats: [0, 1, 2, 3].map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: myTurn ? x === me : s.turn === x && s.phase !== 'handOver' && s.phase !== 'over' })),
@@ -217,7 +217,7 @@ function events(before: TarneebState, after: TarneebState, seat: number, a: Card
     const v = a.id.slice(4);
     out.push(v === 'pass' ? `${names[seat]} بس` : `${names[seat]} طلب ${v}`);
     if (after.phase === 'bidding' && after.said.every((x) => x === null)) out.push('الكل قال بس، توزيع جديد');
-    else if (after.phase === 'trump') out.push(`المشتري ${names[after.high!.seat]} بـ ${after.high!.bid}، يختار الطرنيب`);
+    else if (after.phase === 'trump') out.push(`الطلب ${after.high!.bid} لـ${names[after.high!.seat]}، يختار الطرنيب`);
   }
   if (a.op === 'button' && a.id.startsWith('trump:')) out.push(`الطرنيب ${SUIT_NAMES[after.trump!]}`);
   if (a.op === 'card') {
