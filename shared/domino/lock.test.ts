@@ -110,6 +110,26 @@ describe('domino قفلة', () => {
     expect(w.lastHand!.kind).toBe('lock');
   });
 
+  it('two tiles: one makes both ends 3, the other is 3-3 — lock only if pressed before, otherwise going out', () => {
+    // الخط 3-6 (البابين 3 و6): 0 يلعب 6-3 على اليمين فيصير البابين 3 و3، ومعه 3-3
+    const base = (hands: Tile[][]) => ({ ...table(4, hands), line: [{ tile: t(3, 6), seat: 1, outer: 6, side: 'first' as const }] });
+    // ما ضغط قفلة: يلعب 6-3 (البابين 3)، البقية يدقّون، وبعدها ما يقدر يعلن قفلة، يلعب 3-3 = وصول
+    let s = base([[t(6, 3), t(3, 3)], [t(0, 1)], [t(4, 4)], [t(2, 2)]]);
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 3), side: 'right' });
+    s = passAll(s, 1, 3);
+    expect(s.turn).toBe(0);
+    expect(canLock(s, 0)).toBe(false);
+    expect(() => applyDomino(s, { type: 'lock', seat: 0, double: false })).toThrow();
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(3, 3), side: 'right' });
+    expect(s.lastHand!.kind).toBe('domino');
+    // ضغط قفلة قبل 6-3: ترجع له والصكة قفلة صحيحة
+    let w = base([[t(6, 3), t(3, 3)], [t(0, 1)], [t(4, 4)], [t(2, 2)]]);
+    w = applyDomino(w, { type: 'lock', seat: 0, double: false });
+    w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 3), side: 'right' });
+    w = passAll(w, 1, 3);
+    expect(w.lastHand!.kind).toBe('lock');
+  });
+
   it('tie for the lowest after a correct lock: nobody scores', () => {
     let s = table(2, [[t(6, 5), t(1, 1)], [t(0, 2)]], false);
     s = applyDomino(s, { type: 'lock', seat: 0, double: false });
