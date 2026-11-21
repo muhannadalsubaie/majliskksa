@@ -87,7 +87,7 @@ export function dominoUi(s: DominoState, mySeat: number | null, names: string[])
     myTurn: myTurn || choosing, starterOptions, canDraw: draw, canPass: pass, hand, ends: e, endsText: endsLabel(s), lineText: lineLabel(s),
     scoreText: `النقاط: ${s.scores.map((n, side) => `${sideNames[side]} ${n}`).join('، ')}. الهدف ${s.rules.target}`,
     sideNames, mySide: mySeat === null ? -1 : sideOf(s.rules, mySeat),
-    prompt: choosing ? (s.handNo === 1 || s.sixStart ? 'معك دوس الستة: اختر من يبدأ، أنت أو شريكك' : 'فاز فريقك بالصكة: اختر من يبدأ، أنت أو شريكك') : !myTurn ? '' : legal.length ? `دورك. ${endsLabel(s)}` : draw ? `دورك. لا قطعة تصلح، اسحب من البنك. ${endsLabel(s)}` : `دورك. لا قطعة تصلح، جلا. ${endsLabel(s)}`,
+    prompt: choosing ? (s.handNo === 1 || s.sixStart ? 'معك 6 و 6: اختر من يبدأ، أنت أو شريكك' : 'فاز فريقك بالصكة: اختر من يبدأ، أنت أو شريكك') : !myTurn ? '' : legal.length ? `دورك. ${endsLabel(s)}` : draw ? `دورك. لا قطعة تصلح، اسحب من البنك. ${endsLabel(s)}` : `دورك. لا قطعة تصلح، جلا. ${endsLabel(s)}`,
     canLock: mySeat !== null && canLock(s, mySeat),
     myLockCall: mySeat !== null && s.lockCall?.seat === mySeat ? (s.lockCall.double ? 'double' : 'normal') : null,
     lockText: s.lockClaim ? `قفلة${s.lockClaim.double ? ' دبل' : ''} معلنة من ${s.lockClaim.seat === mySeat ? 'أنت' : names[s.lockClaim.seat]}`
