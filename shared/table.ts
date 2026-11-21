@@ -15,6 +15,7 @@ import { personalize as personalizeLudo } from './ludo/labels';
 import { human } from './botPace';
 import { type TurnClock, clockView } from './turnClock';
 import { type DominoUi, type JackarooUi, type LudoUi, dominoUi, jackarooUi, ludoUi } from './gameUi';
+import { type CardsTable, type CardsUi, CARD_ENGINES, isCardKind } from './cards';
 
 /** أسماء المقاعد (للنصوص) */
 const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
@@ -98,6 +99,8 @@ export interface TableData {
   domino?: DominoState | null;
   jackaroo?: JackarooState | null;
   ludo?: LudoState | null;
+  /** ألعاب الورق الجديدة (طرنيب، تريكس، كنكان، شايب) */
+  cards?: CardsTable | null;
   /** سجل الدومينو: حركات كل جولة (صكة) بالترتيب ونتيجتها */
   dominoLog?: { hand: number; lines: string[] }[];
   /** سجل اللودو: الرميات والحركات بالترتيب */
@@ -126,7 +129,7 @@ export interface HandRecord {
 
 const gameActive = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t);
 /** بدأت لعبة على الطاولة (حتى لو انتهت المباراة) */
-const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo);
+const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.cards);
 
 /** انقطع اتصال لاعب جالس أثناء المباراة: نحجز مقعده */
 export function markAway(t: TableData, uid: string, now: number): TableData {
@@ -457,7 +460,7 @@ export function replaceSeat(t: TableData, seat: Seat, spectatorUid: string): Tab
 export function stopGame(t: TableData): TableData {
   const humans = t.seats.filter((m): m is Member => m !== null && !m.isBot);
   return {
-    ...t, game: null, domino: null, jackaroo: null, ludo: null, history: [], matchNo: 0, away: {},
+    ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {},
     seats: [null, null, null, null],
     spectators: [...humans, ...t.spectators.filter((s) => !humans.some((h) => h.uid === s.uid))],
   };
@@ -514,6 +517,7 @@ export function allowedPlayers(t: TableData): number[] {
   if (kind === 'ludo') return t.variant === 'teams' ? [4] : [2, 3, 4];
   // الجاكارو: لاعبين أو ثلاثة (كل واحد لنفسه) أو أربعة (فريقين)
   if (kind === 'jackaroo') return [2, 3, 4];
+  if (isCardKind(kind)) return CARD_ENGINES[kind].counts;
   return [4];
 }
 export const seatedCount = (t: TableData) => t.seats.filter(Boolean).length;
@@ -547,7 +551,7 @@ export function startAny(t: TableData, rng: Rng): { table: TableData; events: st
 export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): TableData {
   return {
     ...t, kind, variant,
-    game: null, domino: null, jackaroo: null, ludo: null, history: [], matchNo: 0, away: {}, hold: undefined,
+    game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {}, hold: undefined,
     dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
   };
 }
@@ -890,7 +894,7 @@ export const QAID_LATE_MS = 10_000;
 
 /** ما الذي يجب أن يحدث تلقائياً بعد الآن؟ (null = ننتظر لاعباً بشرياً) */
 export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
-  if (t.domino || t.jackaroo || t.ludo) {
+  if (t.domino || t.jackaroo || t.ludo || t.cards) {
     const delayMs = otherAutoDelay(t, rng);
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
@@ -1052,6 +1056,8 @@ export interface TableView {
   jackaroo: JackarooState | null;
   /** لودو: لا شيء مخفي (النرد يرميه الخادم) */
   ludo: LudoState | null;
+  /** ألعاب الورق الجديدة: اللعبة وما يشوفه هالاعب بس (أوراقه وأزراره ونصوص قارئ الشاشة) */
+  cards: { game: string; over: boolean; ui: CardsUi } | null;
   /** مساعدات العرض للدومينو والجاكارو واللودو (التطبيقات الأصلية) */
   ui: DominoUi | JackarooUi | LudoUi | null;
   /** كم لاعب يقدر يبدأ اللعبة (البلوت والجاكارو 4، الدومينو 2 أو 4، اللودو 2 أو 3 أو 4) */
@@ -1167,6 +1173,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     domino: t.domino ? dominoViewFor(t.domino, mySeat) : null,
     jackaroo: t.jackaroo ? jackarooViewFor(t.jackaroo, mySeat) : null,
     ludo: t.ludo ?? null,
+    cards: t.cards ? { game: t.cards.game, over: CARD_ENGINES[t.cards.game].over(t.cards.state), ui: CARD_ENGINES[t.cards.game].ui(t.cards.state, mySeat, seatNames(t)) } : null,
     // للتطبيقات الأصلية: الحركات المسموحة ونصوصها وقراءات اللوحة
     startCounts: allowedPlayers(t),
     clock: clockView(t),
@@ -1193,9 +1200,10 @@ function heldUi(t: TableData, ui: DominoUi | JackarooUi | LudoUi | null): Domino
 }
 
 /** للعميل: هل بدأت لعبة على الطاولة (أي نوع)، وهل هي جارية الآن */
-export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo);
+export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo || v.cards);
 export const viewPlaying = (v: TableView) => Boolean(
-  (v.game && v.game.phase !== 'matchOver') || (v.domino && v.domino.phase !== 'matchOver') || v.jackaroo?.phase === 'playing' || (v.ludo && v.ludo.phase !== 'over'),
+  (v.game && v.game.phase !== 'matchOver') || (v.domino && v.domino.phase !== 'matchOver') || v.jackaroo?.phase === 'playing' || (v.ludo && v.ludo.phase !== 'over')
+  || (v.cards && !v.cards.over),
 );
 
 /** خيارات المباراة تنكتب على حالة اللعب (كل صكة جديدة تبدأ بحالة نظيفة، فنرجّعها عليها) */

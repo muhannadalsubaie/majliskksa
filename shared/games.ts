@@ -16,12 +16,16 @@ import { moveAnnouncement as jackarooMoveText } from './jackaroo/labels';
 import { type LudoAction, type LudoState, DEFAULT_RULES as LUDO_SOLO, TEAM_RULES as LUDO_TEAMS, applyLudo, moveOptions, poolOf, newGame as newLudo } from './ludo/engine';
 import { ludoBotAction } from './ludo/bot';
 import { COLOR_NAMES, moveAnnouncement as ludoMoveText, rollName } from './ludo/labels';
+import { type CardAction, CARD_ENGINES, CARD_NAMES, isCardKind } from './cards';
+import type { CardGameKind } from './cards/types';
 
-export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo';
+export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
+/** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
+export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200';
-export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو' };
+export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number) =>
   GAME_NAMES[kind] + (kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
@@ -29,7 +33,10 @@ export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number
 /** هدف مباراة الدومينو: 100 أو 150 أو 200 */
 export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150 : variant === 't200' ? 200 : 100);
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
-export const VARIANTS: Record<GameKind, GameVariant[]> = { baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'] };
+export const VARIANTS: Record<GameKind, GameVariant[]> = {
+  baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
+  tarneeb: ['classic'], trix: ['classic'], konkan: ['classic'], shayeb: ['classic'],
+};
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
 export const TABLE_DOMINO_RULES = { players: 4, target: 100 } as const;
@@ -41,6 +48,7 @@ export const kindOf = (t: TableData): GameKind => t.kind ?? 'baloot';
 
 /** هل المباراة جارية (للدومينو والجاكارو) */
 export function otherActive(t: TableData): boolean {
+  if (t.cards) return !CARD_ENGINES[t.cards.game].over(t.cards.state);
   if (t.domino) return t.domino.phase !== 'matchOver';
   if (t.jackaroo) return t.jackaroo.phase === 'playing';
   if (t.ludo) return t.ludo.phase !== 'over';
@@ -48,6 +56,12 @@ export function otherActive(t: TableData): boolean {
 }
 
 export function startOther(t: TableData, rng: Rng): { table: TableData; events: string[] } {
+  const kind = kindOf(t);
+  if (isCardKind(kind)) {
+    const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
+    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t));
+    return { table: { ...t, cards: { game: kind, state: r.state }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
+  }
   if (kindOf(t) === 'domino') {
     // لاعبين أو ثلاثة (كل واحد لنفسه) أو أربعة (فريقين)، والهدف 100 أو 150 أو 200
     const players = t.seats.filter(Boolean).length as 2 | 3 | 4;
@@ -114,6 +128,19 @@ export function parseJackaroo(raw: unknown, seat: number): JackarooAction | null
   return null;
 }
 
+/** حركة ألعاب الورق الجديدة: ضغط ورقة، أو زر (ومعه الأوراق المحددة) */
+export interface CardsMove { cards: true; seat: number; action: CardAction }
+export function parseCards(raw: unknown, seat: number): CardsMove | null {
+  const a = raw as { op?: unknown; id?: unknown; cards?: unknown } | null;
+  if (!a) return null;
+  if (a.op === 'card' && Number.isInteger(a.id)) return { cards: true, seat, action: { op: 'card', id: a.id as number } };
+  if (a.op === 'button' && typeof a.id === 'string' && a.id.length <= 40) {
+    const ids = Array.isArray(a.cards) ? a.cards.filter((x): x is number => Number.isInteger(x)).slice(0, 20) : undefined;
+    return { cards: true, seat, action: { op: 'button', id: a.id, ...(ids ? { cards: ids } : {}) } };
+  }
+  return null;
+}
+
 /** حركة لودو: رمي النرد، أو تحريك حجر برقمه */
 export function parseLudo(raw: unknown, seat: number): LudoAction | null {
   const a = raw as { type?: unknown; token?: unknown; die?: unknown } | null;
@@ -159,7 +186,7 @@ function movedSteps(before: TableData, after: TableData): { steps: number; captu
 }
 
 /** يطبق حركة لعبة غير البلوت، ولو مشى حجر: ما يبدأ اللاعب اللي بعده لين يوصل الحجر لمكانه */
-export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
+export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction | CardsMove, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
   const { hold: _old, ...base } = t;
   void _old;
   const r = applyOtherMove(base, action, rng);
@@ -170,7 +197,12 @@ export function applyOther(t: TableData, action: DominoAction | JackarooAction |
   return { ...r, table: { ...r.table, hold: { until: now + ms, seat: 0 } } };
 }
 
-function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | LudoAction, rng: Rng): { table: TableData; events: string[] } {
+function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | LudoAction | CardsMove, rng: Rng): { table: TableData; events: string[] } {
+  if (t.cards) {
+    const m = action as CardsMove;
+    const r = CARD_ENGINES[t.cards.game].apply(t.cards.state, m.seat, m.action, rng, names(t));
+    return { table: { ...t, cards: { ...t.cards, state: r.state } }, events: r.events };
+  }
   if (t.ludo) return applyLudoEvents(t, action as LudoAction, rng);
   if (t.domino) {
     const after = applyDomino(t.domino, action as DominoAction);
@@ -210,6 +242,13 @@ const autoSeat = (t: TableData, seat: number) => {
 
 /** هل يجب أن يحدث شيء تلقائياً (روبوت، أو صكة دومينو جديدة)؟ ومتى؟ */
 export function otherAutoDelay(t: TableData, rng: Rng): number | null {
+  if (t.cards) {
+    const e = CARD_ENGINES[t.cards.game];
+    if (e.over(t.cards.state)) return null;
+    const turn = e.turn(t.cards.state);
+    if (turn === null) return e.autoDelay(t.cards.state);
+    return autoSeat(t, turn) ? human(rng, 1800, 3800) : null;
+  }
   // وقت تفكير مثل اللاعب الحقيقي، حسب القرار
   if (t.domino) {
     const d = t.domino;
@@ -241,6 +280,13 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
 }
 
 export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events: string[] } {
+  if (t.cards) {
+    const e = CARD_ENGINES[t.cards.game];
+    const turn = e.turn(t.cards.state);
+    if (turn === null) { const r = e.auto(t.cards.state, rng, names(t)); return { table: { ...t, cards: { ...t.cards, state: r.state } }, events: r.events }; }
+    const a = e.bot(t.cards.state, turn, rng);
+    return a ? applyOther(t, { cards: true, seat: turn, action: a }, rng) : { table: t, events: [] };
+  }
   if (t.domino?.phase === 'handOver') {
     const domino = nextDominoHand(t.domino, rng);
     const first = domino.phase === 'chooseStarter' ? `صكة جديدة، ${names(t)[domino.chooser!]} يختار من يبدأ: هو أو شريكه` : `صكة جديدة، يبدأ ${names(t)[domino.turn]}`;
@@ -284,6 +330,7 @@ export function jackarooViewFor(s: JackarooState, mySeat: number | null): Jackar
 
 /** حالة الطاولة في قائمة الطاولات */
 export function otherStatus(t: TableData): 'waiting' | 'playing' | 'finished' {
+  if (t.cards) return CARD_ENGINES[t.cards.game].over(t.cards.state) ? 'finished' : 'playing';
   if (t.domino) return t.domino.phase === 'matchOver' ? 'finished' : 'playing';
   if (t.jackaroo) return t.jackaroo.phase === 'over' ? 'finished' : 'playing';
   if (t.ludo) return t.ludo.phase === 'over' ? 'finished' : 'playing';
@@ -295,6 +342,7 @@ export { teamOf as jackarooTeamOf };
 /** نتيجة اللعب الجاري لقائمة الطاولات (ضغطة مطولة على الطاولة العامة)؛ فاضي إذا ما فيه لعب */
 export function scoreSummary(t: TableData): string {
   const n = names(t);
+  if (t.cards) return CARD_ENGINES[t.cards.game].summary(t.cards.state, n);
   const team = (a: number, b: number) => `${n[a]} و${n[b]}`;
   if (t.game && t.game.phase !== 'matchOver') {
     const [a, b] = t.game.scores;

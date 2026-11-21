@@ -10,7 +10,8 @@ import {
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved,
 } from '../../shared/table';
-import { type GameKind, type GameVariant, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { cardsSig, isBetaUser } from '../../shared/cards';
 import { LudoError } from '../../shared/ludo/engine';
 import { personalize as personalizeLudo } from '../../shared/ludo/labels';
 import { DominoError } from '../../shared/domino/engine';
@@ -31,6 +32,7 @@ type ClientMessage =
   | { type: 'domino'; action: unknown }
   | { type: 'jackaroo'; action: unknown }
   | { type: 'ludo'; action: unknown }
+  | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
   | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean }
   | { type: 'setPassword'; password?: unknown }
@@ -824,6 +826,18 @@ export class TableRoom extends DurableObject<Env> {
         if (!otherActive(r.table)) await this.publish(r.table);
         break;
       }
+      case 'cards': {
+        const seat = seatOf(t, uid);
+        if (seat === null || !t.cards) throw new Error('not-a-player');
+        const move = parseCards(msg.action, seat);
+        if (!move) throw new Error('bad-action');
+        this.gl(`${this.seatTag(uid)} حركة: ${move.action.op === 'card' ? `ورقة ${move.action.id}` : move.action.id}`);
+        const r = applyOther(t, move, rng);
+        await this.save(r.table);
+        this.broadcast(r.events);
+        if (!otherActive(r.table)) await this.publish(r.table);
+        break;
+      }
       case 'addBot': {
         if (!isOwner) throw new Error('not-owner');
         if (!isSeat(msg.seat)) throw new Error('bad-seat');
@@ -1058,6 +1072,8 @@ export class TableRoom extends DurableObject<Env> {
         if (!isOwner) throw new Error('not-owner');
         const kind = msg.kind as GameKind;
         if (!Object.hasOwn(GAME_NAMES, kind)) throw new Error('bad-request');
+        // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
+        if (BETA_KINDS.includes(kind) && !isBetaUser(this.env.BETA_GAME_USERS, memberName(t, uid) ?? '')) throw new Error('bad-request');
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
         await this.save(next);
@@ -1286,7 +1302,8 @@ export class TableRoom extends DurableObject<Env> {
     const game = g ? `${g.phase}|${g.scores}|${g.trickNo}|${g.trick.length}|${g.bidRound}|${g.bidsInRound}|${g.turn}|${g.qaidResult ? 1 : 0}`
       : t.domino ? `d|${t.domino.phase}|${t.domino.handNo}|${t.domino.line.length}|${t.domino.turn}|${t.domino.passes}|${t.domino.hands.map((h) => h.length)}`
         : t.jackaroo ? `j|${t.jackaroo.phase}|${t.jackaroo.dealNo}|${t.jackaroo.turn}|${JSON.stringify(t.jackaroo.lastMove ?? null).length}|${t.jackaroo.hands.map((h) => h.length)}`
-          : t.ludo ? `l|${t.ludo.phase}|${t.ludo.turn}|${t.ludo.lastRolled?.seq ?? 0}|${t.ludo.lastMove ? JSON.stringify(t.ludo.lastMove).length : 0}|${t.ludo.tokens}` : '';
+          : t.ludo ? `l|${t.ludo.phase}|${t.ludo.turn}|${t.ludo.lastRolled?.seq ?? 0}|${t.ludo.lastMove ? JSON.stringify(t.ludo.lastMove).length : 0}|${t.ludo.tokens}`
+            : t.cards ? `c|${t.cards.game}|${cardsSig(t.cards.state)}` : '';
     return `${t.matchNo}|${step.kind}|${step.seat ?? ''}|${game}`;
   }
 

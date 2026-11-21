@@ -22,6 +22,8 @@ export interface Env {
   ADS_TEST_REWARDS?: string;
   /** "1" = الشراء التجريبي (TestFlight) يُقبل — وقت مراجعة أبل بس */
   ALLOW_SANDBOX_PURCHASES?: string;
+  /** الألعاب التجريبية (طرنيب، تريكس، كنكان، شايب): أسماء المستخدمين اللي تطلع لهم، مفصولة بفاصلة */
+  BETA_GAME_USERS?: string;
   /** Cloudflare Realtime (المحادثة الصوتية): معرّف التطبيق (ليس سرياً) ومفتاحه (سر) */
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;

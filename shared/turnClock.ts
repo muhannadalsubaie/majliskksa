@@ -10,6 +10,8 @@ import type { JackarooAction } from './jackaroo/engine';
 import { jackarooBotAction } from './jackaroo/bot';
 import { type LudoAction, moveOptions } from './ludo/engine';
 import { ludoBotAction } from './ludo/bot';
+import { CARD_ENGINES, cardsSig } from './cards';
+import type { CardsMove } from './games';
 
 /** الخيارات المسموحة (ثواني)؛ ٠ = بدون وقت */
 export const TURN_LIMITS = [0, 10, 20, 30, 40, 50, 60] as const;
@@ -57,6 +59,13 @@ export function humanTurn(t: TableData): { seat: number; key: string } | null {
     if (j.phase !== 'playing' || auto(t, j.turn, true)) return null;
     return { seat: j.turn, key: ['j', j.dealNo, j.turn, j.hands.map((h) => h.length).join(','), JSON.stringify(j.marbles)].join('|') };
   }
+  if (t.cards) {
+    const e = CARD_ENGINES[t.cards.game];
+    const seat = e.turn(t.cards.state);
+    if (seat === null || auto(t, seat, true)) return null;
+    // بصمة الدور: حالة اللعبة كلها (أي حركة تغيّرها فيبدأ وقت جديد)
+    return { seat, key: ['c', t.cards.game, seat, cardsSig(t.cards.state)].join('|') };
+  }
   if (t.ludo) {
     const l = t.ludo;
     if (l.phase === 'over' || auto(t, l.turn, true)) return null;
@@ -88,7 +97,7 @@ export function refreshClock(t: TableData, now = Date.now()): TableData {
 /** خلص الوقت: الحركة اللي يلعبها الروبوت عن اللاعب (null = الوقت ما خلص، أو ما فيه حركة) */
 export function timeoutAction(t: TableData, now = Date.now()):
   | { game: 'baloot'; action: Action }
-  | { game: 'other'; action: DominoAction | JackarooAction | LudoAction }
+  | { game: 'other'; action: DominoAction | JackarooAction | LudoAction | CardsMove }
   | null {
   const c = t.clock;
   if (!c || now < c.deadline - 50) return null;
@@ -99,6 +108,7 @@ export function timeoutAction(t: TableData, now = Date.now()):
   if (t.domino) { const a = dominoBotAction(t.domino, turn.seat); return a ? { game: 'other', action: a } : null; }
   if (t.jackaroo) { const a = jackarooBotAction(t.jackaroo, turn.seat); return a ? { game: 'other', action: a } : null; }
   if (t.ludo) { const a = ludoBotAction(t.ludo, turn.seat); return a ? { game: 'other', action: a } : null; }
+  if (t.cards) { const a = CARD_ENGINES[t.cards.game].bot(t.cards.state, turn.seat, () => Math.random()); return a ? { game: 'other', action: { cards: true, seat: turn.seat, action: a } } : null; }
   return null;
 }
 

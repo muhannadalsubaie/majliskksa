@@ -2,7 +2,8 @@ import { sendPush } from './push';
 import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n';
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanUsername, usernameKey, validateUsername } from '../../shared/username';
-import { type GameKind, type GameVariant, GAME_NAMES, VARIANTS } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
+import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
 import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
@@ -273,12 +274,19 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return String(profile?.username ?? '');
     };
 
+    // المزايا المفتوحة لهالمستخدم: الألعاب التجريبية (تطلع في إنشاء الطاولة وتغيير اللعبة)
+    if (pathname === '/me/features' && request.method === 'GET') {
+      return json({ betaGames: isBetaUser(env.BETA_GAME_USERS, await usernameOf(user.uid)) ? BETA_KINDS : [] });
+    }
+
     // إنشاء طاولة: عملتان من المنشئ
     if (pathname === '/tables' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { isPrivate?: unknown; kind?: unknown; variant?: unknown; password?: unknown };
       const kind: GameKind = typeof body.kind === 'string' && Object.hasOwn(GAME_NAMES, body.kind) ? (body.kind as GameKind) : 'baloot';
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
+      // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
+      if (BETA_KINDS.includes(kind) && !isBetaUser(env.BETA_GAME_USERS, username)) return json({ error: 'bad-request' }, 400);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       // طاولة ثابتة بكلمة مرور: للمشترك في الباقة الاحترافية بس (طاولة وحدة لكل مشترك)
       const password = typeof body.password === 'string' ? body.password.trim() : '';

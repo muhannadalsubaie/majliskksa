@@ -15,6 +15,20 @@ export const CARD_KINDS = Object.keys(CARD_ENGINES) as CardGameKind[];
 export const isCardKind = (k: string): k is CardGameKind => k in CARD_ENGINES;
 export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب' };
 
+/** بصمة الحالة: تتغير مع أي حركة (لمؤقت الدور وموعد الروبوت) */
+export function cardsSig(state: unknown): string {
+  const raw = JSON.stringify(state);
+  let h = 0;
+  for (let i = 0; i < raw.length; i++) h = (h * 31 + raw.charCodeAt(i)) | 0;
+  return `${raw.length}:${h}`;
+}
+
+/** هل المستخدم من اللي يشوفون الألعاب التجريبية (القائمة: أسماء مفصولة بفاصلة، بدون فرق كبير/صغير) */
+export function isBetaUser(list: string | undefined, username: string): boolean {
+  const u = username.trim().toLowerCase();
+  return !!u && (list ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).includes(u);
+}
+
 /** لعبة ورق جارية على الطاولة */
 export interface CardsTable { game: CardGameKind; state: unknown }
 
