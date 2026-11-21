@@ -3,7 +3,7 @@ import { seededRng } from '../baloot/testing';
 import { CARD_ENGINES } from './index';
 import type { CardGameKind } from './types';
 import { meldInfo, penaltyValue } from './konkan';
-import { newShayeb, drawFrom } from './shayeb';
+import { newShayeb, setReady, throwPair } from './shayeb';
 import { legalCards as tarneebLegal, newTarneeb, trickWinner, bid } from './tarneeb';
 import { legalCards as trixLegal, newTrix, chooseContract } from './trix';
 import type { Card } from './deck';
@@ -17,6 +17,8 @@ function simulate(kind: CardGameKind, seats: number[], seed: number, maxSteps = 
   const rng = seededRng(seed);
   let { state } = eng.newGame(rng, seats, names);
   for (let i = 0; i < maxSteps && !eng.over(state); i++) {
+    const w = eng.waiting?.(state) ?? [];
+    if (w.length) { state = eng.apply(state, w[0], eng.bot(state, w[0], rng)!, rng, names).state; continue; }
     const t = eng.turn(state);
     if (t === null) { state = eng.auto(state, rng, names).state; continue; }
     const a = eng.bot(state, t, rng);
@@ -46,21 +48,32 @@ describe('ألعاب الورق الجديدة: مباريات كاملة بال
 });
 
 describe('الشايب', () => {
-  it('49 ورقة، يبقى شايب الهاص بس، والأزواج تنرمي', () => {
+  it('49 ورقة، ويبقى شايب الهاص بس', () => {
     const s = newShayeb(seededRng(5), [0, 1, 2, 3]);
     const all = Object.values(s.hands).flat();
+    expect(all).toHaveLength(49);
     expect(all.filter((x) => x.r === 'K')).toEqual([expect.objectContaining({ r: 'K', s: 'H' })]);
-    for (const h of Object.values(s.hands)) {
-      const ranks = h.map((x) => x.r);
-      expect(new Set(ranks).size).toBe(ranks.length);
-    }
+    expect(s.phase).toBe('pairs');
+  });
+  it('الأزواج ترمى باليد (نفس الرقم بس) وتنحط في الأرض، واللعب يبدأ لما الكل جاهز', () => {
+    let s = newShayeb(seededRng(6), [0, 1]);
+    const h = s.hands[0];
+    const pair = h.flatMap((c) => h.filter((d) => d !== c && d.r === c.r).map((d) => [c, d]))[0];
+    const odd = h.find((c) => c.r !== pair[0].r)!;
+    expect(() => throwPair(s, 0, [pair[0].id, odd.id])).toThrow();
+    s = throwPair(s, 0, pair.map((c) => c.id));
+    expect(s.pile.map((c) => c.id)).toEqual(pair.map((c) => c.id));
+    s = setReady(s, 0);
+    expect(s.phase).toBe('pairs');
+    s = setReady(s, 1);
+    expect(s.phase).toBe('playing');
   });
   it('اللي يبقى معه الشايب يخسر', () => {
-    let s = newShayeb(seededRng(7), [0, 1]);
-    const rng = seededRng(8);
-    while (s.phase === 'playing') s = drawFrom(s, s.turn, 0, rng);
-    expect(Object.values(s.hands).flat()).toEqual([expect.objectContaining({ r: 'K', s: 'H' })]);
-    expect(s.hands[s.loser!]).toHaveLength(1);
+    for (const seed of [7, 8, 9]) {
+      const { state } = simulate('shayeb', [0, 1, 2], seed);
+      const st = state as { loser: number; hands: Record<number, Card[]> };
+      expect(st.hands[st.loser].some((x) => x.r === 'K')).toBe(true);
+    }
   });
 });
 

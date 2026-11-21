@@ -246,6 +246,8 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
     const e = CARD_ENGINES[t.cards.game];
     if (e.over(t.cards.state)) return null;
     const turn = e.turn(t.cards.state);
+    // حركات بدون دور (رمي الأزواج أول الشايب): الروبوتات تخلص اللي عليها
+    if ((e.waiting?.(t.cards.state) ?? []).some((x) => autoSeat(t, x))) return human(rng, 1200, 2600);
     if (turn === null) return e.autoDelay(t.cards.state);
     return autoSeat(t, turn) ? human(rng, 1800, 3800) : null;
   }
@@ -283,6 +285,11 @@ export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events
   if (t.cards) {
     const e = CARD_ENGINES[t.cards.game];
     const turn = e.turn(t.cards.state);
+    const botWaiting = (e.waiting?.(t.cards.state) ?? []).find((x) => autoSeat(t, x));
+    if (botWaiting !== undefined) {
+      const a = e.bot(t.cards.state, botWaiting, rng);
+      return a ? applyOther(t, { cards: true, seat: botWaiting, action: a }, rng) : { table: t, events: [] };
+    }
     if (turn === null) { const r = e.auto(t.cards.state, rng, names(t)); return { table: { ...t, cards: { ...t.cards, state: r.state } }, events: r.events }; }
     const a = e.bot(t.cards.state, turn, rng);
     return a ? applyOther(t, { cards: true, seat: turn, action: a }, rng) : { table: t, events: [] };

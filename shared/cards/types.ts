@@ -50,6 +50,8 @@ export interface CardEngine<S> {
   bot(s: S, seat: number, rng: Rng): CardAction | null;
   /** مين عليه الحركة الحين (null = ما أحد، مثلاً بين الجولات) */
   turn(s: S): number | null;
+  /** حركات بدون دور (مثل رمي الأزواج أول الشايب): اللاعبين اللي لسا ينتظر منهم شي */
+  waiting?(s: S): number[];
   /** خطوة تلقائية بدون لاعب (توزيع جولة جديدة…) ومتى */
   autoDelay(s: S): number | null;
   auto(s: S, rng: Rng, names: string[]): ApplyResult<S>;
