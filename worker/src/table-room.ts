@@ -1456,7 +1456,7 @@ export class TableRoom extends DurableObject<Env> {
       const { uid } = ws.deserializeAttachment() as { uid: string };
       try {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
-        const mine = t.ludo ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
+        const mine = t.ludo || t.cards ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
         if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
         this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
       } catch { /* اتصال مغلق */ }

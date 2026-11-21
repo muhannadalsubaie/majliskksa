@@ -22,7 +22,7 @@ export interface ShayebState {
   out: number[];
   loser: number | null;
   /** آخر شي صار (للإعلان والقراءة) */
-  last: { kind: 'draw'; from: number; to: number } | { kind: 'pair'; seat: number; cards: Card[] } | null;
+  last: { kind: 'draw'; from: number; to: number; card: Card } | { kind: 'pair'; seat: number; cards: Card[] } | null;
 }
 
 const isShayeb = (c: Card) => c.r === 'K';
@@ -111,7 +111,7 @@ export function drawFrom(s: ShayebState, seat: number, index: number, rng: Rng):
   // أوراق اللي انسحب منه تنخلط من جديد (ما يقدر أحد يتتبع مكان الشايب)
   const rest = shuffle(src.filter((_, i) => i !== index), rng);
   const mine = [...s.hands[seat], card];
-  let next: ShayebState = { ...s, hands: { ...s.hands, [from]: rest, [seat]: mine }, last: { kind: 'draw', from, to: seat } };
+  let next: ShayebState = { ...s, hands: { ...s.hands, [from]: rest, [seat]: mine }, last: { kind: 'draw', from, to: seat, card } };
   next = settle(next);
   if (next.phase !== 'playing') return next;
   // صار عنده زوج: يرميه بيده أو يمرّر. وإلا يروح الدور على طول
@@ -184,8 +184,9 @@ function events(before: ShayebState, after: ShayebState, names: string[]): strin
   const out: string[] = [];
   const l = after.last;
   if (l && l !== before.last) {
-    if (l.kind === 'draw') out.push(`${names[l.to]} سحب من ${names[l.from]}`);
-    else out.push(`${names[l.seat]} رمى زوج ${cardName(l.cards[0])} و${cardName(l.cards[1])}`);
+    // اللي سحب يسمع الورقة اللي جته، والباقين يسمعون إنه سحب بس (⟦v|المقعد|نص له|نص لغيره⟧)
+    if (l.kind === 'draw') out.push(`⟦v|${l.to}|سحبت ${cardName(l.card)} من ${names[l.from]}|%n سحب من ${names[l.from]}⟧`);
+    else out.push(`⟦v|${l.seat}|رميت زوج ${cardName(l.cards[0])} و${cardName(l.cards[1])}|%n رمى زوج ${cardName(l.cards[0])} و${cardName(l.cards[1])}⟧`);
   }
   for (const x of after.ready) if (!before.ready.includes(x) && after.phase === 'pairs') out.push(`${names[x]} جاهز`);
   if (before.phase === 'pairs' && after.phase === 'playing') out.push(`بدأ اللعب، دور ${names[after.turn]}`);
