@@ -1,8 +1,8 @@
 // التريكس (حسب pagat وDenexa وجواكر): 4 لاعبين كل واحد لنفسه، 13 ورقة لكل واحد.
 // 4 ممالك: أول مملكة لصاحب 7 الهاص في أول توزيعة، وبعده اللي بعده بالدور. في كل مملكة يختار صاحبها
 // 5 عقود بالترتيب اللي يبيه، كل عقد توزيعة كاملة:
-//   شيخ الكبة: اللي ياكل شايب الهاص عليه -75 (وتنتهي التوزيعة أول ما ينأكل). ما تبدأ بالهاص إلا لو ما معك غيره.
-//   البنات: كل بنت تاكلها -25.   الديناري: كل ورقة ديمن تاكلها -10.   اللطوش: كل أكلة تاكلها -15.
+//   شايب الهاص (شيخ الكبة): اللي ياكل شايب الهاص عليه -75 (وتنتهي التوزيعة أول ما ينأكل). ما تبدأ بالهاص إلا لو ما معك غيره.
+//   البنات: كل بنت تاكلها -25.   الديمن (الديناري): كل ورقة ديمن تاكلها -10.   اللطوش: كل أكلة تاكلها -15.
 //   التركس: نزول بالأولاد: تحط ولد أي نوع، أو الورقة اللي فوقه (بنت، شايب، أكة) أو تحته (10 إلى 2) من نفس النوع.
 //          اللي ما يقدر يلعب يقول باس. أول من يخلص +200، الثاني +150، الثالث +100، الرابع +50.
 // في عقود الأكلات: لازم تتبع النوع، والأكلة لأعلى ورقة من النوع اللي انلعب أول (ما فيه طرنيب)، وصاحب المملكة يبدأ.
@@ -12,7 +12,7 @@ import { type ApplyResult, type CardAction, type CardEngine, type CardsUi, face,
 
 export type Contract = 'king' | 'queens' | 'diamonds' | 'ltoosh' | 'trix';
 export const CONTRACTS: Contract[] = ['king', 'queens', 'diamonds', 'ltoosh', 'trix'];
-export const CONTRACT_NAMES: Record<Contract, string> = { king: 'شيخ الكبة', queens: 'البنات', diamonds: 'الديناري', ltoosh: 'اللطوش', trix: 'التركس' };
+export const CONTRACT_NAMES: Record<Contract, string> = { king: 'شايب الهاص', queens: 'البنات', diamonds: 'الديمن', ltoosh: 'اللطوش', trix: 'التركس' };
 const TRIX_POINTS = [200, 150, 100, 50];
 
 export interface TrixState {
@@ -80,7 +80,7 @@ export function legalCards(s: TrixState, seat: number): Card[] {
     const follow = h.filter((c) => c.s === led);
     return follow.length ? follow : h;
   }
-  // شيخ الكبة: ما تبدأ بالهاص إلا لو ما معك غيره
+  // شايب الهاص: ما تبدأ بالهاص إلا لو ما معك غيره
   if (s.contract === 'king') {
     const other = h.filter((c) => c.s !== 'H');
     return other.length ? other : h;

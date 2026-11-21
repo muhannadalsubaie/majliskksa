@@ -1,6 +1,6 @@
 // الكنكان (الهند) — حسب pagat وجواكر (النسخة السعودية): من 2 إلى 4 لاعبين كل واحد لنفسه.
 //  • دستتين وجوكرين = 106 ورقة. كل واحد 14 ورقة، واللي بعد الموزع 15 ويبدأ برمي ورقة.
-//  • الدور: تسحب من الأرض، أو تاخذ آخر ورقة في المكب (بشرط تنزّلها في نفس الدور)، ثم تنزّل لو تبي، ثم ترمي ورقة.
+//  • الدور: تسحب ورقة من السحب (الورق المقلوب)، أو تاخذ آخر ورقة في الأرض (الورق المرمي) (بشرط تنزّلها في نفس الدور)، ثم تنزّل لو تبي، ثم ترمي ورقة.
 //  • التنزيل: مجموعة (3 أو 4 أوراق نفس الرقم وأنواع مختلفة) أو سرا (3 أوراق أو أكثر متتالية من نفس النوع؛
 //    الإكة تحت 1-2-3 أو فوق بنت-شايب-أكة، وما تلف). الجوكر يعوّض أي ورقة.
 //  • أول تنزيل لك لازم مجموعه 51 أو أكثر (الإكة 11، والصور 10، والباقي برقمه، والجوكر بقيمة الورقة اللي يعوّضها)،
@@ -25,7 +25,7 @@ export interface KonkanState {
   turn: number;
   /** draw: لازم يسحب، act: ينزّل ويرمي، first: أول دور (معه 15) يرمي بس */
   step: 'draw' | 'act';
-  /** ورقة أخذها من المكب في هالدور (لازم تنزل) */
+  /** ورقة أخذها من الأرض في هالدور (لازم تنزل) */
   took: number | null;
   /** تنزيلات هالدور قبل ما يفتح (ترجع ليده لو تراجع، وتنحسب للـ51) */
   pending: number[];
@@ -117,12 +117,12 @@ export function draw(s: KonkanState, seat: number, from: 'stock' | 'pile', rng: 
   if (s.step !== 'draw') fail('سحبت خلاص');
   if (from === 'pile') {
     const top = s.pile[s.pile.length - 1];
-    if (!top) fail('المكب فاضي');
+    if (!top) fail('الأرض فاضية');
     return { ...s, pile: s.pile.slice(0, -1), hands: { ...s.hands, [seat]: [...s.hands[seat], top] }, step: 'act', took: top.id };
   }
   let stock = s.stock;
   let pile = s.pile;
-  // خلصت الأرض: المكب (إلا آخر ورقة) ينخلط ويصير أرض
+  // خلص السحب: ورق الأرض (إلا آخر ورقة) ينخلط ويصير سحب
   if (!stock.length) {
     if (pile.length <= 1) fail('ما بقى ورق');
     stock = shuffle(pile.slice(0, -1), rng);
@@ -182,7 +182,7 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (s.step !== 'act') fail('اسحب أول');
   const card = s.hands[seat].find((c) => c.id === id);
   if (!card) fail('الورقة ليست معك');
-  if (s.took !== null) fail('لازم تنزّل الورقة اللي أخذتها من المكب');
+  if (s.took !== null) fail('لازم تنزّل الورقة اللي أخذتها من الأرض');
   const rest = s.hands[seat].filter((c) => c.id !== id);
   const allAtOnce = !s.opened[seat] && rest.length === 0;
   if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < OPEN_MIN) fail(`تنزيلك ${pendingValue(s)}، لازم ${OPEN_MIN} أو أكثر (أو تراجع)`);
@@ -277,7 +277,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
   const top = s.pile[s.pile.length - 1];
   const buttons: CardsUi['buttons'] = [];
   if (myTurn && s.step === 'draw') {
-    buttons.push({ id: 'draw:stock', label: 'اسحب من الأرض', primary: true });
+    buttons.push({ id: 'draw:stock', label: 'اسحب ورقة', primary: true });
     if (top) buttons.push({ id: 'draw:pile', label: `خذ ${cardName(top)}`, primary: true });
   }
   if (myTurn && s.step === 'act') {
@@ -285,14 +285,14 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     buttons.push({ id: 'discard', label: 'ارمِ المحدد', needsSelection: true });
     if (s.pending.length) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
   }
-  const status = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}` : `الجولة ${s.round}، الأرض ${s.stock.length}${top ? `، آخر المكب ${cardName(top)}` : ''}`;
+  const status = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
   const note = (x: number) => (s.opened[x] ? 'نازل' : '');
   const turnText = s.phase === 'over' ? status : s.phase === 'roundOver' ? 'انتهت الجولة'
     : s.turn === me ? (s.step === 'draw' ? 'دورك، اسحب' : 'دورك، نزّل أو ارمِ ورقة') : `دور ${names[s.turn]}`;
   return {
     game: 'konkan',
     myTurn,
-    prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب من الأرض${top ? ` أو خذ ${cardName(top)}` : ''}` : 'دورك، ارمِ ورقة',
+    prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب ورقة${top ? ` أو خذ ${cardName(top)} من الأرض` : ''}` : 'دورك، ارمِ ورقة',
     status,
     scores: s.seats.map((x) => ({ name: names[x], value: s.scores[x] })),
     seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.phase === 'playing' && s.turn === x })),
@@ -314,8 +314,8 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
   const out: string[] = [];
   const n = names[seat];
   if (a.op === 'button') {
-    if (a.id === 'draw:stock') out.push(`${n} سحب من الأرض`);
-    else if (a.id === 'draw:pile') out.push(`${n} أخذ ${cardName(before.pile[before.pile.length - 1])} من المكب`);
+    if (a.id === 'draw:stock') out.push(`${n} سحب ورقة`);
+    else if (a.id === 'draw:pile') out.push(`${n} أخذ ${cardName(before.pile[before.pile.length - 1])} من الأرض`);
     else if (a.id === 'meld') out.push(`${n} نزّل ${meldText(after.melds[after.melds.length - 1])}`);
     else if (a.id.startsWith('pile:meld:')) out.push(`${n} لصق ${(a.cards ?? []).map((id) => cardName(before.hands[seat].find((c) => c.id === id)!)).join('، ')}`);
     else if (a.id === 'undo') out.push(`${n} رجّع تنزيله`);
