@@ -736,7 +736,10 @@ export function qaidWinningTeam(s: GameState): Team | null {
   const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
   let best: { seat: Seat; p: Project } | null = null;
   for (const d of s.qaidProjects ?? []) {
-    const p: Project = findProjects(s.initialHands[d.seat], mode).find((x) => x.kind === d.kind) ?? { kind: d.kind, cards: [], topRank: '7' };
+    // أقوى مشروع عنده من النوع اللي أعلنه: لو معه سرتين (وحدة من البنت ووحدة من الشايب) تنقارن اللي من الشايب.
+    // (كانت تاخذ أول وحدة تلقاها، فتطلع سرا البنت وتتعادل مع سرا الخصم، فيفوز الأسبق في اللعب غلط)
+    const mine = findProjects(s.initialHands[d.seat], mode).filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
+    const p: Project = mine[0] ?? { kind: d.kind, cards: [], topRank: '7' };
     const cmp = best ? compareProjects(p, best.p) : 1;
     if (cmp > 0 || (cmp === 0 && best && order(d.seat) < order(best.seat))) best = { seat: d.seat, p };
   }

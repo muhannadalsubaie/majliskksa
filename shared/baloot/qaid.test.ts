@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, canDeclareBaloot, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidCancelled, qaidTargets, sawaAvailable, type GameState } from './game';
+import { applyAction, canDeclareBaloot, canShowProject, declarableKinds, kabootGuaranteed, playableCardsFor, qaidCancelled, qaidTargets, qaidWinningTeam, sawaAvailable, type GameState } from './game';
 import { projectFromCards } from './projects';
 import { botAction } from './bot';
 import { cards } from './testing';
@@ -123,6 +123,20 @@ describe('القيد والقطع', () => {
     s = { ...s, turn: 0 };
     expect(canShowProject(s, 0)).toBe(true);
     expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
+  });
+
+  it('اللي معه سرتين: أقوى سرا عنده هي اللي تنقارن (سرا من الشايب تغلب سرا من البنت حتى لو بعده في اللعب)', () => {
+    // الأول: سرا أعلاها البنت. اللي بعده: سرا أعلاها البنت وسرا أعلاها الشايب
+    const base = hokm(['QH JH 10H 7S', 'QD JD 10D KC QC JC 8S 9S', '9H 8H 7C 8C', 'AH 7H AC 9C'], { manualProjects: true });
+    let s = applyAction(base, { type: 'declareKind', seat: 0, kind: 'sira' });
+    s = play(s, 0, '7S');
+    s = applyAction(s, { type: 'declareKind', seat: 1, kind: 'sira' });
+    s = applyAction(s, { type: 'declareKind', seat: 1, kind: 'sira' });
+    for (const [seat, c] of [[1, '8S'], [2, '7C'], [3, '9C']] as [Seat, string][]) s = play(s, seat, c);
+    expect(s.trickNo).toBe(1);
+    expect(qaidWinningTeam(s)).toBe(1);
+    expect(canShowProject({ ...s, turn: 0 }, 0)).toBe(false);
+    expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(true);
   });
 
   it('اللفة الثانية: يفرش قبل ما يلعب ورقته، لو لعب بدون فرش ينشال الزر وينلغي مشروعه', () => {
