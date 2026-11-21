@@ -185,8 +185,9 @@ export function locksAfter(s: DominoState, seat: number, tile: Tile, side?: Side
 }
 
 /** يقدر يعلن «قفلة»: دوره، وعنده قطعة يلعبها، وما فيه قفلة معلنة قائمة */
+// آخر حجر في يدك ما فيه قفلة: لو قفّل اللعب ينحسب وصول (دومينو)
 export const canLock = (s: DominoState, seat: number) =>
-  s.phase === 'playing' && s.turn === seat && s.line.length > 0 && !s.lockCall && !s.lockClaim && playable(s, seat).length > 0;
+  s.phase === 'playing' && s.turn === seat && s.line.length > 0 && !s.lockCall && !s.lockClaim && playable(s, seat).length > 0 && s.hands[seat].length > 1;
 
 export const canDraw = (s: DominoState, seat: number) =>
   s.phase === 'playing' && s.turn === seat && s.line.length > 0 && playable(s, seat).length === 0 && s.boneyard.length > BONEYARD_RESERVE;
@@ -308,11 +309,13 @@ function applyPlay(s: DominoState, seat: number, tile: Tile, side?: Side): Domin
   // الحجر يغيّر الأطراف إلا الدوس (نفس الرقم يرجع نفس الطرف)
   const changes = s.line.length === 0 || !isDouble(held!);
   const base: DominoState = { ...s, hands, line, passes: 0, turn: nextSeat(s.rules, seat), lastMove: { seat, kind: 'play', placed } };
+  // لعب آخر حجر معه = وصول (دومينو) دايماً، حتى لو سدّ اللعب (الطرفين نفس الرقم) أو كان فيه قفلة معلنة:
+  // الوصول يسبق القفلة
+  if (!hands[seat].length) return finishHand(base, 'domino', seat);
   // قفلة معلنة وانلعب بعدها حجر غيّر الأطراف: قفلة غلط، تنتهي الصكة على طول
   if (s.lockClaim && changes) return finishHand(base, 'lockWrong', null, s.lockClaim);
   const claim = s.lockCall && s.lockCall.seat === seat ? { seat, double: s.lockCall.double } : s.lockClaim ?? null;
   const next: DominoState = { ...base, lockCall: null, lockClaim: claim, lastChanger: changes ? seat : s.lastChanger ?? null };
-  if (!hands[seat].length) return claim ? finishHand(next, 'lock', null, claim) : finishHand(next, 'domino', seat);
   // الانسداد (الصدّة) بعد أربع تمريرات متتالية فقط
   return next;
 }

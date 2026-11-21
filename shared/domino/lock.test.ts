@@ -71,12 +71,26 @@ describe('domino قفلة', () => {
     s = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
     s = passAll(s, 1, 4);
     expect(s.lastHand!.points).toEqual([0, 25]);
-    let w = table(4, [[t(6, 5), t(6, 6)], [t(5, 1)], [t(4, 4)], [t(2, 3)]]);
+    let w = table(4, [[t(6, 5), t(6, 6)], [t(5, 1), t(3, 3)], [t(4, 4)], [t(2, 3)]]);
     w = applyDomino(w, { type: 'lock', seat: 0, double: false });
     w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
     w = applyDomino(w, { type: 'play', seat: 1, tile: t(5, 1), side: 'right' });
     expect(w.lastHand!.kind).toBe('lockWrong');
     expect(w.lastHand!.points).toEqual([0, 25]);
+  });
+
+  it('playing your last tile is going out (domino), even if it blocks the game', () => {
+    // آخر حجر معه يخلي الطرفين نفس الرقم وما أحد يقدر يلعب: وصول، مو قفلة ولا غشيم
+    let s = table(2, [[t(6, 5)], [t(0, 2), t(1, 1)]], false);
+    expect(canLock(s, 0)).toBe(false);
+    s = applyDomino(s, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
+    expect(s.lastHand!.kind).toBe('domino');
+    // وصول بعد قفلة معلنة من غيره: برضو وصول
+    let w = table(4, [[t(6, 5), t(6, 6)], [t(5, 1)], [t(4, 4)], [t(2, 3)]]);
+    w = applyDomino(w, { type: 'lock', seat: 0, double: false });
+    w = applyDomino(w, { type: 'play', seat: 0, tile: t(6, 5), side: 'right' });
+    w = applyDomino(w, { type: 'play', seat: 1, tile: t(5, 1), side: 'right' });
+    expect(w.lastHand!.kind).toBe('domino');
   });
 
   it('tie for the lowest after a correct lock: nobody scores', () => {
