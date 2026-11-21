@@ -796,7 +796,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       break;
     case 'declareProject': {
       const mine = after.declared.find((d) => d.seat === action.seat)!;
-      if (!equalsEarlier(mine, before.declared)) events.push(`${who}: مشروع ${mine.projects.map((p) => PROJECT_NAMES[p.kind]).join(' و')}`);
+      // كل مشروع ينعلن، حتى لو خصم قبله عنده مشروع بنفس قوته (ينعلن بس وما ينكشف: الكشف للأقوى)
+      events.push(`${who}: مشروع ${mine.projects.map((p) => PROJECT_NAMES[p.kind]).join(' و')}`);
       break;
     }
     case 'declareBaloot':
@@ -830,7 +831,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
     case 'play': {
       // إعلان المشروع التلقائي قبل الورقة
       const newly = after.declared.find((d) => d.seat === action.seat && !before.declared.some((b) => b.seat === action.seat));
-      if (newly && !equalsEarlier(newly, before.declared)) events.push(`${who}: مشروع ${newly.projects.map((p) => PROJECT_NAMES[p.kind]).join(' و')}`);
+      // كل مشروع ينعلن، حتى لو خصم قبله عنده مشروع بنفس قوته (ينعلن بس وما ينكشف: الكشف للأقوى)
+      if (newly) events.push(`${who}: مشروع ${newly.projects.map((p) => PROJECT_NAMES[p.kind]).join(' و')}`);
       events.push(`${who}: ${cardLabel(action.card)}`);
       if (isBossLead(before, action.card)) voices.push('ekka');
       // البلوت تلقائي مع الورقة الثانية منه (الشايب أو البنت)
@@ -1104,7 +1106,7 @@ export function viewFor(t: TableData, uid: string): TableView {
       balootTrick: g.balootTrick ?? null,
       projects: g.trickNo > 0 ? g.projects : null,
       // نوع المشروع يُعلن مع أول ورقة لصاحبه، وأوراقه تُكشف في اللفة الثانية بعد أن يلعب صاحبه
-      // مشروع بنفس قوة مشروع أُعلن قبله لا يظهر (يُعلن مشروع الأسبق فقط)
+      // مشروع بنفس قوة مشروع خصم أُعلن قبله: يظهر إعلانه، وأوراقه ما تنكشف (الكشف لمشروع الأسبق)
       // القيد مع الإعلان اليدوي: المشروع ينكشف أول ما يفرشه صاحبه (أوراقه قدام الكل)، والإلغاء بعد ما تنحسب المشاريع
       declared: kindDeclare(g) ? [
         // المشاريع اللي انلغت (فات وقت فرشها، أو فرش فريق المشروع الأقوى)
@@ -1120,7 +1122,7 @@ export function viewFor(t: TableData, uid: string): TableView {
           faces: p.cards!,
           cancelled: lost ? true : undefined,
         };
-      })] : g.declared.filter((d, i) => !equalsEarlier(d, g.declared.slice(0, i))).map((d) => {
+      })] : g.declared.map((d) => {
         // تنكشف أول ما يجي دور صاحبها في اللفة الثانية (قبل ما يلعب)
         const shown = g.trickNo > 1 || (g.trickNo === 1 && (g.trick.some((p) => p.seat === d.seat) || g.turn === d.seat));
         const won = g.projects?.winningTeam === teamOf(d.seat);
