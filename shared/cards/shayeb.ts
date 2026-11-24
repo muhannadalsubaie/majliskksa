@@ -4,7 +4,7 @@
 //  • بالدور: تسحب ورقة مقلوبة من اللاعب اللي قبلك (تختار رقمها). لو صار عندك زوج ترميه بيدك أو تمرّر الدور.
 //  • الأزواج المرمية تنكشف في الأرض وتتجمع فوق بعض.
 //  • اللي يخلص ورقه ينجى، واللي يبقى معه الشايب آخر واحد يخسر.
-import { type Card, type Rng, cardName, makeDeck, shuffle, sortHand } from './deck';
+import { type Card, type Rng, cardName, makeDeck, rankIndex, shuffle, sortHand } from './deck';
 import { type ApplyResult, type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
 
 export interface ShayebState {
@@ -135,7 +135,8 @@ function ui(s: ShayebState, mySeat: number | null, names: string[]): CardsUi {
   const myTurn = playing && s.turn === me;
   const from = playing ? prevWith(s, s.turn) : -1;
   const n = myTurn && s.step === 'draw' ? s.hands[from].length : 0;
-  const hand = me >= 0 && s.hands[me] ? sortHand(s.hands[me]) : [];
+  // كل رقم مع بعض (الأزواج جنب بعض)، وداخل الرقم حسب النوع
+  const hand = me >= 0 && s.hands[me] ? [...sortHand(s.hands[me])].sort((a, b) => rankIndex(a.r) - rankIndex(b.r)) : [];
   const note = (x: number) => (s.loser === x ? 'معه الشايب' : s.out.includes(x) ? `نجا ${s.out.indexOf(x) + 1}` : s.phase === 'pairs' && s.ready.includes(x) ? 'جاهز' : '');
   const pairsLeft = me >= 0 && s.phase === 'pairs' && !s.ready.includes(me);
   const buttons: CardsUi['buttons'] = [];
