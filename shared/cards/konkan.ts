@@ -9,7 +9,7 @@
 //    الباقين: مجموع ورقهم (الإكة 11، الصور 10، الجوكر 25، والباقي برقمه)، واللي ما نزّل أبداً 100.
 //  • المباراة تخلص لما أحد يوصل 501 نقطة أو أكثر: الأقل نقاط يفوز.
 import { type Card, type Rng, cardName, makeDeck, rankIndex, RANKS, shuffle, sortHand } from './deck';
-import { type ApplyResult, type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
+import { type ApplyResult, type CardAction, type CardEngine, type CardsBoard, type CardsUi, face, fail } from './types';
 
 export interface Meld { id: number; owner: number; kind: 'set' | 'run'; cards: Card[] }
 
@@ -270,6 +270,21 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
 
 const meldText = (m: Meld) => `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${m.cards.map(cardName).join('، ')}`;
 
+/** الطاولة: كومة السحب وكومة الأرض، وشريط الفتح (قبل ما تنزل الـ51) */
+function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
+  const top = s.pile[s.pile.length - 1];
+  const canDraw = s.phase === 'playing' && s.turn === me && s.step === 'draw';
+  const stock = { count: s.stock.length, can: canDraw, text: `السحب: ${s.stock.length} ورقة${canDraw ? '، اضغط تسحب' : ''}` };
+  const discard = { card: top ? face(top) : null, count: s.pile.length, can: canDraw && !!top, text: top ? `الأرض: ${cardName(top)}${canDraw ? '، اضغط تاخذها' : ''}` : 'الأرض فاضية' };
+  const b: CardsBoard = { title: `الجولة ${s.round}`, sub: `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`, tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
+  if (me >= 0 && s.phase === 'playing' && !s.opened[me]) {
+    const v = pendingValue(s.turn === me ? s : { ...s, pending: [] });
+    const took = s.turn === me && s.took !== null ? s.hands[me].find((c) => c.id === s.took) : null;
+    b.progress = { value: v, need: OPEN_MIN, text: `تنزيلك ${v} من ${OPEN_MIN}${took ? `، ولازم تنزّل ${cardName(took)} اللي أخذتها` : ''}` };
+  }
+  return b;
+}
+
 function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
   const me = mySeat ?? -1;
   const myTurn = s.phase === 'playing' && s.turn === me;
@@ -296,8 +311,12 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     status,
     scores: s.seats.map((x) => ({ name: names[x], value: s.scores[x] })),
     seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.phase === 'playing' && s.turn === x })),
-    center: top ? [{ seat: -1, card: face(top) }] : [],
-    piles: s.melds.map((m, k) => ({ id: `meld:${m.id}`, title: `${k + 1}. ${names[m.owner]}`, text: meldText(m), cards: m.cards.map(face) })),
+    // الأرض والسحب صاروا على الطاولة (board)
+    center: [],
+    // التنزيلات مجمعة: كل لاعب تنزيلاته تحت اسمه
+    piles: [...s.melds].sort((a, b) => s.seats.indexOf(a.owner) - s.seats.indexOf(b.owner) || a.id - b.id)
+      .map((m) => ({ id: `meld:${m.id}`, title: m.kind === 'set' ? 'مجموعة' : 'سرا', text: `تنزيل ${names[m.owner]}، ${meldText(m)}`, cards: m.cards.map(face), group: names[m.owner] })),
+    board: s.phase === 'over' ? undefined : konkanBoard(s, me, names),
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: myTurn && s.step === 'act' })),
     select: true,
     buttons,
@@ -319,7 +338,10 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
     else if (a.id === 'meld') out.push(`${n} نزّل ${meldText(after.melds[after.melds.length - 1])}`);
     else if (a.id.startsWith('pile:meld:')) out.push(`${n} لصق ${(a.cards ?? []).map((id) => cardName(before.hands[seat].find((c) => c.id === id)!)).join('، ')}`);
     else if (a.id === 'undo') out.push(`${n} رجّع تنزيله`);
-    else if (a.id === 'discard') out.push(`${n} رمى ${cardName(after.pile[after.pile.length - 1])}`);
+    else if (a.id === 'discard') {
+      if (!before.opened[seat] && after.opened[seat]) out.push(`${n} فتح بـ${pendingValue(before)}`);
+      out.push(`${n} رمى ${cardName(after.pile[after.pile.length - 1])}`);
+    }
   }
   if (after.lastRound && after.lastRound !== before.lastRound) {
     const r = after.lastRound;

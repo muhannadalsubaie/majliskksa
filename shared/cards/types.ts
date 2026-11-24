@@ -13,6 +13,30 @@ export type CardAction =
 export interface CardFace { id: number; r: Rank; s: Suit }
 export const face = (c: Card): CardFace => ({ id: c.id, r: c.r, s: c.s });
 
+/** لوحة خاصة باللعبة فوق الطاولة وعليها (عقد التريكس، سحب وأرض الكنكان): كل جزء اختياري */
+export interface CardsBoard {
+  /** اسم العقد أو الجولة، وتحته وش تتجنب أو وش الهدف */
+  title: string;
+  sub?: string;
+  /** لون العقد */
+  tone?: 'red' | 'gold' | 'green' | 'blue' | 'purple';
+  /** عقود المملكة: انلعب، الحين، باقي */
+  steps?: { label: string; state: 'done' | 'now' | 'left' }[];
+  /** عداد صغير على الطاولة (الديمن الباقي، رقم الأكلة) */
+  counter?: string;
+  /** الأوراق الخطرة في العقد (شايب الهاص، البنات): مين أكلها */
+  marks?: { card: CardFace; by: string | null }[];
+  /** صفوف التركس على الطاولة: الأوراق النازلة، والورقة اللي تنزل بعدها تحت وفوق (وهل معك) */
+  rows?: { id: string; title: string; text: string; cards: CardFace[]; low: string | null; high: string | null; lowMine: boolean; highMine: boolean }[];
+  /** الكنكان: كومة السحب وكومة الأرض (can = تقدر تسحب منها الحين) */
+  stock?: { count: number; can: boolean; text: string };
+  discard?: { card: CardFace | null; count: number; can: boolean; text: string };
+  /** الكنكان: مجموع تنزيلك قبل الفتح */
+  progress?: { value: number; need: number; text: string };
+  /** كل اللوحة بجملة وحدة لقارئ الشاشة */
+  read: string;
+}
+
 export interface CardsUi {
   game: CardGameKind;
   myTurn: boolean;
@@ -29,7 +53,8 @@ export interface CardsUi {
   /** الأكلة اكتملت (الأوراق الأربع على الطاولة): التطبيق يعرضها لحظة ثم يشيلها مع صوت الأخذ */
   centerDone?: boolean;
   /** مجموعات على الطاولة: تنزيلات الكنكان، صفوف التركس، المكب */
-  piles: { id: string; title: string; text: string; cards: CardFace[] }[];
+  piles: { id: string; title: string; text: string; cards: CardFace[]; group?: string }[];
+  board?: CardsBoard;
   /** أوراقك بالترتيب: نصها لقارئ الشاشة، وهل تقدر تلعبها الحين */
   hand: { id: number; r: Rank; s: Suit; label: string; legal: boolean }[];
   /** الكنكان: تحدد أكثر من ورقة ثم تضغط زر (بدل ما الضغط يلعب الورقة على طول) */

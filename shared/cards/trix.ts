@@ -8,7 +8,7 @@
 // في عقود الأكلات: لازم تتبع النوع، والأكلة لأعلى ورقة من النوع اللي انلعب أول (ما فيه طرنيب)، وصاحب المملكة يبدأ.
 // بعد 20 توزيعة (4 ممالك × 5): الأعلى نقاط يفوز.
 import { type Card, type Rng, type Suit, SUIT_NAMES, cardName, makeDeck, rankIndex, RANKS, shuffle, sortHand } from './deck';
-import { type ApplyResult, type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
+import { type ApplyResult, type CardAction, type CardEngine, type CardsBoard, type CardsUi, face, fail } from './types';
 
 export type Contract = 'king' | 'queens' | 'diamonds' | 'ltoosh' | 'trix';
 export const CONTRACTS: Contract[] = ['king', 'queens', 'diamonds', 'ltoosh', 'trix'];
@@ -225,6 +225,80 @@ function botAction(s: TrixState, seat: number): CardAction | null {
 const rowText = (su: Suit, r: { low: number; high: number } | null) =>
   `${SUIT_NAMES[su]}: ${r ? (r.low === r.high ? cardName({ r: RANKS[r.low], s: su }) : `من ${cardName({ r: RANKS[r.low], s: su })} إلى ${cardName({ r: RANKS[r.high], s: su })}`) : 'ما نزل'}`;
 
+const CONTRACT_TONE: Record<Contract, CardsBoard['tone']> = { king: 'red', queens: 'purple', diamonds: 'gold', ltoosh: 'blue', trix: 'green' };
+const CONTRACT_SUB: Record<Contract, string> = {
+  king: 'اللي ياكل شايب الهاص عليه −75', queens: 'كل بنت تاكلها −25', diamonds: 'كل ديمن تاكله −10',
+  ltoosh: 'كل أكلة تاكلها −15', trix: 'نزول بالأولاد: الأول +200، الثاني +150، الثالث +100، الرابع +50',
+};
+const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع'];
+const qCount = (s: TrixState, x: number) => s.taken[x].filter((c) => c.r === 'Q').length;
+const dCount = (s: TrixState, x: number) => s.taken[x].filter((c) => c.s === 'D').length;
+const hasKing = (s: TrixState, x: number) => s.taken[x].some((c) => c.r === 'K' && c.s === 'H');
+
+/** وش تحت كل لاعب حسب العقد: اللي أكله وكم عليه */
+function seatNote(s: TrixState, x: number): string {
+  if (s.phase === 'choose') return x === s.owner ? 'المملكة' : '';
+  switch (s.contract) {
+    case 'king': return hasKing(s, x) ? 'أكل الشايب −75' : x === s.owner ? 'المملكة' : '';
+    case 'queens': { const n = qCount(s, x); return n ? `${n === 1 ? 'بنت' : n === 2 ? 'بنتين' : `${n} بنات`} −${n * 25}` : ''; }
+    case 'diamonds': { const n = dCount(s, x); return n ? `${n} ديمن −${n * 10}` : ''; }
+    case 'ltoosh': { const n = s.tricksWon[x]; return n ? `${'●'.repeat(Math.min(n, 6))}${n > 6 ? '+' : ''} −${n * 15}` : ''; }
+    case 'trix': { const k = s.finished.indexOf(x); return k >= 0 ? `${ORD[k]} +${TRIX_POINTS[k]}` : ''; }
+    default: return '';
+  }
+}
+
+function board(s: TrixState, me: number, names: string[]): CardsBoard {
+  const steps = CONTRACTS.map((c) => ({ label: CONTRACT_NAMES[c], state: (c === s.contract && s.phase !== 'choose' ? 'now' : s.used.includes(c) ? 'done' : 'left') as 'done' | 'now' | 'left' }));
+  const left = CONTRACTS.filter((c) => !s.used.includes(c)).map((c) => CONTRACT_NAMES[c]);
+  if (!s.contract || s.phase === 'choose') {
+    return {
+      title: `مملكة ${names[s.owner]} (${s.kingdom + 1} من 4)`, sub: `${s.owner === me ? 'اختر' : 'يختار'} العقد`, tone: 'gold', steps,
+      read: `مملكة ${names[s.owner]}، ${s.owner === me ? 'اختر العقد' : 'يختار العقد'}. الباقي: ${left.join('، ') || 'ما بقى'}`,
+    };
+  }
+  const c = s.contract;
+  const b: CardsBoard = { title: CONTRACT_NAMES[c], sub: CONTRACT_SUB[c], tone: CONTRACT_TONE[c], steps, read: '' };
+  const whoTook = (r: Card['r'], su: Suit) => { const x = [0, 1, 2, 3].find((i) => s.taken[i].some((k) => k.r === r && k.s === su)); return x === undefined ? null : names[x]; };
+  const played = s.tricksWon.reduce((a, n) => a + n, 0);
+  if (c === 'king') {
+    const by = whoTook('K', 'H');
+    b.marks = [{ card: { id: -100, r: 'K', s: 'H' }, by }];
+    b.read = by ? `شايب الهاص أكله ${by}، عليه 75` : 'شايب الهاص لسا ما انلعب';
+  } else if (c === 'queens') {
+    b.marks = (['S', 'H', 'D', 'C'] as Suit[]).map((su, k) => ({ card: { id: -110 - k, r: 'Q', s: su }, by: whoTook('Q', su) }));
+    const rest = b.marks.filter((m) => !m.by).map((m) => SUIT_NAMES[m.card.s]);
+    const took = [0, 1, 2, 3].filter((x) => qCount(s, x)).map((x) => `${names[x]} ${qCount(s, x)}`);
+    b.read = `${rest.length ? `باقي بنت ${rest.join(' و')}` : 'انأكلت البنات كلها'}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
+  } else if (c === 'diamonds') {
+    const gone = s.taken.flat().filter((k) => k.s === 'D').length;
+    b.counter = `الديمن الباقي: ${13 - gone} من 13`;
+    const took = [0, 1, 2, 3].filter((x) => dCount(s, x)).map((x) => `${names[x]} ${dCount(s, x)}`);
+    b.read = `${b.counter}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
+  } else if (c === 'ltoosh') {
+    b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
+    const took = [0, 1, 2, 3].filter((x) => s.tricksWon[x]).map((x) => `${names[x]} ${s.tricksWon[x]}`);
+    b.read = `${b.counter}${took.length ? `. الأكلات: ${took.join('، ')}` : ''}`;
+  } else {
+    const hand = me >= 0 ? s.hands[me] : [];
+    const mine = (su: Suit, i: number) => i >= 0 && i < RANKS.length && hand.some((k) => k.s === su && rankIndex(k.r) === i);
+    b.rows = (['S', 'H', 'D', 'C'] as Suit[]).map((su) => {
+      const r = s.rows[su];
+      const cards = r ? RANKS.slice(r.low, r.high + 1).map((rk, k) => ({ id: -200 - k, r: rk, s: su })) : [];
+      const lowI = r ? r.low - 1 : J;
+      const highI = r ? r.high + 1 : -1;
+      const low = lowI >= 0 ? cardName({ r: RANKS[lowI], s: su }).split(' ')[0] : null;
+      const high = highI >= 0 && highI < RANKS.length ? cardName({ r: RANKS[highI], s: su }).split(' ')[0] : null;
+      const next = [low, high].filter(Boolean) as string[];
+      const text = `${rowText(su, r)}${next.length ? `. ينزل بعده: ${next.join(' أو ')}` : '. اكتمل'}${mine(su, lowI) || mine(su, highI) ? '، معك وحدة' : ''}`;
+      return { id: `row:${su}`, title: SUIT_NAMES[su], text, cards, low, high, lowMine: mine(su, lowI), highMine: mine(su, highI) };
+    });
+    const done = s.finished.map((x, k) => `${names[x]} ${ORD[k]}`);
+    b.read = `${b.rows.map((r) => r.text).join('. ')}${done.length ? `. خلص: ${done.join('، ')}` : ''}`;
+  }
+  return b;
+}
+
 function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   const me = mySeat ?? -1;
   const myTurn = me >= 0 && s.turn === me && (s.phase === 'choose' || s.phase === 'playing');
@@ -235,10 +309,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   if (s.contract === 'trix' && s.phase === 'playing' && me >= 0 && !s.finished.includes(me)) buttons.push({ id: 'pass', label: 'باس', primary: myTurn && !legal.length });
   const suits: Suit[] = ['S', 'H', 'D', 'C'];
   const status = `مملكة ${names[s.owner]} (${s.kingdom + 1} من 4)${s.contract ? `، ${CONTRACT_NAMES[s.contract]}` : '، يختار العقد'}`;
-  const note = (x: number) => (s.contract === 'trix' ? (s.finished.includes(x) ? `خلص ${s.finished.indexOf(x) + 1}` : '')
-    : s.contract === 'ltoosh' ? `${s.tricksWon[x]} أكلات`
-      : s.contract === 'queens' ? `${s.taken[x].filter((c) => c.r === 'Q').length} بنات`
-        : s.contract === 'diamonds' ? `${s.taken[x].filter((c) => c.s === 'D').length} ديمن` : x === s.owner ? 'المملكة' : '');
+  const note = (x: number) => seatNote(s, x);
   const turnText = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}` : s.phase === 'dealOver' ? 'انتهت التوزيعة'
     : s.phase === 'choose' ? `${s.owner === me ? 'دورك' : names[s.owner]} يختار العقد` : s.turn === me ? 'دورك' : `دور ${names[s.turn]}`;
   return {
@@ -250,18 +321,16 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     seats: [0, 1, 2, 3].map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.turn === x && (s.phase === 'choose' || s.phase === 'playing') })),
     center: s.contract === 'trix' ? [] : (s.trick.length ? s.trick : s.lastTrick ?? []).map((p) => ({ seat: p.seat, card: face(p.card) })),
     centerDone: s.contract !== 'trix' && !s.trick.length && !!s.lastTrick,
-    piles: s.contract === 'trix' ? suits.map((su) => {
-      const r = s.rows[su];
-      const cards = r ? RANKS.slice(r.low, r.high + 1).map((rk, k) => ({ id: -1 - k, r: rk, s: su })) : [];
-      return { id: `row:${su}`, title: SUIT_NAMES[su], text: rowText(su, r), cards };
-    }) : [],
+    // صفوف التركس صارت على الطاولة نفسها (board.rows)
+    piles: [],
+    board: s.phase === 'over' ? undefined : board(s, me, names),
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: legal.some((l) => l.id === c.id) })),
     select: false,
     buttons,
     reads: {
       up: turnText,
       down: `النقاط: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`,
-      left: s.contract === 'trix' ? suits.map((su) => rowText(su, s.rows[su])).join('، ')
+      left: s.contract === 'trix' ? board(s, me, names).read
         : s.trick.length ? s.trick.map((p) => `${names[p.seat]}: ${cardName(p.card)}`).join('، ') : 'ما فيه ورق على الأرض',
       right: `${status}. العقود الباقية: ${CONTRACTS.filter((c) => !s.used.includes(c)).map((c) => CONTRACT_NAMES[c]).join('، ') || 'ما بقى'}`,
     },
