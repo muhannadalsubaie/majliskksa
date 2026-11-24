@@ -1,5 +1,6 @@
 // سجل ألعاب الورق الجديدة: الطاولة تحفظ { game, state } وتتعامل مع أي لعبة عن طريق محركها.
 import type { CardEngine, CardGameKind } from './types';
+import type { CardsFx } from './sfx';
 import { shayebEngine } from './shayeb';
 import { tarneebEngine } from './tarneeb';
 import { trixEngine } from './trix';
@@ -30,6 +31,8 @@ export function isBetaUser(list: string | undefined, username: string): boolean 
 }
 
 /** لعبة ورق جارية على الطاولة */
-export interface CardsTable { game: CardGameKind; state: unknown }
+/** fx: أصوات آخر حركة (رقمها يزيد مع كل حركة فيها صوت) */
+export interface CardsTable { game: CardGameKind; state: unknown; fx?: CardsFx }
 
 export type { CardAction, CardsUi, CardGameKind } from './types';
+export type { CardsFx } from './sfx';

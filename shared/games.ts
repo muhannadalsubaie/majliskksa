@@ -17,6 +17,7 @@ import { type LudoAction, type LudoState, DEFAULT_RULES as LUDO_SOLO, TEAM_RULES
 import { ludoBotAction } from './ludo/bot';
 import { COLOR_NAMES, moveAnnouncement as ludoMoveText, rollName } from './ludo/labels';
 import { type CardAction, CARD_ENGINES, CARD_NAMES, isCardKind } from './cards';
+import { cardsFx } from './cards/sfx';
 import type { CardGameKind } from './cards/types';
 
 export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
@@ -60,7 +61,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
   if (isCardKind(kind)) {
     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
     const r = CARD_ENGINES[kind].newGame(rng, seats, names(t));
-    return { table: { ...t, cards: { game: kind, state: r.state }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
+    return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
   }
   if (kindOf(t) === 'domino') {
     // لاعبين أو ثلاثة (كل واحد لنفسه) أو أربعة (فريقين)، والهدف 100 أو 150 أو 200
@@ -201,7 +202,8 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
   if (t.cards) {
     const m = action as CardsMove;
     const r = CARD_ENGINES[t.cards.game].apply(t.cards.state, m.seat, m.action, rng, names(t));
-    return { table: { ...t, cards: { ...t.cards, state: r.state } }, events: r.events };
+    const fx = cardsFx(t.cards.game, t.cards.state, r.state, m.action, m.seat, t.cards.fx);
+    return { table: { ...t, cards: { ...t.cards, state: r.state, fx } }, events: r.events };
   }
   if (t.ludo) return applyLudoEvents(t, action as LudoAction, rng);
   if (t.domino) {
@@ -290,7 +292,10 @@ export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events
       const a = e.bot(t.cards.state, botWaiting, rng);
       return a ? applyOther(t, { cards: true, seat: botWaiting, action: a }, rng) : { table: t, events: [] };
     }
-    if (turn === null) { const r = e.auto(t.cards.state, rng, names(t)); return { table: { ...t, cards: { ...t.cards, state: r.state } }, events: r.events }; }
+    if (turn === null) {
+      const r = e.auto(t.cards.state, rng, names(t));
+      return { table: { ...t, cards: { ...t.cards, state: r.state, fx: cardsFx(t.cards.game, t.cards.state, r.state, null, -1, t.cards.fx) } }, events: r.events };
+    }
     const a = e.bot(t.cards.state, turn, rng);
     return a ? applyOther(t, { cards: true, seat: turn, action: a }, rng) : { table: t, events: [] };
   }

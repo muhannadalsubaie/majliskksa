@@ -101,7 +101,7 @@ export function newKonkan(rng: Rng, seats: number[], target = 501): KonkanState 
   return deal(rng, seats, seats[seats.length - 1], Object.fromEntries(seats.map((x) => [x, 0])), 1, target);
 }
 
-const pendingValue = (s: KonkanState) => s.melds.filter((m) => s.pending.includes(m.id)).reduce((a, m) => a + (meldInfo(m.cards)?.value ?? 0), 0);
+export const pendingValue = (s: KonkanState) => s.melds.filter((m) => s.pending.includes(m.id)).reduce((a, m) => a + (meldInfo(m.cards)?.value ?? 0), 0);
 /** يقدر يلصق على تنزيلات غيره: فاتح من قبل، أو تنزيلاته في هالدور وصلت 51 */
 const canLayoff = (s: KonkanState, seat: number) => s.opened[seat] || pendingValue(s) >= OPEN_MIN;
 

@@ -8,21 +8,25 @@ import type { CardGameKind } from './types';
 const owner = { uid: 'u1', username: 'مهند' };
 
 /** طاولة: المالك في المقعد 0 والباقي روبوتات، واللعبة كاملة من خطوات الطاولة نفسها */
-function playTable(kind: CardGameKind, bots: number, seed: number, maxSteps = 20000) {
+function playTable(kind: CardGameKind, bots: number, seed: number, maxSteps = 20000, sounds?: Set<string>) {
   const rng = seededRng(seed);
   let t: TableData = changeGame(newTable('t1', owner, false, 0), kind, 'classic');
   for (let i = 1; i <= bots; i++) t = addBot(t, i as 1 | 2 | 3, rng);
   t = startAny(t, rng).table;
+  let lastFx = 0;
+  const hear = () => { const fx = t.cards!.fx; if (sounds && fx && fx.n !== lastFx) { lastFx = fx.n; fx.keys.forEach((k) => sounds.add(k.split('@')[0])); if (fx.win) sounds.add('win'); } };
+  hear();
   for (let i = 0; i < maxSteps; i++) {
     const e = CARD_ENGINES[kind];
     if (e.over(t.cards!.state)) break;
     const step = nextAutoStep(t, rng);
-    if (step) { t = runAutoStep(t, step, rng).table; continue; }
+    if (step) { t = runAutoStep(t, step, rng).table; hear(); continue; }
     // دور المالك: يلعب بحركة الروبوت عن طريق رسالة التطبيق
     const turn = e.turn(t.cards!.state)!;
     const a = e.bot(t.cards!.state, turn, rng)!;
     const move = parseCards(a, turn)!;
     t = applyOther(t, move, rng).table;
+    hear();
     const v = viewFor(t, owner.uid);
     expect(v.cards?.ui.game).toBe(kind);
   }
@@ -36,6 +40,18 @@ describe('ألعاب الورق على الطاولة', () => {
   it('الكنكان يلعب جولات', () => {
     const t = playTable('konkan', 2, 4, 6000);
     expect((t.cards!.state as { round: number }).round >= 2 || CARD_ENGINES.konkan.over(t.cards!.state)).toBe(true);
+  });
+  it('الأصوات: توزيع ولعب ورق وأكلة ونهاية', () => {
+    const tar = new Set<string>(); playTable('tarneeb', 3, 1, 20000, tar);
+    for (const k of ['deal', 'bid', 'trick-collect', 'win']) expect(tar).toContain(k);
+    expect([...tar].some((k) => k.startsWith('voice-hokm2-'))).toBe(true);
+    const tr = new Set<string>(); playTable('trix', 3, 2, 20000, tr);
+    for (const k of ['deal', 'bid', 'trick-collect', 'win']) expect(tr).toContain(k);
+    const sh = new Set<string>(); playTable('shayeb', 1, 3, 20000, sh);
+    for (const k of ['deal', 'shove1', 'lay1', 'win']) expect(sh).toContain(k);
+    const ko = new Set<string>(); playTable('konkan', 2, 4, 6000, ko);
+    for (const k of ['deal', 'shove1', 'proj-fifty']) expect(ko).toContain(k);
+    expect(viewFor(playTable('tarneeb', 3, 5, 5), owner.uid).cards!.fx?.n).toBeGreaterThan(0);
   });
   it('اللاعب يشوف أوراقه بس', () => {
     const t = playTable('tarneeb', 3, 5, 5);

@@ -15,7 +15,7 @@ import { personalize as personalizeLudo } from './ludo/labels';
 import { human } from './botPace';
 import { type TurnClock, clockView } from './turnClock';
 import { type DominoUi, type JackarooUi, type LudoUi, dominoUi, jackarooUi, ludoUi } from './gameUi';
-import { type CardsTable, type CardsUi, CARD_ENGINES, isCardKind } from './cards';
+import { type CardsFx, type CardsTable, type CardsUi, CARD_ENGINES, isCardKind } from './cards';
 
 /** أسماء المقاعد (للنصوص) */
 const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
@@ -1063,7 +1063,7 @@ export interface TableView {
   /** لودو: لا شيء مخفي (النرد يرميه الخادم) */
   ludo: LudoState | null;
   /** ألعاب الورق الجديدة: اللعبة وما يشوفه هالاعب بس (أوراقه وأزراره ونصوص قارئ الشاشة) */
-  cards: { game: string; over: boolean; ui: CardsUi } | null;
+  cards: { game: string; over: boolean; ui: CardsUi; fx?: CardsFx } | null;
   /** مساعدات العرض للدومينو والجاكارو واللودو (التطبيقات الأصلية) */
   ui: DominoUi | JackarooUi | LudoUi | null;
   /** كم لاعب يقدر يبدأ اللعبة (البلوت والجاكارو 4، الدومينو 2 أو 4، اللودو 2 أو 3 أو 4) */
@@ -1179,7 +1179,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     domino: t.domino ? dominoViewFor(t.domino, mySeat) : null,
     jackaroo: t.jackaroo ? jackarooViewFor(t.jackaroo, mySeat) : null,
     ludo: t.ludo ?? null,
-    cards: t.cards ? { game: t.cards.game, over: CARD_ENGINES[t.cards.game].over(t.cards.state), ui: CARD_ENGINES[t.cards.game].ui(t.cards.state, mySeat, seatNames(t)) } : null,
+    cards: t.cards ? { game: t.cards.game, over: CARD_ENGINES[t.cards.game].over(t.cards.state), ui: CARD_ENGINES[t.cards.game].ui(t.cards.state, mySeat, seatNames(t)), ...(t.cards.fx ? { fx: t.cards.fx } : {}) } : null,
     // للتطبيقات الأصلية: الحركات المسموحة ونصوصها وقراءات اللوحة
     startCounts: allowedPlayers(t),
     clock: clockView(t),
