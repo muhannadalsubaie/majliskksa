@@ -8,12 +8,13 @@ import type { TrixState } from './trix';
 import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
 import type { ShayebState } from './shayeb';
 
-export interface CardsFx { n: number; keys: string[]; win?: number[] }
+/** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
+export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
 
 const CARD = ['card1', 'card2', 'card3', 'card4'];
 const cardKey = (n: number) => CARD[n % CARD.length];
 /** أكلة اكتملت: الورقة الأخيرة ثم سحب الأوراق لصاحبها */
-const COLLECT = 'trick-collect@0.6';
+const COLLECT = 'trick-collect@0.7';
 
 function tarneeb(b: TarneebState | null, a: TarneebState, act: CardAction | null): { keys: string[]; win?: number[] } {
   const keys: string[] = [];
@@ -89,5 +90,5 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     default: return prev;
   }
   if (!r.keys.length && !r.win) return prev;
-  return { n: (prev?.n ?? 0) + 1, keys: r.keys, ...(r.win ? { win: r.win } : {}) };
+  return { n: (prev?.n ?? 0) + 1, keys: r.keys, ...(r.win ? { win: r.win } : {}), ...(act && seat >= 0 ? { by: seat } : {}) };
 }

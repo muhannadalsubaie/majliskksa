@@ -26,6 +26,8 @@ export interface CardsUi {
   seats: { seat: number; name: string; count: number; note: string; turn: boolean }[];
   /** الأكلة الحالية في وسط الطاولة */
   center: { seat: number; card: CardFace }[];
+  /** الأكلة اكتملت (الأوراق الأربع على الطاولة): التطبيق يعرضها لحظة ثم يشيلها مع صوت الأخذ */
+  centerDone?: boolean;
   /** مجموعات على الطاولة: تنزيلات الكنكان، صفوف التركس، المكب */
   piles: { id: string; title: string; text: string; cards: CardFace[] }[];
   /** أوراقك بالترتيب: نصها لقارئ الشاشة، وهل تقدر تلعبها الحين */

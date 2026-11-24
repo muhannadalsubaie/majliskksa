@@ -249,6 +249,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     scores: [0, 1, 2, 3].map((x) => ({ name: names[x], value: s.scores[x] })),
     seats: [0, 1, 2, 3].map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.turn === x && (s.phase === 'choose' || s.phase === 'playing') })),
     center: s.contract === 'trix' ? [] : (s.trick.length ? s.trick : s.lastTrick ?? []).map((p) => ({ seat: p.seat, card: face(p.card) })),
+    centerDone: s.contract !== 'trix' && !s.trick.length && !!s.lastTrick,
     piles: s.contract === 'trix' ? suits.map((su) => {
       const r = s.rows[su];
       const cards = r ? RANKS.slice(r.low, r.high + 1).map((rk, k) => ({ id: -1 - k, r: rk, s: su })) : [];

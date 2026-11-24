@@ -198,6 +198,7 @@ function ui(s: TarneebState, mySeat: number | null, names: string[]): CardsUi {
     scores: [0, 1].map((t) => ({ name: teamName(names, t), value: s.scores[t] })),
     seats: [0, 1, 2, 3].map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: myTurn ? x === me : s.turn === x && s.phase !== 'handOver' && s.phase !== 'over' })),
     center: (s.trick.length ? s.trick : s.phase === 'handOver' || s.phase === 'over' ? [] : s.lastTrick ?? []).map((p) => ({ seat: p.seat, card: face(p.card) })),
+    centerDone: !s.trick.length && !!s.lastTrick,
     piles: [],
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: legal.some((l) => l.id === c.id) })),
     select: false,
