@@ -43,14 +43,14 @@ describe('ألعاب الورق على الطاولة', () => {
   });
   it('الأصوات: توزيع ولعب ورق وأكلة ونهاية', () => {
     const tar = new Set<string>(); playTable('tarneeb', 3, 1, 20000, tar);
-    for (const k of ['deal', 'bid', 'trick-collect', 'win']) expect(tar).toContain(k);
+    for (const k of ['c-deal', 'c-bid', 'c-collect', 'win']) expect(tar).toContain(k);
     expect([...tar].some((k) => k.startsWith('voice-hokm2-'))).toBe(true);
     const tr = new Set<string>(); playTable('trix', 3, 2, 20000, tr);
-    for (const k of ['deal', 'bid', 'trick-collect', 'win']) expect(tr).toContain(k);
+    for (const k of ['c-deal', 'c-contract', 'c-collect', 'win']) expect(tr).toContain(k);
     const sh = new Set<string>(); playTable('shayeb', 1, 3, 20000, sh);
-    for (const k of ['deal', 'shove1', 'lay1', 'win']) expect(sh).toContain(k);
+    for (const k of ['c-deal', 'c-draw', 'c-pair', 'c-shayeb', 'win']) expect(sh).toContain(k);
     const ko = new Set<string>(); playTable('konkan', 2, 4, 6000, ko);
-    for (const k of ['deal', 'shove1', 'proj-fifty']) expect(ko).toContain(k);
+    for (const k of ['c-deal', 'c-draw', 'c-open']) expect(ko).toContain(k);
     expect(viewFor(playTable('tarneeb', 3, 5, 5), owner.uid).cards!.fx?.n).toBeGreaterThan(0);
   });
   it('اللاعب يشوف أوراقه بس', () => {
