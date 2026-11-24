@@ -1,5 +1,5 @@
 // الكنكان (الهند) — حسب pagat وجواكر (النسخة السعودية): من 2 إلى 4 لاعبين كل واحد لنفسه.
-//  • دستتين وجوكرين = 106 ورقة. كل واحد 14 ورقة، واللي بعد الموزع 15 ويبدأ برمي ورقة.
+//  • دستتين وجوكرين = 106 ورقة (5 لاعبين أو أكثر: 3 دست و3 جوكرية). كل واحد 14 ورقة، واللي بعد الموزع 15 ويبدأ برمي ورقة.
 //  • الدور: تسحب ورقة من السحب (الورق المقلوب)، أو تاخذ آخر ورقة في الأرض (الورق المرمي) (بشرط تنزّلها في نفس الدور)، ثم تنزّل لو تبي، ثم ترمي ورقة.
 //  • التنزيل: مجموعة (3 أو 4 أوراق نفس الرقم وأنواع مختلفة) أو سرا (3 أوراق أو أكثر متتالية من نفس النوع؛
 //    الإكة تحت 1-2-3 أو فوق بنت-شايب-أكة، وما تلف). الجوكر يعوّض أي ورقة.
@@ -84,7 +84,9 @@ export function meldInfo(cards: Card[]): { kind: 'set' | 'run'; value: number } 
 }
 
 function deal(rng: Rng, seats: number[], dealer: number, scores: Record<number, number>, round: number, target: number): KonkanState {
-  const deck = shuffle(makeDeck(2, 2), rng);
+  // 5 لاعبين أو أكثر: 3 دست (ومعها 3 جوكرية) عشان يبقى «سحب» يكفي
+  const decks = seats.length > 4 ? 3 : 2;
+  const deck = shuffle(makeDeck(decks, decks), rng);
   const first = seats[(seats.indexOf(dealer) + 1) % seats.length];
   const hands: Record<number, Card[]> = {};
   let k = 0;
@@ -97,7 +99,7 @@ function deal(rng: Rng, seats: number[], dealer: number, scores: Record<number, 
 }
 
 export function newKonkan(rng: Rng, seats: number[], target = 501): KonkanState {
-  if (seats.length < 2 || seats.length > 4) fail('الكنكان من 2 إلى 4 لاعبين');
+  if (seats.length < 2 || seats.length > 7) fail('الكنكان من 2 إلى 7 لاعبين');
   return deal(rng, seats, seats[seats.length - 1], Object.fromEntries(seats.map((x) => [x, 0])), 1, target);
 }
 
@@ -355,7 +357,7 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
 
 export const konkanEngine: CardEngine<KonkanState> = {
   kind: 'konkan',
-  counts: [2, 3, 4],
+  counts: [2, 3, 4, 5, 6, 7],
   newGame(rng, seats, names) {
     const s = newKonkan(rng, seats);
     return { state: s, events: [`بدأ الكنكان بين ${seats.length} لاعبين. يبدأ ${names[s.turn]}، معه 15 ورقة ويرمي ورقة`] };

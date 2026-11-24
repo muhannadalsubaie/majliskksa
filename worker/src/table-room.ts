@@ -72,6 +72,8 @@ const CHAT_GAP_MS = 2000;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 const isSeat = (n: unknown): n is Seat => n === 0 || n === 1 || n === 2 || n === 3;
+/** مقعد موجود في هالطاولة (الكنكان والشايب فيها 7 مقاعد، والباقي 4) */
+const seatIn = (t: TableData, n: unknown): n is Seat => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < t.seats.length;
 const isSuit = (s: unknown): s is Suit => SUITS.includes(s as Suit);
 const isCard = (c: unknown): c is Card =>
   typeof c === 'object' && c !== null && isSuit((c as Card).suit) && RANKS.includes((c as Card).rank as Rank);
@@ -550,10 +552,10 @@ export class TableRoom extends DurableObject<Env> {
     if (t.ownerUid !== uid) return { error: 'not-owner' };
     const bytes = crypto.getRandomValues(new Uint8Array(6));
     const code = [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
-    await this.save(addInvite(t, code, isSeat(seat) && t.seats[seat] === null ? seat : undefined, uid));
+    await this.save(addInvite(t, code, seatIn(t, seat) && t.seats[seat] === null ? seat : undefined, uid));
     // كل اللي على الطاولة: صوت «أُرسلت دعوة»، وقارئ الشاشة يقرأ «فلان أرسل دعوة إلى فلان»، وتنكتب في الدردشة
     const from = memberName(t, uid) ?? 'مالك الطاولة';
-    const line = toName ? `${from} أرسل دعوة إلى ${toName}${isSeat(seat) ? ` للمقعد ${seat + 1}` : ''}` : `${from} أرسل دعوة`;
+    const line = toName ? `${from} أرسل دعوة إلى ${toName}${seatIn(t, seat) ? ` للمقعد ${seat + 1}` : ''}` : `${from} أرسل دعوة`;
     this.broadcast([line], undefined, ['invite']);
     this.systemChat(line);
     return { code };
@@ -852,7 +854,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'addBot': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isSeat(msg.seat)) throw new Error('bad-seat');
+        if (!seatIn(t, msg.seat)) throw new Error('bad-seat');
         const next = addBot(t, msg.seat);
         try {
           await this.db().adjustCoins(uid, -COINS.addBot);
@@ -968,7 +970,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'replace': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isSeat(msg.seat) || typeof msg.uid !== 'string') throw new Error('bad-request');
+        if (!seatIn(t, msg.seat) || typeof msg.uid !== 'string') throw new Error('bad-request');
         const before = t.seats[msg.seat];
         // «روبوت»: يحل روبوت مكان اللي في المقعد (قبل اللعب أو أثناءه)
         if (msg.uid === 'bot') {
@@ -998,7 +1000,7 @@ export class TableRoom extends DurableObject<Env> {
       case 'botNow': {
         // المالك لا يريد انتظار لاعب منقطع: روبوت مكانه الآن (بعملة من المالك)
         if (!isOwner) throw new Error('not-owner');
-        if (!isSeat(msg.seat)) throw new Error('bad-request');
+        if (!seatIn(t, msg.seat)) throw new Error('bad-request');
         const who = t.seats[msg.seat];
         if (!who || who.isBot || t.away?.[who.uid] === undefined) throw new Error('bad-request');
         await this.db().adjustCoins(uid, -COINS.addBot);
@@ -1128,7 +1130,7 @@ export class TableRoom extends DurableObject<Env> {
       }
       case 'vacate': {
         if (!isOwner) throw new Error('not-owner');
-        if (!isSeat(msg.seat)) throw new Error('bad-request');
+        if (!seatIn(t, msg.seat)) throw new Error('bad-request');
         const who = t.seats[msg.seat];
         const next = vacateSeat(t, msg.seat);
         await this.save(next);

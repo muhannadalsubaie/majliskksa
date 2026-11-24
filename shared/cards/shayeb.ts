@@ -200,7 +200,7 @@ function events(before: ShayebState, after: ShayebState, names: string[]): strin
 
 export const shayebEngine: CardEngine<ShayebState> = {
   kind: 'shayeb',
-  counts: [2, 3, 4],
+  counts: [2, 3, 4, 5, 6, 7],
   newGame(rng, seats) {
     const s = newShayeb(rng, seats);
     return { state: s, events: [`بدأ الشايب بين ${seats.length} لاعبين، والشايب هو شايب الهاص. ارموا أزواجكم، ولما تخلصون اضغطوا جاهز`] };

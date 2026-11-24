@@ -12,6 +12,7 @@ function playTable(kind: CardGameKind, bots: number, seed: number, maxSteps = 20
   const rng = seededRng(seed);
   let t: TableData = changeGame(newTable('t1', owner, false, 0), kind, 'classic');
   for (let i = 1; i <= bots; i++) t = addBot(t, i as 1 | 2 | 3, rng);
+  expect(t.seats.length).toBe(kind === 'konkan' || kind === 'shayeb' ? 7 : 4);
   t = startAny(t, rng).table;
   let lastFx = 0;
   const hear = () => { const fx = t.cards!.fx; if (sounds && fx && fx.n !== lastFx) { lastFx = fx.n; fx.keys.forEach((k) => sounds.add(k.split('@')[0])); if (fx.win) sounds.add('win'); } };
@@ -52,6 +53,21 @@ describe('ألعاب الورق على الطاولة', () => {
     const ko = new Set<string>(); playTable('konkan', 2, 4, 6000, ko);
     for (const k of ['c-deal', 'c-draw', 'c-open']) expect(ko).toContain(k);
     expect(viewFor(playTable('tarneeb', 3, 5, 5), owner.uid).cards!.fx?.n).toBeGreaterThan(0);
+  });
+  it('الشايب والكنكان حتى 7 لاعبين', () => {
+    expect(CARD_ENGINES.shayeb.over(playTable('shayeb', 6, 11).cards!.state)).toBe(true);
+    const k = playTable('konkan', 6, 12, 8000);
+    expect((k.cards!.state as { seats: number[] }).seats.length).toBe(7);
+  });
+  it('تغيير اللعبة يغير عدد المقاعد', () => {
+    const rng = seededRng(9);
+    let t: TableData = changeGame(newTable('t1', owner, false, 0), 'shayeb', 'classic');
+    for (let i = 1; i <= 6; i++) t = addBot(t, i as 1 | 2 | 3, rng);
+    expect(t.seats.filter(Boolean).length).toBe(7);
+    t = changeGame(t, 'tarneeb', 'classic');
+    expect(t.seats.length).toBe(4);
+    expect(t.seats.filter(Boolean).length).toBe(4);
+    expect(t.seats[0]?.uid).toBe(owner.uid);
   });
   it('اللاعب يشوف أوراقه بس', () => {
     const t = playTable('tarneeb', 3, 5, 5);

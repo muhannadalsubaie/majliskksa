@@ -227,12 +227,16 @@ export function withoutVoice(t: TableData, uid: string): TableData {
   return { ...t, voice };
 }
 
+/** عدد المقاعد: الكنكان والشايب حتى 7 لاعبين، والباقي 4 */
+export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : 4);
+export const emptySeats = (kind?: GameKind | null): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
+
 export function newTable(
   id: string, owner: { uid: string; username: string }, isPrivate: boolean, now: number, kind: GameKind = 'baloot', variant: GameVariant = 'classic',
 ): TableData {
   return {
     id, ownerUid: owner.uid, isPrivate, createdAt: now, kind, variant,
-    seats: [{ uid: owner.uid, username: owner.username, isBot: false }, null, null, null],
+    seats: [{ uid: owner.uid, username: owner.username, isBot: false }, ...emptySeats(kind).slice(1)],
     spectators: [], paid: [owner.uid], game: null, botCount: 0, joinOrder: [owner.uid],
   };
 }
@@ -463,7 +467,7 @@ export function stopGame(t: TableData): TableData {
   const humans = t.seats.filter((m): m is Member => m !== null && !m.isBot);
   return {
     ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {},
-    seats: [null, null, null, null],
+    seats: emptySeats(t.kind),
     spectators: [...humans, ...t.spectators.filter((s) => !humans.some((h) => h.uid === s.uid))],
   };
 }
@@ -528,11 +532,11 @@ export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount
 /** نرتّب الجالسين على المقاعد اللي تلعبها اللعبة: الدومينو المقاعد الأولى، واللودو مقعدين متقابلين أو ثلاثة متتالية */
 function compactSeats(t: TableData): TableData {
   const n = seatedCount(t);
-  if (n === 4) return t;
+  if (n === t.seats.length) return t;
   const members = t.seats.filter((m): m is Member => m !== null);
   // اللودو والجاكارو: لاعبين متقابلين أو ثلاثة متتالية
-  const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [0, 1, 2, 3].slice(0, n));
-  const seats: (Member | null)[] = [null, null, null, null];
+  const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [...Array(n).keys()]);
+  const seats: (Member | null)[] = emptySeats(t.kind);
   members.forEach((m, i) => { seats[targets[i]] = m; });
   return { ...t, seats };
 }
@@ -549,10 +553,28 @@ export function startAny(t: TableData, rng: Rng): { table: TableData; events: st
   return r;
 }
 
+/**
+ * عدد المقاعد يتغير مع اللعبة (4 أو 7): الزيادة مقاعد فاضية، ولما تنقص ينقل اللي في المقاعد الزايدة لمقعد فاضي،
+ * وإن ما فيه يصير مشاهد (والروبوت ينشال)
+ */
+function resizeSeats(t: TableData, n: number): TableData {
+  if (t.seats.length === n) return t;
+  if (t.seats.length < n) return { ...t, seats: [...t.seats, ...Array.from({ length: n - t.seats.length }, () => null)] };
+  const seats = t.seats.slice(0, n);
+  const spectators = [...t.spectators];
+  for (const m of t.seats.slice(n)) {
+    if (!m) continue;
+    const free = seats.indexOf(null);
+    if (free >= 0) seats[free] = m;
+    else if (!m.isBot && !spectators.some((x) => x.uid === m.uid)) spectators.push(m);
+  }
+  return { ...t, seats, spectators };
+}
+
 /** المالك يغيّر لعبة الطاولة: تنتهي اللعبة الحالية، ويبقى الكل في أماكنهم للعبة الجديدة */
 export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): TableData {
   return {
-    ...t, kind, variant,
+    ...resizeSeats(t, seatCount(kind)), kind, variant,
     game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {}, hold: undefined,
     dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
   };
@@ -1234,7 +1256,7 @@ export async function pinnedPass(tableId: string, password: string): Promise<str
 export function emptyPinned(t: TableData): TableData {
   return {
     id: t.id, ownerUid: t.pinned!.owner, isPrivate: t.isPrivate, createdAt: t.createdAt, kind: t.kind, variant: t.variant,
-    seats: [null, null, null, null], spectators: [], paid: [], game: null, botCount: 0, pinned: t.pinned,
+    seats: emptySeats(t.kind), spectators: [], paid: [], game: null, botCount: 0, pinned: t.pinned,
     ...(t.turnLimit ? { turnLimit: t.turnLimit } : {}),
   };
 }
