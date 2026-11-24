@@ -276,7 +276,7 @@ function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
   const canDraw = s.phase === 'playing' && s.turn === me && s.step === 'draw';
   const stock = { count: s.stock.length, can: canDraw, text: `السحب: ${s.stock.length} ورقة${canDraw ? '، اضغط تسحب' : ''}` };
   const discard = { card: top ? face(top) : null, count: s.pile.length, can: canDraw && !!top, text: top ? `الأرض: ${cardName(top)}${canDraw ? '، اضغط تاخذها' : ''}` : 'الأرض فاضية' };
-  const b: CardsBoard = { title: `الجولة ${s.round}`, sub: `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`, tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
+  const b: CardsBoard = { title: '', sub: `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`, tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
   if (me >= 0 && s.phase === 'playing' && !s.opened[me]) {
     const v = pendingValue(s.turn === me ? s : { ...s, pending: [] });
     const took = s.turn === me && s.took !== null ? s.hands[me].find((c) => c.id === s.took) : null;
