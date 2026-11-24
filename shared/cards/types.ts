@@ -33,6 +33,8 @@ export interface CardsBoard {
   discard?: { card: CardFace | null; count: number; can: boolean; text: string };
   /** الكنكان: مجموع تنزيلك قبل الفتح */
   progress?: { value: number; need: number; text: string };
+  /** الشايب: أوراق اللي تسحب منه (مقلوبة): تضغط وحدة منها، والحركة draw:رقمها */
+  draw?: { seat: number; name: string; count: number };
   /** كل اللوحة بجملة وحدة لقارئ الشاشة */
   read: string;
 }

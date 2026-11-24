@@ -143,8 +143,9 @@ function ui(s: ShayebState, mySeat: number | null, names: string[]): CardsUi {
     buttons.push({ id: 'pair', label: 'ارمِ الزوج', primary: true, needsSelection: true });
     buttons.push({ id: 'ready', label: 'جاهز' });
   }
-  // أزرار ثابتة بعدد أوراق اللي قبلك: «ورقة 1 من 5»…
-  for (let i = 0; i < n; i++) buttons.push({ id: `draw:${i}`, label: `ورقة ${i + 1} من ${n}`, primary: true });
+  // السحب: أوراق اللي قبلك تطلع مقلوبة على الطاولة (board.draw) وتضغط وحدة منها. الأزرار باقية للنسخ القديمة
+  // من التطبيق بس (النسخ الجديدة تخفيها وترسم الأوراق)
+  for (let i = 0; i < n; i++) buttons.push({ id: `draw:${i}`, label: `كرت ${i + 1}`, primary: true });
   if (myTurn && s.step === 'act') {
     buttons.push({ id: 'pair', label: 'ارمِ الزوج', primary: true, needsSelection: true });
     buttons.push({ id: 'pass', label: 'مرّر الدور' });
@@ -167,6 +168,7 @@ function ui(s: ShayebState, mySeat: number | null, names: string[]): CardsUi {
     seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: playing && s.turn === x })),
     // آخر زوج انرمى فوق الكومة
     center: [],
+    ...(n ? { board: { title: '', draw: { seat: from, name: names[from], count: n }, read: `أوراق ${names[from]} مقلوبة، معه ${n}. اختر كرت من 1 إلى ${n}` } } : {}),
     piles: [{ id: 'stack', title: 'الأرض', text: s.pile.length ? `${pairs} ${pairs === 1 ? 'زوج' : 'أزواج'}، آخرها ${cardName(s.pile[s.pile.length - 2])} و${cardName(s.pile[s.pile.length - 1])}` : 'فاضية', cards: s.pile.slice(-12).map(face) }],
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: false })),
     select: true,
