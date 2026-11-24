@@ -24,8 +24,10 @@ export function cardsSig(state: unknown): string {
   return `${raw.length}:${h}`;
 }
 
-/** هل المستخدم من اللي يشوفون الألعاب التجريبية (القائمة: أسماء مفصولة بفاصلة، بدون فرق كبير/صغير) */
+/** هل المستخدم من اللي يشوفون الألعاب التجريبية (القائمة: أسماء مفصولة بفاصلة، بدون فرق كبير/صغير، أو «*» للكل) */
 export function isBetaUser(list: string | undefined, username: string): boolean {
+  // «*»: الألعاب مفتوحة للكل
+  if ((list ?? '').trim() === '*') return true;
   const u = username.trim().toLowerCase();
   return !!u && (list ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).includes(u);
 }

@@ -27,3 +27,11 @@ describe('لوحة الطاولة', () => {
     expect(b.progress?.need).toBe(51);
   });
 });
+
+import { isBetaUser } from './index';
+describe('فتح الألعاب', () => {
+  it('«*» يفتحها للكل', () => {
+    expect(isBetaUser('*', 'أي أحد')).toBe(true);
+    expect(isBetaUser('ياسر,خالد', 'محمد')).toBe(false);
+  });
+});
