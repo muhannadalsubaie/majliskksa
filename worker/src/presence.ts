@@ -11,11 +11,14 @@ import { Firestore } from './firestore';
 const STALE_MS = 45_000;
 /** نجمع التغييرات القريبة في رسالة وحدة (ما نرسل لكل دخول وطلوع لحاله) */
 const BATCH_MS = 1_500;
-/** فحص دوري للي انقطعوا بصمت */
-const SWEEP_MS = 30_000;
+/**
+ * فحص دوري للي انقطعوا بصمت (اللي يقفل التطبيق ينحسب فوراً). كل دقيقتين بدل 30 ثانية:
+ * الغرفة كانت تصحى طول الوقت وتاخذ ربع مدة التشغيل كلها عشان رقم المتصلين.
+ */
+const SWEEP_MS = 120_000;
 const MAX_LIST = 1000;
-/** فحص اللي اتصلوا عن طريق مركزهم (كل نسخ التطبيق): هل باقين متصلين؟ */
-const HUB_SWEEP_MS = 120_000;
+/** فحص اللي اتصلوا عن طريق مركزهم (كل نسخ التطبيق): هل باقين متصلين؟ (كل 5 دقايق) */
+const HUB_SWEEP_MS = 300_000;
 
 /** hidden: مشترك أخفى ظهوره — ينحسب في العدد، بس ما يطلع في قائمة المتصلين */
 interface Who { uid: string; name: string; at: number; hidden?: boolean }
@@ -114,7 +117,7 @@ export class Presence extends DurableObject<Env> {
   }
 
   async alarm() {
-    // كل دقيقتين: اللي اتصلوا عن طريق مركزهم، هل باقين متصلين؟ (لو انقطع نتهم بدون إغلاق)
+    // كل 5 دقايق: اللي اتصلوا عن طريق مركزهم، هل باقين متصلين؟ (لو انقطع نتهم بدون إغلاق)
     const lastSweep = (await this.ctx.storage.get<number>('hubSweep')) ?? 0;
     const m = await this.hubMap();
     if (Date.now() - lastSweep >= HUB_SWEEP_MS && Object.keys(m).length) {

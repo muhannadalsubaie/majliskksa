@@ -131,7 +131,7 @@ export interface HandRecord {
 
 const gameActive = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t);
 /** بدأت لعبة على الطاولة (حتى لو انتهت المباراة) */
-const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.cards);
+export const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.cards);
 
 /** انقطع اتصال لاعب جالس أثناء المباراة: نحجز مقعده */
 export function markAway(t: TableData, uid: string, now: number): TableData {

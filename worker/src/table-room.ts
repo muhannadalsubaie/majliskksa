@@ -8,7 +8,7 @@ import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
-  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved,
+  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame,
 } from '../../shared/table';
 import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
@@ -146,6 +146,11 @@ const BOTS_ALONE_GRACE_MS = 60_000;
  */
 const STALE_AFTER_MS = 25_000;
 /**
+ * خارج اللعب (صفحة الانتظار): فحص النبضات أبطأ عشان الطاولة تنام أكثر وتقل مدة تشغيلها.
+ * اللي يقفل التطبيق ينعلن فوراً زي قبل؛ هذا بس لمن انقطع نته بصمت.
+ */
+const STALE_AFTER_LOBBY_MS = 60_000;
+/**
  * فحص النبضات ما يكون كل كم ثانية: المنبه المتكرر يمنع الطاولة من النوم (السبات) فتُحسب مدة تشغيلها طول الوقت.
  * نضبط المنبه على أقدم نبضة + المهلة فقط، فتنام الطاولة بين الفحوص.
  */
@@ -215,7 +220,8 @@ export class TableRoom extends DurableObject<Env> {
     const out = `${new Date().toISOString()} t=${id} ${line}${t ? ` | ${stateSig(t)}` : ''}`;
     // الأسطر تتجمّع وتنرسل دفعة وحدة (بدل طلب لكل سطر يصحّي مكان الحفظ طول الوقت ويزيد مدة التشغيل)
     this.glBuf.push(out);
-    if (this.glBuf.length >= 60) this.glFlush();
+    // خارج اللعب الأسطر قليلة: ترسل فوراً بدل مؤقت يبقي الطاولة صاحية
+    if (this.glBuf.length >= 60 || !t || !hasGame(t)) this.glFlush();
     else if (!this.glTimer) this.glTimer = setTimeout(() => this.glFlush(), GL_FLUSH_MS);
   }
   private glBuf: string[] = [];
@@ -250,12 +256,18 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** اتصالات تنبض (نسخ التطبيق الجديدة) وانقطعت نبضتها */
+  /** مهلة النبضة: وقت اللعب سريعة، وفي الانتظار أبطأ */
+  private staleAfter(): number {
+    return this.table && hasGame(this.table) ? STALE_AFTER_MS : STALE_AFTER_LOBBY_MS;
+  }
+
   private staleSockets(): WebSocket[] {
     const now = Date.now();
+    const after = this.staleAfter();
     return this.ctx.getWebSockets().filter((w) => {
       if (w.readyState !== WebSocket.OPEN) return false;
       const beat = this.ctx.getWebSocketAutoResponseTimestamp(w)?.getTime();
-      return beat !== undefined && now - beat > STALE_AFTER_MS;
+      return beat !== undefined && now - beat > after;
     });
   }
 
@@ -267,7 +279,7 @@ export class TableRoom extends DurableObject<Env> {
       const beat = this.ctx.getWebSocketAutoResponseTimestamp(w)?.getTime();
       if (beat !== undefined && beat < oldest) oldest = beat;
     }
-    return Number.isFinite(oldest) ? Math.max(oldest + STALE_AFTER_MS + STALE_CHECK_MS, Date.now() + STALE_CHECK_MS) : null;
+    return Number.isFinite(oldest) ? Math.max(oldest + this.staleAfter() + STALE_CHECK_MS, Date.now() + STALE_CHECK_MS) : null;
   }
 
   /** نغلق الاتصالات الميتة ونعاملها كانقطاع (إعلان "انقطع اتصال فلان" ونغمته، وحجز المقعد...) */
@@ -677,7 +689,7 @@ export class TableRoom extends DurableObject<Env> {
     await this.schedule();
     // أول فحص للنبضات (الاتصال الجديد ما نبض بعد، فقد لا يكون في المنبه فحص)
     const next = await this.ctx.storage.getAlarm();
-    const firstCheck = Date.now() + STALE_AFTER_MS + STALE_CHECK_MS;
+    const firstCheck = Date.now() + this.staleAfter() + STALE_CHECK_MS;
     if (next === null || next > firstCheck) await this.ctx.storage.setAlarm(firstCheck);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
