@@ -248,3 +248,25 @@ describe('البلوت مع إعلان المشاريع يدوي', () => {
     expect(s.balootSeat).toBe(0);
   });
 });
+
+describe('فرش سرتين', () => {
+  it('الروبوت معه سرتين: يعلنهم ويفرش كل وحدة بأوراقها (مو نفس السرا مرتين)', () => {
+    let s = hokm([
+      'AH KH QH 9C 8C 7C 7D JD',
+      'JH 9H 7H AC JC AS 10S 8S',
+      '10H 8H KC 10C KS 9S AD 8D',
+      'QC QS JS 7S KD QD 10D 9D',
+    ], { manualProjects: true });
+    for (let i = 0; i < 80 && s.trickNo < 3 && s.phase === 'playing'; i++) {
+      const seat = s.turn as Seat;
+      const a = botAction(s, seat);
+      if (!a) break;
+      s = applyAction(s, a);
+    }
+    const mine = (s.qaidProjects ?? []).filter((p) => p.seat === 0);
+    expect(mine.map((p) => p.kind)).toEqual(['sira', 'sira']);
+    expect(mine.every((p) => p.shown && p.ok)).toBe(true);
+    const keys = mine.flatMap((p) => (p.cards ?? []).map((c) => c.rank + c.suit));
+    expect(new Set(keys).size).toBe(6);
+  });
+});

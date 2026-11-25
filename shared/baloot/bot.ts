@@ -631,7 +631,10 @@ export function botAction(s: GameState, seat: Seat, params: BotParams = DEFAULT_
     if (declarableKinds(s, seat).length && said.length < mine.length) return { type: 'declareKind', seat, kind: mine[said.length].kind };
     if (canShowProject(s, seat)) {
       const next = said.find((p) => !p.shown)!;
-      const proj = mine.find((p) => p.kind === next.kind) ?? mine[0];
+      // مشروع من نفس النوع ما انفرش قبل (معه سرتين: الثانية غير الأولى، مو نفس الأوراق مرتين)
+      const shown = said.filter((p) => p.shown).flatMap((p) => p.cards ?? []);
+      const fresh = (p: { cards: Card[] }) => !p.cards.some((c) => shown.some((u) => u.suit === c.suit && u.rank === c.rank));
+      const proj = mine.find((p) => p.kind === next.kind && fresh(p)) ?? mine.find(fresh) ?? mine[0];
       return { type: 'showProject', seat, cards: proj ? proj.cards : [s.initialHands[seat][0]] };
     }
   }

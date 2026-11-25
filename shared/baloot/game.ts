@@ -790,7 +790,9 @@ function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {
   // الفرش تلقائي: أوراق المشروع اللي أعلنه تنفرش لحالها (أعلن سرا ومعه خمسين = ينفرش سرا من الأكبر وينحسب سرا).
   // ما معه اللي أعلنه = مشروع غلط (بدون أوراق)
   const usedCards = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
-  const cards = picked.length ? picked : autoProjectCards(s.initialHands[seat], pending[0].kind, mode, usedCards) ?? [];
+  // أوراق انفرشت قبل ما تنفرش مرة ثانية (كان الروبوت يفرش نفس السرا مرتين): نتجاهل المختار وناخذ التلقائي
+  const reused = picked.some((c) => usedCards.some((u) => sameCard(u, c)));
+  const cards = picked.length && !reused ? picked : autoProjectCards(s.initialHands[seat], pending[0].kind, mode, usedCards) ?? [];
   const inHand = cards.length > 0 && cards.every((c) => s.initialHands[seat].some((x) => sameCard(x, c)))
     && new Set(cards.map((c) => c.rank + c.suit)).size === cards.length;
   const got = inHand ? projectFromCards(cards, mode) : null;
