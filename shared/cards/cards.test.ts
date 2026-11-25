@@ -107,10 +107,13 @@ describe('التريكس', () => {
     s = chooseContract(s, s.owner, 'trix');
     expect(trixLegal(s, s.owner).every((x) => x.r === 'J')).toBe(true);
   });
-  it('مجموع النقاط في كل مملكة صفر', () => {
+  it('مجموع النقاط في كل مملكة صفر (والدبل ينقص منه قيمة الورقة المدبلة بس)', () => {
     const { state } = simulate('trix', [0, 1, 2, 3], 9);
     const sc = (state as { scores: number[] }).scores;
-    expect(sc.reduce((a, b) => a + b, 0)).toBe(0);
+    const total = sc.reduce((a, b) => a + b, 0);
+    // بدون دبل صفر بالضبط. كل ورقة مدبلة تنقص المجموع بقيمتها (بنت 25، شايب الهاص 75)
+    expect(total).toBeLessThanOrEqual(0);
+    expect(total % 25).toBe(0);
   });
 });
 

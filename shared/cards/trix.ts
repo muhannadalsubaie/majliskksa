@@ -19,6 +19,9 @@ export const contractsOf = (s: { complex?: boolean }) => (s.complex ? COMPLEX_CO
 const isKingH = (c: Pick<Card, 'r' | 's'>) => c.r === 'K' && c.s === 'H';
 /** ورقة تنفع للدبل في الكمبلكس: شايب الهاص أو بنت */
 const doubleable = (c: Pick<Card, 'r' | 's'>) => isKingH(c) || c.r === 'Q';
+/** اللي ينفع يندبل في العقد: الكمبلكس شايب الهاص والبنات، شايب الهاص الشايب بس، والبنات البنات بس */
+const canDouble = (contract: Contract | null, c: Pick<Card, 'r' | 's'>) =>
+  contract === 'complex' ? doubleable(c) : contract === 'king' ? isKingH(c) : contract === 'queens' ? c.r === 'Q' : false;
 const baseOf = (c: Pick<Card, 'r' | 's'>) => (isKingH(c) ? 75 : 25);
 const TRIX_POINTS = [200, 150, 100, 50];
 
@@ -81,9 +84,9 @@ export function chooseContract(s: TrixState, seat: number, c: Contract): TrixSta
   if (s.phase !== 'choose' || seat !== s.owner) fail('صاحب المملكة يختار');
   if (!contractsOf(s).includes(c) || s.used.includes(c)) fail('العقد انلعب في هالمملكة');
   const base: TrixState = { ...s, contract: c, phase: 'playing', turn: s.owner, used: [...s.used, c], doubles: [], pendingDouble: [] };
-  if (c !== 'complex') return base;
-  // الكمبلكس: اللي معه شايب الهاص أو بنت يقرر الدبل أول
-  const pending = [0, 1, 2, 3].filter((x) => s.hands[x].some(doubleable));
+  if (c !== 'complex' && c !== 'king' && c !== 'queens') return base;
+  // الدبل قبل أول ورقة: الكمبلكس (شايب الهاص والبنات)، وشايب الهاص (الشايب)، والبنات (البنات)
+  const pending = [0, 1, 2, 3].filter((x) => s.hands[x].some((k) => canDouble(c, k)));
   return pending.length ? { ...base, phase: 'double', pendingDouble: pending } : base;
 }
 
@@ -91,7 +94,7 @@ export function chooseContract(s: TrixState, seat: number, c: Contract): TrixSta
 export function doubleCard(s: TrixState, seat: number, id: number): TrixState {
   if (s.phase !== 'double' || !(s.pendingDouble ?? []).includes(seat)) fail('مو وقت الدبل');
   const card = s.hands[seat].find((c) => c.id === id);
-  if (!card || !doubleable(card)) fail('تدبل شايب الهاص أو بنت بس');
+  if (!card || !canDouble(s.contract, card)) fail(s.contract === 'king' ? 'تدبل شايب الهاص بس' : s.contract === 'queens' ? 'تدبل البنات بس' : 'تدبل شايب الهاص أو بنت بس');
   if ((s.doubles ?? []).some((d) => d.card.id === id)) fail('مدبلة خلاص');
   return { ...s, doubles: [...(s.doubles ?? []), { seat, card: card! }] };
 }
@@ -146,10 +149,10 @@ function trickDealDone(s: TrixState): boolean {
 const sameTeam = (s: TrixState, a: number, b: number) => !!s.teams && a % 2 === b % 2;
 /** نقاط الكمبلكس: الأكلات والديمن والبنات وشايب الهاص، والمدبلة مضاعفة (وصاحبها ياخذ نقاط لو أكلها خصم) */
 function complexPoints(s: TrixState): number[] {
-  const pts = [0, 1, 2, 3].map((x) => -15 * s.tricksWon[x] - 10 * s.taken[x].filter((c) => c.s === 'D').length);
+  const pts = s.contract === 'complex' ? [0, 1, 2, 3].map((x) => -15 * s.tricksWon[x] - 10 * s.taken[x].filter((c) => c.s === 'D').length) : [0, 0, 0, 0];
   for (let x = 0; x < 4; x++) {
     for (const c of s.taken[x]) {
-      if (!doubleable(c)) continue;
+      if (!canDouble(s.contract, c)) continue;
       const base = baseOf(c);
       const d = (s.doubles ?? []).find((y) => y.card.id === c.id);
       if (!d) { pts[x] -= base; continue; }
@@ -171,7 +174,7 @@ function trickPoints(s: TrixState): number[] {
       case 'ltoosh': return -15 * s.tricksWon[x];
       default: return 0;
     }
-  }).map((v, x) => (s.contract === 'complex' ? complexPoints(s)[x] : v));
+  }).map((v, x) => (s.contract === 'complex' || s.contract === 'king' || s.contract === 'queens' ? complexPoints(s)[x] : v));
 }
 
 function endDeal(s: TrixState, points: number[]): TrixState {
@@ -246,7 +249,7 @@ function botAction(s: TrixState, seat: number): CardAction | null {
   if (s.phase === 'double') {
     if (!(s.pendingDouble ?? []).includes(seat)) return null;
     const h = s.hands[seat];
-    const safe = h.filter(doubleable).find((c) => h.filter((x) => x.s === c.s).length >= (isKingH(c) ? 5 : 4) && !(s.doubles ?? []).some((d) => d.card.id === c.id));
+    const safe = h.filter((k) => canDouble(s.contract, k)).find((c) => h.filter((x) => x.s === c.s).length >= (isKingH(c) ? 5 : 4) && !(s.doubles ?? []).some((d) => d.card.id === c.id));
     return safe ? { op: 'button', id: `double:${safe.id}` } : { op: 'button', id: 'double:done' };
   }
   if (s.turn !== seat) return null;
@@ -308,8 +311,9 @@ function seatNote(s: TrixState, x: number): string {
   if (s.phase === 'double') return (s.pendingDouble ?? []).includes(x) ? 'يقرر الدبل' : (s.doubles ?? []).some((d) => d.seat === x) ? 'دبّل ×2' : '';
   switch (s.contract) {
     case 'complex': { const v = complexPoints(s)[x]; return v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}` : ''; }
-    case 'king': return hasKing(s, x) ? 'أكل الشايب −75' : x === s.owner ? 'المملكة' : '';
-    case 'queens': { const n = qCount(s, x); return n ? `${n === 1 ? 'بنت' : n === 2 ? 'بنتين' : `${n} بنات`} −${n * 25}` : ''; }
+    // شايب الهاص والبنات: النقاط مع الدبل (المدبلة ×2، وصاحبها ياخذ لو أكلها خصم)
+    case 'king': { const v = complexPoints(s)[x]; return hasKing(s, x) ? `أكل الشايب −${Math.abs(v)}` : v > 0 ? `+${v}` : x === s.owner ? 'المملكة' : ''; }
+    case 'queens': { const n = qCount(s, x); const v = complexPoints(s)[x]; return n ? `${n === 1 ? 'بنت' : n === 2 ? 'بنتين' : `${n} بنات`} ${v >= 0 ? '+' : '−'}${Math.abs(v)}` : v > 0 ? `+${v}` : ''; }
     case 'diamonds': { const n = dCount(s, x); return n ? `${n} ديمن −${n * 10}` : ''; }
     case 'ltoosh': { const n = s.tricksWon[x]; return n ? `${'●'.repeat(Math.min(n, 6))}${n > 6 ? '+' : ''} −${n * 15}` : ''; }
     case 'trix': { const k = s.finished.indexOf(x); return k >= 0 ? `${ORD[k]} +${TRIX_POINTS[k]}` : ''; }
@@ -344,13 +348,15 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
   }
   if (c === 'king') {
     const by = whoTook('K', 'H');
-    b.marks = [{ card: { id: -100, r: 'K', s: 'H' }, by }];
-    b.read = by ? `شايب الهاص أكله ${by}، عليه 75` : 'شايب الهاص لسا ما انلعب';
+    b.marks = [{ card: { id: -100, r: 'K', s: 'H' }, by, doubled: (s.doubles ?? []).some((d) => isKingH(d.card)) }];
+    const dk = (s.doubles ?? []).find((d) => isKingH(d.card));
+    b.read = `${dk ? `${names[dk.seat]} دبّل شايب الهاص. ` : ''}${by ? `شايب الهاص أكله ${by}، عليه ${dk ? 150 : 75}` : 'شايب الهاص لسا ما انلعب'}`;
   } else if (c === 'queens') {
-    b.marks = (['S', 'H', 'D', 'C'] as Suit[]).map((su, k) => ({ card: { id: -110 - k, r: 'Q', s: su }, by: whoTook('Q', su) }));
+    b.marks = (['S', 'H', 'D', 'C'] as Suit[]).map((su, k) => ({ card: { id: -110 - k, r: 'Q', s: su }, by: whoTook('Q', su), doubled: (s.doubles ?? []).some((d) => d.card.r === 'Q' && d.card.s === su) }));
     const rest = b.marks.filter((m) => !m.by).map((m) => SUIT_NAMES[m.card.s]);
     const took = [0, 1, 2, 3].filter((x) => qCount(s, x)).map((x) => `${names[x]} ${qCount(s, x)}`);
-    b.read = `${rest.length ? `باقي بنت ${rest.join(' و')}` : 'انأكلت البنات كلها'}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
+    const dq = (s.doubles ?? []).filter((d) => d.card.r === 'Q').map((d) => `${names[d.seat]} دبّل ${cardName(d.card)}`);
+    b.read = `${dq.length ? dq.join('، ') + '. ' : ''}${rest.length ? `باقي بنت ${rest.join(' و')}` : 'انأكلت البنات كلها'}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
   } else if (c === 'diamonds') {
     const gone = s.taken.flat().filter((k) => k.s === 'D').length;
     b.counter = `الديمن الباقي: ${13 - gone} من 13`;
@@ -389,7 +395,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   const buttons: CardsUi['buttons'] = [];
   // الدبل: زر لكل ورقة تنفع (شايب الهاص أو بنت) ما دبلتها بعد، وزر «تم»
   if (myDouble) {
-    for (const c of sortHand(s.hands[me]).filter(doubleable)) {
+    for (const c of sortHand(s.hands[me]).filter((k) => canDouble(s.contract, k))) {
       if (!(s.doubles ?? []).some((d) => d.card.id === c.id)) buttons.push({ id: `double:${c.id}`, label: `دبّل ${cardName(c)}`, primary: true });
     }
     buttons.push({ id: 'double:done', label: (s.doubles ?? []).some((d) => d.seat === me) ? 'خلصت الدبل' : 'بدون دبل' });
@@ -405,7 +411,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   return {
     game: 'trix',
     myTurn,
-    prompt: !myTurn ? '' : myDouble ? 'كمبلكس: تقدر تدبل شايب الهاص أو البنات اللي معك، أو بدون دبل'
+    prompt: !myTurn ? '' : myDouble ? `${CONTRACT_NAMES[s.contract!]}: تقدر تدبل ${s.contract === 'king' ? 'شايب الهاص' : s.contract === 'queens' ? 'البنات اللي معك' : 'شايب الهاص أو البنات اللي معك'}، أو بدون دبل`
       : s.phase === 'choose' ? 'مملكتك: اختر العقد' : s.contract === 'trix' && !legal.length ? 'دورك، ما عندك ورقة تنزل: باس' : 'دورك',
     status,
     // فرق: مجموع كل فريق (ونقاط كل لاعب تحت اسمه في الملاحظة)

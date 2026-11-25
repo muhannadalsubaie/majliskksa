@@ -98,3 +98,42 @@ describe('التريكس كمبلكس', () => {
     expect(ui.seats[0].note).toContain('+25');
   });
 });
+
+describe('الدبل في التريكس العادي', () => {
+  it('شايب الهاص والبنات فيها دبل، والديمن ما فيه', async () => {
+    const t = await import('./trix');
+    const rng = seededRng(8);
+    const s0 = t.newTrix(rng);
+    const k = t.chooseContract(s0, s0.owner, 'king');
+    expect(k.phase).toBe('double');
+    expect(k.pendingDouble!.length).toBe(1);
+    const q = t.chooseContract(s0, s0.owner, 'queens');
+    expect(q.phase).toBe('double');
+    expect(t.chooseContract(s0, s0.owner, 'diamonds').phase).toBe('playing');
+    // اللي معه الشايب يدبله، وخصم ياكله: −150 عليه و+75 لصاحب الدبل
+    const holder = k.pendingDouble![0];
+    const kh = k.hands[holder].find((c) => c.r === 'K' && c.s === 'H')!;
+    let d = t.doubleCard(k, holder, kh.id);
+    d = t.doneDouble(d, holder);
+    expect(d.phase).toBe('playing');
+    const other = (holder + 1) % 4;
+    const fake = { ...d, taken: d.taken.map((x, i) => (i === other ? [kh] : x)) };
+    const ui = t.trixEngine.ui(fake, 0, names);
+    expect(ui.seats[other].note).toContain('150');
+    expect(ui.seats[holder].note).toContain('+75');
+  });
+  it('لعبة عادية كاملة بالدبل تخلص', () => {
+    const rng = seededRng(41);
+    const e = CARD_ENGINES.trix;
+    let s = e.newGame(rng, [0, 1, 2, 3], names, {}).state as import('./trix').TrixState;
+    for (let i = 0; i < 30000 && !e.over(s); i++) {
+      const w = e.waiting?.(s) ?? [];
+      if (w.length) { s = e.apply(s, w[0], e.bot(s, w[0], rng)!, rng, names).state as typeof s; continue; }
+      const turn = e.turn(s);
+      if (turn === null) { s = e.auto(s, rng, names).state as typeof s; continue; }
+      s = e.apply(s, turn, e.bot(s, turn, rng)!, rng, names).state as typeof s;
+    }
+    expect(e.over(s)).toBe(true);
+    expect(s.deals).toBe(20);
+  });
+});
