@@ -295,6 +295,14 @@ export class UserHub extends DurableObject<Env> {
     return ids;
   }
 
+  /** مرة وحدة بس (حساب المطور بعد التحديث): يمسح الصداقات والطلبات، ويرجع null لو انمسحت قبل */
+  async clearFriendsOnce(): Promise<string[] | null> {
+    if (await this.ctx.storage.get<boolean>('devFriendsCleared')) return null;
+    const ids = await this.clearFriends();
+    await this.ctx.storage.put('devFriendsCleared', true);
+    return ids;
+  }
+
   async removeFriend(uid: string): Promise<void> {
     const friends = await this.map('friends');
     delete friends[uid];

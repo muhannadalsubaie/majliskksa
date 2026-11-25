@@ -549,6 +549,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return entry?.uid ? { uid: String(entry.uid), username: String(entry.username) } : null;
     };
 
+    // حساب المطور: صداقاته القديمة كلها تنلغي مرة وحدة (من الطرفين) أول ما يفتح التطبيق أو الأصدقاء بعد التحديث
+    const devCleanup = async () => {
+      const name = await usernameOf(user.uid).catch(() => '');
+      if (!name || !DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name))) return;
+      const ids = await hub(user.uid).clearFriendsOnce();
+      if (ids?.length) await Promise.all(ids.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
+    };
+    if (pathname === '/friends/list' && request.method === 'POST') await devCleanup();
     if (pathname === '/friends/list' && request.method === 'POST') {
       const state = await hub(user.uid).getState();
       // الصديق المتصل وفي طاولة: نرسل الطاولة (يدخلها صاحبه بالضغط المطوّل على اسمه)
@@ -754,6 +762,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // ───── إعلان المطور: رسالة توصل لكل مستخدمي التطبيق مرة وحدة (بدون رد ولا تفاعل) ─────
     const announceHub = () => env.HUBS.get(env.HUBS.idFromName('__announce__'));
     if (pathname === '/me/announce' && request.method === 'GET') {
+      await devCleanup();
       return json({ announce: await announceHub().getAnnounce(), dev: await isDev() });
     }
     if (pathname === '/admin/announce' && request.method === 'POST') {
