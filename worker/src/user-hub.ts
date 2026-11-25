@@ -287,6 +287,14 @@ export class UserHub extends DurableObject<Env> {
     return Object.keys(await this.map('friends'));
   }
 
+  /** يمسح كل الأصدقاء والطلبات الواصلة (حساب المطور)، ويرجع معرّفات الأصدقاء عشان ينحذف من عندهم */
+  async clearFriends(): Promise<string[]> {
+    const ids = Object.keys(await this.map('friends'));
+    await this.ctx.storage.put({ friends: {}, requests: {} });
+    await this.push();
+    return ids;
+  }
+
   async removeFriend(uid: string): Promise<void> {
     const friends = await this.map('friends');
     delete friends[uid];

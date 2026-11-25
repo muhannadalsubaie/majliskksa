@@ -595,6 +595,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (await hub(user.uid).isFriend(target.uid)) return json({ error: 'already-friends' }, 400);
       const myName = await usernameOf(user.uid);
       if (!myName) return json({ error: 'no-username' }, 400);
+      // حساب المطور: ما يستقبل طلبات صداقة، وهو اللي يضيف (يصير صديق على طول بدون طلب)
+      const isDevName = (n: string) => DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(n));
+      if (isDevName(target.username)) return json({ error: 'requests-off' }, 403);
+      if (isDevName(myName)) {
+        await hub(user.uid).addFriend(target);
+        await hub(target.uid).addFriend({ uid: user.uid, username: myName }, `أضافك ${myName} لأصدقائه`);
+        return json({ ok: true, friends: true });
+      }
       // إن كان أرسل لي طلباً من قبل: نصبح أصدقاء مباشرة
       if (await hub(user.uid).hasRequestFrom(target.uid)) {
         await hub(user.uid).addFriend(target);
@@ -758,6 +766,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
       await announceHub().setAnnounce(a);
       await env.PRESENCE.get(env.PRESENCE.idFromName('global')).announce(a).catch(() => {});
       return json({ ok: true, id: a.id });
+    }
+    // حساب المطور: يلغي كل صداقاته (من عنده ومن عندهم) والطلبات الواصلة له
+    if (pathname === '/admin/clear-friends' && request.method === 'POST') {
+      if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+      const ids = await hub(user.uid).clearFriends();
+      await Promise.all(ids.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
+      return json({ ok: true, removed: ids.length });
     }
     if (pathname === '/support/create' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { kind?: unknown; text?: unknown; images?: unknown };
