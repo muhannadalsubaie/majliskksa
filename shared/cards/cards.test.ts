@@ -113,7 +113,7 @@ describe('التريكس', () => {
     const total = sc.reduce((a, b) => a + b, 0);
     // بدون دبل صفر بالضبط. كل ورقة مدبلة تنقص المجموع بقيمتها (بنت 25، شايب الهاص 75)
     expect(total).toBeLessThanOrEqual(0);
-    expect(total % 25).toBe(0);
+    expect(Math.abs(total % 25)).toBe(0);
   });
 });
 
