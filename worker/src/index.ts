@@ -743,6 +743,22 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const name = await usernameOf(user.uid).catch(() => '');
       return !!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
     };
+    // ───── إعلان المطور: رسالة توصل لكل مستخدمي التطبيق مرة وحدة (بدون رد ولا تفاعل) ─────
+    const announceHub = () => env.HUBS.get(env.HUBS.idFromName('__announce__'));
+    if (pathname === '/me/announce' && request.method === 'GET') {
+      return json({ announce: await announceHub().getAnnounce(), dev: await isDev() });
+    }
+    if (pathname === '/admin/announce' && request.method === 'POST') {
+      if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+      const b = await body();
+      const text = typeof b.text === 'string' ? b.text.trim().slice(0, 1000) : '';
+      // نص فاضي: يمسح الإعلان (ما يطلع لأحد بعدها)
+      if (!text) { await announceHub().setAnnounce(null); return json({ ok: true, cleared: true }); }
+      const a = { id: Date.now(), text };
+      await announceHub().setAnnounce(a);
+      await env.PRESENCE.get(env.PRESENCE.idFromName('global')).announce(a).catch(() => {});
+      return json({ ok: true, id: a.id });
+    }
     if (pathname === '/support/create' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { kind?: unknown; text?: unknown; images?: unknown };
       const kind = b.kind === 'complaint' ? 'complaint' : 'question';

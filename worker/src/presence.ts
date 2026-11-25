@@ -151,6 +151,12 @@ export class Presence extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
+  /** إعلان المطور: يوصل الحين لكل اللي فاتحين التطبيق (واللي مو فاتحين يجيهم أول ما يفتحون من /me/announce) */
+  async announce(a: { id: number; text: string }) {
+    const msg = JSON.stringify({ type: 'announce', id: a.id, text: a.text });
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }
+  }
+
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (raw === 'ping') { ws.send('pong'); return; }
     let msg: { type?: string };

@@ -503,6 +503,11 @@ export class UserHub extends DurableObject<Env> {
   }
 
   async getNote(): Promise<string> { return (await this.ctx.storage.get<string>('note')) ?? ''; }
+  /** إعلان المطور الحالي (مركز '__announce__'): رقمه يتغير مع كل إعلان، فكل جهاز يعرضه مرة وحدة */
+  async setAnnounce(a: { id: number; text: string } | null): Promise<void> {
+    if (a) await this.ctx.storage.put('announce', a); else await this.ctx.storage.delete('announce');
+  }
+  async getAnnounce(): Promise<{ id: number; text: string } | null> { return (await this.ctx.storage.get<{ id: number; text: string }>('announce')) ?? null; }
   /** سجل تشخيص: آخر 80 سطر */
   async appendNote(line: string): Promise<void> {
     const lines = ((await this.ctx.storage.get<string>('note')) ?? '').split('\n').filter(Boolean);
