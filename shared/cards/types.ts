@@ -25,7 +25,7 @@ export interface CardsBoard {
   /** عداد صغير على الطاولة (الديمن الباقي، رقم الأكلة) */
   counter?: string;
   /** الأوراق الخطرة في العقد (شايب الهاص، البنات): مين أكلها */
-  marks?: { card: CardFace; by: string | null }[];
+  marks?: { card: CardFace; by: string | null; doubled?: boolean }[];
   /** صفوف التركس على الطاولة: الأوراق النازلة، والورقة اللي تنزل بعدها تحت وفوق (وهل معك) */
   rows?: { id: string; title: string; text: string; cards: CardFace[]; low: string | null; high: string | null; lowMine: boolean; highMine: boolean }[];
   /** الكنكان: كومة السحب وكومة الأرض (can = تقدر تسحب منها الحين) */

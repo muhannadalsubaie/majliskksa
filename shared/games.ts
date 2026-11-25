@@ -25,18 +25,19 @@ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
-export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200';
+export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number) =>
-  GAME_NAMES[kind] + (kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : (kind === 'ludo' || kind === 'trix') && variant === 'teams' ? ' فرق'
+  GAME_NAMES[kind] + (kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
+    : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
     : kind === 'domino' ? ` ${target ?? dominoTarget(variant)}` : '');
 /** هدف مباراة الدومينو: 100 أو 150 أو 200 */
 export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150 : variant === 't200' ? 200 : 100);
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
-  tarneeb: ['classic'], trix: ['classic', 'teams'], konkan: ['classic'], shayeb: ['classic'],
+  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic'], shayeb: ['classic'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
@@ -60,7 +61,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
   const kind = kindOf(t);
   if (isCardKind(kind)) {
     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' });
+    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams' });
     return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
   }
   if (kindOf(t) === 'domino') {

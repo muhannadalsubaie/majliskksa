@@ -38,6 +38,7 @@ function trix(b: TrixState | null, a: TrixState, act: CardAction | null): { keys
   const keys: string[] = [];
   if (a.phase === 'choose' && (!b || b.phase !== 'choose')) keys.push(...DEAL);
   if (act?.op === 'button' && act.id.startsWith('contract:')) keys.push('c-contract');
+  if (act?.op === 'button' && act.id.startsWith('double:') && act.id !== 'double:done') keys.push('c-bid');
   if (act?.op === 'button' && act.id === 'pass') keys.push('c-pass');
   if (act?.op === 'card' && b) {
     // التركس: الورق يتصف في صفوف على الطاولة

@@ -583,7 +583,14 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
 export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
   const kind = t.kind ?? 'baloot';
-  if ((kind === 'ludo' || kind === 'trix') && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+  if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+  // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
+  if (kind === 'trix' && (typeof o.teams === 'boolean' || typeof o.complex === 'boolean')) {
+    const cur = gameOptions(t);
+    const teams = typeof o.teams === 'boolean' ? o.teams : cur.teams;
+    const complex = typeof o.complex === 'boolean' ? o.complex : cur.complex;
+    return { ...t, variant: complex ? (teams ? 'cteams' : 'complex') : (teams ? 'teams' : 'classic') };
+  }
   if (kind === 'jackaroo' && typeof o.complex === 'boolean') return { ...t, variant: o.complex ? 'complex' : 'classic' };
   if (kind === 'domino') {
     let next = t;
@@ -598,8 +605,8 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
 export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
   const kind = t.kind ?? 'baloot';
   return {
-    teams: kind === 'ludo' || kind === 'trix' ? t.variant === 'teams' : kind === 'domino' ? t.dominoTeams !== false : true,
-    complex: t.variant === 'complex',
+    teams: kind === 'ludo' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
+    complex: t.variant === 'complex' || t.variant === 'cteams',
     target: t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
   };
 }

@@ -54,3 +54,47 @@ describe('التريكس فرق', () => {
     expect([0, 1]).toContain(s.winner);
   });
 });
+
+describe('التريكس كمبلكس', () => {
+  const play = (teams: boolean, seed: number) => {
+    const rng = seededRng(seed);
+    const e = CARD_ENGINES.trix;
+    let s = e.newGame(rng, [0, 1, 2, 3], names, { teams, complex: true }).state as import('./trix').TrixState;
+    let doubled = 0;
+    for (let i = 0; i < 20000 && !e.over(s); i++) {
+      const waiting = e.waiting?.(s) ?? [];
+      if (waiting.length) {
+        const a = e.bot(s, waiting[0], rng)!;
+        if (a.op === 'button' && a.id !== 'double:done') doubled++;
+        s = e.apply(s, waiting[0], a, rng, names).state as typeof s; continue;
+      }
+      const turn = e.turn(s);
+      if (turn === null) { s = e.auto(s, rng, names).state as typeof s; continue; }
+      s = e.apply(s, turn, e.bot(s, turn, rng)!, rng, names).state as typeof s;
+    }
+    return { s, doubled };
+  };
+  it('مملكة فيها عقدين، 8 توزيعات، واللعبة تخلص', () => {
+    const { s } = play(false, 31);
+    expect(CARD_ENGINES.trix.over(s)).toBe(true);
+    expect(s.deals).toBe(8);
+  });
+  it('فرق مع كمبلكس تخلص والفائز فريق', () => {
+    const { s } = play(true, 32);
+    expect(s.deals).toBe(8);
+    expect([0, 1]).toContain(s.winner);
+  });
+  it('الدبل: المدبلة ضعف على اللي ياكلها وصاحبها ياخذ', async () => {
+    const t = await import('./trix');
+    const rng = seededRng(5);
+    let s = t.newTrix(rng, false, true);
+    s = t.chooseContract(s, s.owner, 'complex');
+    expect(s.phase === 'double' || s.phase === 'playing').toBe(true);
+    // نحط يدوياً: اللاعب 0 دبّل بنت، واللاعب 1 أكلها
+    const q = { id: 999, r: 'Q' as const, s: 'S' as const };
+    const fake = { ...s, phase: 'playing' as const, doubles: [{ seat: 0, card: q }], taken: [[], [q], [], []], tricksWon: [0, 1, 0, 0], contract: 'complex' as const };
+    const ui = t.trixEngine.ui(fake, 1, names);
+    expect(ui.seats[1].note).toContain('65'); // −15 أكلة −50 بنت مدبلة
+    expect(ui.seats[0].note).toContain('+25');
+  });
+});
