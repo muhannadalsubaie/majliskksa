@@ -35,3 +35,22 @@ describe('فتح الألعاب', () => {
     expect(isBetaUser('ياسر,خالد', 'محمد')).toBe(false);
   });
 });
+
+import { CARD_ENGINES } from './index';
+describe('التريكس فرق', () => {
+  it('النقاط تنجمع للفريق والفائز فريق', () => {
+    const rng = seededRng(21);
+    const e = CARD_ENGINES.trix;
+    let s = e.newGame(rng, [0, 1, 2, 3], names, { teams: true }).state as import('./trix').TrixState;
+    expect(s.teams).toBe(true);
+    for (let i = 0; i < 20000 && !e.over(s); i++) {
+      const turn = e.turn(s);
+      if (turn === null) { s = e.auto(s, rng, names).state as typeof s; continue; }
+      s = e.apply(s, turn, e.bot(s, turn, rng)!, rng, names).state as typeof s;
+    }
+    expect(e.over(s)).toBe(true);
+    const ui = e.ui(s, 0, names);
+    expect(ui.scores.length).toBe(2);
+    expect([0, 1]).toContain(s.winner);
+  });
+});

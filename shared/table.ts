@@ -583,7 +583,7 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
 export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
   const kind = t.kind ?? 'baloot';
-  if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+  if ((kind === 'ludo' || kind === 'trix') && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   if (kind === 'jackaroo' && typeof o.complex === 'boolean') return { ...t, variant: o.complex ? 'complex' : 'classic' };
   if (kind === 'domino') {
     let next = t;
@@ -598,7 +598,7 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
 export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
   const kind = t.kind ?? 'baloot';
   return {
-    teams: kind === 'ludo' ? t.variant === 'teams' : kind === 'domino' ? t.dominoTeams !== false : true,
+    teams: kind === 'ludo' || kind === 'trix' ? t.variant === 'teams' : kind === 'domino' ? t.dominoTeams !== false : true,
     complex: t.variant === 'complex',
     target: t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
   };

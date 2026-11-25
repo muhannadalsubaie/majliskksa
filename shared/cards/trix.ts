@@ -37,9 +37,14 @@ export interface TrixState {
   dealPoints: number[] | null;
   deals: number;
   winner: number | null;
+  /** فرق: 0 و2 ضد 1 و3، نقاط الشريكين تنجمع (والفائز فريق) */
+  teams?: boolean;
 }
 
 const next = (x: number) => (x + 1) % 4;
+const teamTitle = (names: string[], team: number) => `فريق ${names[team]} و${names[team + 2]}`;
+/** اسم الفائز: لاعب، أو فريق في نسخة الفرق */
+const winnerName = (s: TrixState, names: string[]) => (s.teams ? teamTitle(names, s.winner ?? 0) : names[s.winner ?? 0]);
 const J = RANKS.indexOf('J');
 const emptyRows = (): TrixState['rows'] => ({ S: null, H: null, D: null, C: null, X: null } as TrixState['rows']);
 
@@ -48,13 +53,13 @@ function dealHands(rng: Rng): Card[][] {
   return [0, 1, 2, 3].map((i) => deck.slice(i * 13, i * 13 + 13));
 }
 
-export function newTrix(rng: Rng): TrixState {
+export function newTrix(rng: Rng, teams = false): TrixState {
   const hands = dealHands(rng);
   const owner = hands.findIndex((h) => h.some((c) => c.r === '7' && c.s === 'H'));
   return {
     hands, owner, kingdom: 0, used: [], contract: null, phase: 'choose', turn: owner, trick: [], lastTrick: null,
     taken: [[], [], [], []], tricksWon: [0, 0, 0, 0], rows: emptyRows(), finished: [], scores: [0, 0, 0, 0],
-    dealPoints: null, deals: 0, winner: null,
+    dealPoints: null, deals: 0, winner: null, ...(teams ? { teams: true } : {}),
   };
 }
 
@@ -121,6 +126,8 @@ function endDeal(s: TrixState, points: number[]): TrixState {
   const scores = s.scores.map((v, i) => v + points[i]);
   const deals = s.deals + 1;
   if (deals >= 20) {
+    // فرق: الفائز الفريق الأعلى مجموع (winner = رقم الفريق 0 أو 1)
+    if (s.teams) return { ...s, scores, dealPoints: points, deals, phase: 'over', winner: scores[0] + scores[2] >= scores[1] + scores[3] ? 0 : 1 };
     const best = Math.max(...scores);
     return { ...s, scores, dealPoints: points, deals, phase: 'over', winner: scores.indexOf(best) };
   }
@@ -310,14 +317,16 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   const suits: Suit[] = ['S', 'H', 'D', 'C'];
   const status = `مملكة ${names[s.owner]} (${s.kingdom + 1} من 4)${s.contract ? `، ${CONTRACT_NAMES[s.contract]}` : '، يختار العقد'}`;
   const note = (x: number) => seatNote(s, x);
-  const turnText = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}` : s.phase === 'dealOver' ? 'انتهت التوزيعة'
+  const turnText = s.phase === 'over' ? `انتهت، فاز ${winnerName(s, names)}` : s.phase === 'dealOver' ? 'انتهت التوزيعة'
     : s.phase === 'choose' ? `${s.owner === me ? 'دورك' : names[s.owner]} يختار العقد` : s.turn === me ? 'دورك' : `دور ${names[s.turn]}`;
   return {
     game: 'trix',
     myTurn,
     prompt: !myTurn ? '' : s.phase === 'choose' ? 'مملكتك: اختر العقد' : s.contract === 'trix' && !legal.length ? 'دورك، ما عندك ورقة تنزل: باس' : 'دورك',
     status,
-    scores: [0, 1, 2, 3].map((x) => ({ name: names[x], value: s.scores[x] })),
+    // فرق: مجموع كل فريق (ونقاط كل لاعب تحت اسمه في الملاحظة)
+    scores: s.teams ? [0, 1].map((t) => ({ name: teamTitle(names, t), value: s.scores[t] + s.scores[t + 2] }))
+      : [0, 1, 2, 3].map((x) => ({ name: names[x], value: s.scores[x] })),
     seats: [0, 1, 2, 3].map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.turn === x && (s.phase === 'choose' || s.phase === 'playing') })),
     center: s.contract === 'trix' ? [] : (s.trick.length ? s.trick : s.lastTrick ?? []).map((p) => ({ seat: p.seat, card: face(p.card) })),
     centerDone: s.contract !== 'trix' && !s.trick.length && !!s.lastTrick,
@@ -329,7 +338,8 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     buttons,
     reads: {
       up: turnText,
-      down: `النقاط: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`,
+      down: s.teams ? `النقاط: ${[0, 1].map((t) => `${teamTitle(names, t)} ${s.scores[t] + s.scores[t + 2]}`).join('، ')}`
+        : `النقاط: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`,
       left: s.contract === 'trix' ? board(s, me, names).read
         : s.trick.length ? s.trick.map((p) => `${names[p.seat]}: ${cardName(p.card)}`).join('، ') : 'ما فيه ورق على الأرض',
       right: `${status}. العقود الباقية: ${CONTRACTS.filter((c) => !s.used.includes(c)).map((c) => CONTRACT_NAMES[c]).join('، ') || 'ما بقى'}`,
@@ -350,8 +360,9 @@ function events(before: TrixState, after: TrixState, seat: number, a: CardAction
   }
   if (after.dealPoints && after.dealPoints !== before.dealPoints) {
     out.push(`انتهى ${CONTRACT_NAMES[before.contract!]}: ${[0, 1, 2, 3].map((x) => `${names[x]} ${after.dealPoints![x]}`).join('، ')}`);
-    out.push(`المجموع: ${[0, 1, 2, 3].map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
-    if (after.phase === 'over') out.push(`انتهت اللعبة، فاز ${names[after.winner!]}`);
+    out.push(after.teams ? `المجموع: ${[0, 1].map((t) => `${teamTitle(names, t)} ${after.scores[t] + after.scores[t + 2]}`).join('، ')}`
+      : `المجموع: ${[0, 1, 2, 3].map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
+    if (after.phase === 'over') out.push(`انتهت اللعبة، فاز ${winnerName(after, names)}`);
   } else if (after.phase === 'playing' && (after.turn !== before.turn || before.phase === 'choose')) out.push(`دور ${names[after.turn]}`);
   return out;
 }
@@ -359,9 +370,9 @@ function events(before: TrixState, after: TrixState, seat: number, a: CardAction
 export const trixEngine: CardEngine<TrixState> = {
   kind: 'trix',
   counts: [4],
-  newGame(rng, _seats, names) {
-    const s = newTrix(rng);
-    return { state: s, events: [`بدأ التريكس. أول مملكة لـ${names[s.owner]}، معه 7 هاص، يختار العقد`] };
+  newGame(rng, _seats, names, opts) {
+    const s = newTrix(rng, opts?.teams === true);
+    return { state: s, events: [`بدأ التريكس${s.teams ? ` فرق: ${teamTitle(names, 0)} ضد ${teamTitle(names, 1)}` : ''}. أول مملكة لـ${names[s.owner]}، معه 7 هاص، يختار العقد`] };
   },
   apply(s, seat, a, _rng, names): ApplyResult<TrixState> {
     let after: TrixState;
@@ -382,5 +393,7 @@ export const trixEngine: CardEngine<TrixState> = {
   },
   over: (s) => s.phase === 'over',
   ui,
-  summary: (s, names) => (s.phase === 'over' ? '' : `النتيجة: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`),
+  summary: (s, names) => (s.phase === 'over' ? '' : s.teams
+    ? `النتيجة: ${[0, 1].map((t) => `${teamTitle(names, t)} ${s.scores[t] + s.scores[t + 2]}`).join('، ')}`
+    : `النتيجة: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`),
 };

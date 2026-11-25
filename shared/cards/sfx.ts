@@ -45,7 +45,7 @@ function trix(b: TrixState | null, a: TrixState, act: CardAction | null): { keys
     if (b.contract !== 'trix' && a.lastTrick !== b.lastTrick && a.lastTrick) keys.push(COLLECT);
   }
   if (b && a.phase === 'dealOver' && b.phase !== 'dealOver') keys.push('c-round@1.1');
-  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: [a.winner] };
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: a.teams ? [a.winner, a.winner + 2] : [a.winner] };
   return { keys };
 }
 
