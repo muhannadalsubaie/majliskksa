@@ -651,7 +651,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (inviteFriendMatch && request.method === 'POST') {
       const b = await body();
       const friend = String(b.uid ?? '');
-      if (!(await hub(user.uid).isFriend(friend))) return json({ error: 'not-friends' }, 400);
+      // صديق من الطرفين: لو أحدهم حذف الثاني (حتى لو بقى عند الثاني بالغلط) ما توصل الدعوة
+      if (!(await hub(user.uid).isFriend(friend)) || !(await hub(friend).isFriend(user.uid))) return json({ error: 'not-friends' }, 400);
       // الدعوة تصل داخل التطبيق، ومعها إشعار على جواله دائماً (حتى لو يبان متصل: يمكن التطبيق في الخلفية
       // أو انقفل للتو). والتطبيق المفتوح ما يعرض الإشعار، فما تتكرر الدعوة
       const online = await hub(friend).isOnline();
