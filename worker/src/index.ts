@@ -636,6 +636,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const b = await body();
       const friend = String(b.uid ?? '');
       if (!(await hub(user.uid).isFriend(friend))) return json({ error: 'not-friends' }, 400);
+      // حساب المطور ما يستقبل دعوات من أحد
+      const target = await usernameOf(friend).catch(() => '');
+      if (target && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(target))) return json({ error: 'invites-off' }, 403);
       // الدعوة تصل داخل التطبيق، ومعها إشعار على جواله دائماً (حتى لو يبان متصل: يمكن التطبيق في الخلفية
       // أو انقفل للتو). والتطبيق المفتوح ما يعرض الإشعار، فما تتكرر الدعوة
       const online = await hub(friend).isOnline();
