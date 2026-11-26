@@ -12,6 +12,7 @@ import {
 } from '../../shared/table';
 import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
+import { CardsError } from '../../shared/cards/types';
 import { LudoError } from '../../shared/ludo/engine';
 import { personalize as personalizeLudo } from '../../shared/ludo/labels';
 import { DominoError } from '../../shared/domino/engine';
@@ -743,7 +744,7 @@ export class TableRoom extends DurableObject<Env> {
       if (mid) { this.rememberMid(uid, mid); this.out(ws, JSON.stringify({ type: 'ack', mid })); }
     } catch (e) {
       const code = (e as Error).message;
-      const text = e instanceof IllegalAction || e instanceof DominoError || e instanceof JackarooError || e instanceof LudoError ? code : ERRORS[code] ?? 'تعذّر تنفيذ الطلب';
+      const text = e instanceof IllegalAction || e instanceof DominoError || e instanceof JackarooError || e instanceof LudoError || e instanceof CardsError ? code : ERRORS[code] ?? 'تعذّر تنفيذ الطلب';
       this.gl(`${this.seatTag(uid)} ❌ رفض ${msg.type}${'action' in msg && msg.action && typeof msg.action === 'object' ? `:${String((msg.action as { type?: unknown }).type)}` : ''}: ${code}`);
       if (mid) this.rememberMid(uid, mid);
       this.out(ws, JSON.stringify({ type: 'error', message: text, ...(mid ? { mid } : {}) }));
