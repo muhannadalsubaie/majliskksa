@@ -7,7 +7,10 @@ const API = 'https://majlisk-api.majlisk.workers.dev/api';
 const WS = API.replace('https', 'wss');
 const WEB_KEY = 'AIzaSyC0w2ECqZgz8yWpid9vgKsnVuXGnRypL8A'; // مفتاح Firebase العام للتطبيق (ليس سراً)
 const USERS = Math.min(400, Math.max(4, Math.floor(Number(process.env.LT_USERS || 400) / 4) * 4));
-const MINUTES = Math.min(30, Math.max(1, Number(process.env.LT_MINUTES || 15)));
+// يشتغل لين ينوقف (إلغاء التشغيل) أو تخلص المدة (الحد ساعتين)
+const MINUTES = Math.min(120, Math.max(1, Number(process.env.LT_MINUTES || 120)));
+// وضع التنظيف بس: يحذف حسابات تشغيلة سابقة (خطوة التنظيف في GitHub تشغله حتى لو انلغى الاختبار في النص)
+const CLEAN_ONLY = process.env.LT_CLEAN_RUN || '';
 const PUBLIC = process.env.LT_PUBLIC === '1';
 
 function parseKey(raw) {
@@ -29,7 +32,8 @@ const rnd = (a, b) => a + Math.floor(Math.random() * (b - a));
 const oauth = (await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${sign({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit', aud: 'https://oauth2.googleapis.com/token' })}` })).json()).access_token;
 const FS = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents`;
-const run = Date.now().toString(36).slice(-4);
+const run = CLEAN_ONLY || Date.now().toString(36).slice(-4);
+if (!CLEAN_ONLY && process.env.LT_RUN_FILE) (await import('node:fs')).writeFileSync(process.env.LT_RUN_FILE, run);
 const users = Array.from({ length: USERS }, (_, i) => ({ i, uid: `loadtest-${run}-${i}`, name: `test${run}_${i}` }));
 
 // ───── المقاييس ─────
@@ -74,6 +78,13 @@ function openWs(url, onMsg, pingMs) {
   });
 }
 
+if (CLEAN_ONLY) { await cleanup(); console.log(`- تنظيف: انحذفت حسابات الاختبار (${USERS})`); process.exit(0); }
+
+// إيقاف (إلغاء التشغيل): نطلع من الطاولات ونقفل الاتصالات بسرعة، والتقرير يطلع، والحذف تكمله خطوة التنظيف
+let stopNow = null, halt = false;
+const stopped = new Promise((r) => { stopNow = r; });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (halt) return; halt = true; console.log('- وصل أمر الإيقاف'); stopNow(); });
+
 const tables = [];
 let stopping = false;
 const sockets = [];
@@ -101,7 +112,7 @@ try {
   // ٣) الطاولات: ١٠ طاولات كل ٣ ثواني (مثل ناس يدخلون تدريجياً)
   const groups = [];
   for (let g = 0; g < USERS / 4; g++) groups.push(users.slice(g * 4, g * 4 + 4));
-  for (let k = 0; k < groups.length; k += 10) {
+  for (let k = 0; k < groups.length && !halt; k += 10) {
     await Promise.all(groups.slice(k, k + 10).map(async (grp) => {
       if (grp.some((u) => !u.token)) { M.createFail++; return; }
       const c = await post('/tables', { isPrivate: !PUBLIC, kind: 'baloot' }, grp[0]); httpMs.push(c.ms);
@@ -123,16 +134,16 @@ try {
 
   // ٤) اللعب للمدة المحددة
   const end = Date.now() + MINUTES * 60_000;
-  while (Date.now() < end) { await sleep(60_000); console.log(`  … ${new Date().toISOString().slice(11, 16)}: حركات ${M.moves}، مباريات خلصت ${M.matches}، انقطاعات ${M.wsClosed}`); }
+  while (Date.now() < end) { if (await Promise.race([sleep(60_000).then(() => false), stopped.then(() => true)])) break; console.log(`  … ${new Date().toISOString().slice(11, 16)}: حركات ${M.moves}، مباريات خلصت ${M.matches}، انقطاعات ${M.wsClosed}`); }
 } finally {
   stopping = true;
   for (const tb of tables) for (const u of tb.grp) { try { tb.S[u.uid]?.w.send(JSON.stringify({ type: 'leave' })); } catch {} }
   await sleep(3000);
   for (const tb of tables) for (const u of tb.grp) { const w = tb.S[u.uid]?.w; if (w) { w.closing = true; try { w.close(); } catch {} } }
   for (const w of sockets) if (w) { w.closing = true; try { w.close(); } catch {} }
-  await sleep(1000);
-  await cleanup();
+  await sleep(500);
   report();
+  await cleanup();
 }
 process.exit(0);
 
@@ -181,5 +192,5 @@ function report() {
   console.log(`- زمن النبضة (الشبكة، بالملي ثانية): ${stat(M.pongs)}`);
   console.log(`- طلبات إنشاء الطاولة والانضمام (بالملي ثانية): ${stat(httpMs)}`);
   console.log(`- أخطاء رجعت من السيرفر: ${JSON.stringify(M.serverErrors)}`);
-  console.log('- الحسابات المؤقتة انحذفت كلها.');
+  console.log('- حسابات الاختبار تنحذف الحين كلها.');
 }

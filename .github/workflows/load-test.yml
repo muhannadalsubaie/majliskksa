@@ -8,8 +8,8 @@ on:
         description: عدد الحسابات (كل ٤ على طاولة، الحد ٤٠٠)
         default: '400'
       minutes:
-        description: مدة اللعب بالدقايق (الحد ٣٠)
-        default: '15'
+        description: الحد الأقصى للمدة بالدقايق (يوقف قبلها لو ألغيت التشغيل، والحد ١٢٠)
+        default: '120'
       public:
         description: الطاولات عامة تطلع في القائمة (1) أو خاصة (0)
         default: '0'
@@ -19,7 +19,7 @@ concurrency: load-test
 jobs:
   load:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +30,16 @@ jobs:
           LT_USERS: ${{ inputs.users }}
           LT_MINUTES: ${{ inputs.minutes }}
           LT_PUBLIC: ${{ inputs.public }}
+          LT_RUN_FILE: ${{ runner.temp }}/lt-run
         run: |
           set -o pipefail
           node scripts/load-test.mjs | tee -a $GITHUB_STEP_SUMMARY
+      # حتى لو انلغى الاختبار في النص: تنحذف حسابات الاختبار
+      - name: Cleanup test accounts
+        if: always()
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          LT_USERS: ${{ inputs.users }}
+        run: |
+          f="${{ runner.temp }}/lt-run"
+          if [ -f "$f" ]; then LT_CLEAN_RUN=$(cat "$f") node scripts/load-test.mjs | tee -a $GITHUB_STEP_SUMMARY; fi
