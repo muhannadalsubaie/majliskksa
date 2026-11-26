@@ -153,3 +153,26 @@ describe('الطرنيب: نهاية المباراة يكتبها المالك'
     expect(gameOptions(setGameOptions(t, { target: 2 })).target).toBe(5);
   });
 });
+
+describe('الكنكان: رجّع ورقة الأرض', () => {
+  it('أخذ من الأرض وما قدر يستخدمها: يرجعها للأرض ويسحب من جديد', async () => {
+    const { konkanEngine: e } = await import('./konkan');
+    const names = ['أ', 'ب'];
+    let s = e.newGame(seededRng(5), [0, 1], names).state;
+    const p = s.turn;
+    // أول لاعب يرمي ورقة (معه 15)، بعدها الثاني ياخذها من الأرض
+    s = e.apply(s, p, { op: 'button', id: 'discard', cards: [s.hands[p][0].id] }, seededRng(1), names).state;
+    const q = s.turn;
+    const top = s.pile[s.pile.length - 1];
+    s = e.apply(s, q, { op: 'button', id: 'draw:pile' }, seededRng(1), names).state;
+    expect(e.ui(s, q, names).buttons.some((b) => b.id === 'return')).toBe(true);
+    expect(() => e.apply(s, q, { op: 'button', id: 'discard', cards: [s.hands[q][0].id] }, seededRng(1), names)).toThrow('رجّعها');
+    const r = e.apply(s, q, { op: 'button', id: 'return' }, seededRng(1), names);
+    expect(r.state.pile[r.state.pile.length - 1].id).toBe(top.id);
+    expect(r.state.step).toBe('draw');
+    expect(r.state.hands[q].some((c) => c.id === top.id)).toBe(false);
+    expect(r.events.join()).toContain('للأرض');
+    // بعدها يسحب من السحب عادي
+    expect(e.apply(r.state, q, { op: 'button', id: 'draw:stock' }, seededRng(1), names).state.step).toBe('act');
+  });
+});

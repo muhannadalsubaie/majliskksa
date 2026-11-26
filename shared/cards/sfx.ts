@@ -62,7 +62,7 @@ function konkan(b: KonkanState | null, a: KonkanState, act: CardAction | null, s
       const opened = !b.opened[seat] && pendingValue(b) < OPEN_MIN && (a.opened[seat] || pendingValue(a) >= OPEN_MIN);
       keys.push(opened ? 'c-open' : 'c-meld');
     } else if (id.startsWith('pile:meld:')) keys.push('c-layoff');
-    else if (id === 'undo') keys.push('c-undo');
+    else if (id === 'undo' || id === 'return') keys.push('c-undo');
     else if (id === 'discard') keys.push(cardKey(a.pile.length));
   }
   if (b && a.lastRound && a.lastRound !== b.lastRound) keys.push(a.lastRound.hand ? 'c-hand@0.5' : 'c-round@0.8');

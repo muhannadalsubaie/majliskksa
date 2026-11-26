@@ -172,6 +172,18 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   }, seat);
 }
 
+/**
+ * أخذ ورقة الأرض وما قدر يستخدمها (مثلاً ما يوصل 51 للفتح): يرجعها للأرض ويرجع لخطوة السحب،
+ * بدل ما يعلق (ما يقدر يرمي قبل ما ينزّلها)
+ */
+export function returnTaken(s: KonkanState, seat: number): KonkanState {
+  if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
+  if (s.took === null) fail('ما أخذت ورقة من الأرض');
+  const card = s.hands[seat].find((c) => c.id === s.took);
+  if (!card) fail('نزّلت ورقة الأرض خلاص');
+  return { ...s, hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => c.id !== s.took) }, pile: [...s.pile, card!], step: 'draw', took: null };
+}
+
 /** يرجع تنزيلات هالدور ليده (قبل ما يفتح) */
 export function undo(s: KonkanState, seat: number): KonkanState {
   if (s.turn !== seat || !s.pending.length) fail('ما فيه شي ترجعه');
@@ -184,7 +196,7 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (s.step !== 'act') fail('اسحب أول');
   const card = s.hands[seat].find((c) => c.id === id);
   if (!card) fail('الورقة ليست معك');
-  if (s.took !== null) fail('لازم تنزّل الورقة اللي أخذتها من الأرض');
+  if (s.took !== null) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
   const rest = s.hands[seat].filter((c) => c.id !== id);
   const allAtOnce = !s.opened[seat] && rest.length === 0;
   if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < OPEN_MIN) fail(`تنزيلك ${pendingValue(s)}، لازم ${OPEN_MIN} أو أكثر (أو تراجع)`);
@@ -301,6 +313,8 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     buttons.push({ id: 'meld', label: 'نزّل المحدد', primary: true, needsSelection: true });
     buttons.push({ id: 'discard', label: 'ارمِ المحدد', needsSelection: true });
     if (s.pending.length) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
+    // أخذ من الأرض وما نزّلها: يقدر يرجعها ويسحب من جديد
+    if (s.took !== null && s.hands[me]?.some((c) => c.id === s.took)) buttons.push({ id: 'return', label: 'رجّع ورقة الأرض' });
   }
   const status = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
   const note = (x: number) => (s.opened[x] ? 'نازل' : '');
@@ -340,6 +354,7 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
     else if (a.id === 'meld') out.push(`${n} نزّل ${meldText(after.melds[after.melds.length - 1])}`);
     else if (a.id.startsWith('pile:meld:')) out.push(`${n} لصق ${(a.cards ?? []).map((id) => cardName(before.hands[seat].find((c) => c.id === id)!)).join('، ')}`);
     else if (a.id === 'undo') out.push(`${n} رجّع تنزيله`);
+    else if (a.id === 'return') out.push(`${n} رجّع ${cardName(after.pile[after.pile.length - 1])} للأرض`);
     else if (a.id === 'discard') {
       if (!before.opened[seat] && after.opened[seat]) out.push(`${n} فتح بـ${pendingValue(before)}`);
       out.push(`${n} رمى ${cardName(after.pile[after.pile.length - 1])}`);
@@ -371,6 +386,7 @@ export const konkanEngine: CardEngine<KonkanState> = {
     else if (id === 'meld') after = meld(s, seat, ids);
     else if (id.startsWith('pile:meld:')) after = layoff(s, seat, Number(id.slice(10)), ids);
     else if (id === 'undo') after = undo(s, seat);
+    else if (id === 'return') after = returnTaken(s, seat);
     else if (id === 'discard') { if (ids.length !== 1) fail('حدد ورقة وحدة ترميها'); after = discard(s, seat, ids[0]); }
     else return fail('حركة غير معروفة');
     return { state: after!, events: events(s, after!, seat, a, names) };
