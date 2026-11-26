@@ -95,6 +95,8 @@ export interface TableData {
   variant?: GameVariant;
   /** الدومينو: هدف المباراة (يكتبه المالك) والأربعة فرق أو فردي */
   dominoTarget?: number;
+  /** نهاية مباراة الطرنيب (يكتبها المالك، الافتراضي 31) */
+  tarneebTarget?: number;
   dominoTeams?: boolean;
   domino?: DominoState | null;
   jackaroo?: JackarooState | null;
@@ -592,6 +594,8 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
     return { ...t, variant: complex ? (teams ? 'cteams' : 'complex') : (teams ? 'teams' : 'classic') };
   }
   if (kind === 'jackaroo' && typeof o.complex === 'boolean') return { ...t, variant: o.complex ? 'complex' : 'classic' };
+  // الطرنيب: المالك يكتب الرقم اللي تنتهي عنده المباراة
+  if (kind === 'tarneeb' && typeof o.target === 'number' && Number.isFinite(o.target)) return { ...t, tarneebTarget: Math.min(500, Math.max(5, Math.round(o.target))) };
   if (kind === 'domino') {
     let next = t;
     if (typeof o.teams === 'boolean') next = { ...next, dominoTeams: o.teams };
@@ -607,7 +611,7 @@ export function gameOptions(t: TableData): { teams: boolean; complex: boolean; t
   return {
     teams: kind === 'ludo' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
     complex: t.variant === 'complex' || t.variant === 'cteams',
-    target: t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
+    target: kind === 'tarneeb' ? t.tarneebTarget ?? 31 : t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
   };
 }
 

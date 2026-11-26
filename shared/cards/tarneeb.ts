@@ -246,7 +246,9 @@ export const tarneebEngine: CardEngine<TarneebState> = {
   kind: 'tarneeb',
   counts: [4],
   newGame(rng, _seats, names, opts) {
-    const s = newTarneeb(rng, opts?.target === 41 ? 41 : 31);
+    // نهاية المباراة: اللي كتبه المالك (5 إلى 500)، والافتراضي 31
+    const want = Number(opts?.target);
+    const s = newTarneeb(rng, Number.isFinite(want) && want >= 5 && want <= 500 ? Math.round(want) : 31);
     return { state: s, events: [`بدأ الطرنيب، اللعب إلى ${s.target}. يبدأ المزايدة ${names[s.turn]}`] };
   },
   apply(s, seat, a, rng, names): ApplyResult<TarneebState> {

@@ -137,3 +137,18 @@ describe('الدبل في التريكس العادي', () => {
     expect(s.deals).toBe(20);
   });
 });
+
+describe('الطرنيب: نهاية المباراة يكتبها المالك', () => {
+  it('الرقم اللي كتبه يوصل للعبة، والافتراضي 31', async () => {
+    const { newTable, setGameOptions, gameOptions, startAny } = await import('../table');
+    const owner = { uid: 'u0', username: 'a' };
+    let t = newTable('t', owner, false, 0, 'tarneeb');
+    t = { ...t, seats: [0, 1, 2, 3].map((i) => ({ uid: `u${i}`, username: `p${i}`, isBot: false })) };
+    expect(gameOptions(t).target).toBe(31);
+    t = setGameOptions(t, { target: 61 });
+    expect(gameOptions(t).target).toBe(61);
+    const s = startAny(t, () => 0.3).table.cards!.state as { target: number };
+    expect(s.target).toBe(61);
+    expect(gameOptions(setGameOptions(t, { target: 2 })).target).toBe(5);
+  });
+});
