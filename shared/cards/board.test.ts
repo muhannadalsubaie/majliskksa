@@ -18,7 +18,8 @@ describe('لوحة الطاولة', () => {
     const t = trixEngine.ui(chooseContract(s0, s0.owner, 'trix'), 0, names).board!;
     expect(t.rows?.length).toBe(4);
     expect(t.rows![0].low).toBe('ولد');
-    expect(t.read).toContain('ينزل بعده');
+    expect(t.read).toContain('سبيت: ما نزل');
+    expect(t.read).not.toContain('ينزل بعده');
   });
   it('الكنكان: السحب والأرض وشريط الفتح', () => {
     const r = konkanEngine.newGame(seededRng(3), [0, 1], names);

@@ -377,7 +377,8 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
       const low = lowI >= 0 ? cardName({ r: RANKS[lowI], s: su }).split(' ')[0] : null;
       const high = highI >= 0 && highI < RANKS.length ? cardName({ r: RANKS[highI], s: su }).split(' ')[0] : null;
       const next = [low, high].filter(Boolean) as string[];
-      const text = `${rowText(su, r)}${next.length ? `. ينزل بعده: ${next.join(' أو ')}` : '. اكتمل'}${mine(su, lowI) || mine(su, highI) ? '، معك وحدة' : ''}`;
+      // الصف: من وين إلى وين بس (بدون «ينزل بعده» و«معك وحدة»)
+      const text = rowText(su, r);
       return { id: `row:${su}`, title: SUIT_NAMES[su], text, cards, low, high, lowMine: mine(su, lowI), highMine: mine(su, highI) };
     });
     const done = s.finished.map((x, k) => `${names[x]} ${ORD[k]}`);
