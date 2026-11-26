@@ -559,6 +559,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
     // ───── الأصدقاء ─────
     const body = async () => (await request.clone().json().catch(() => ({}))) as Record<string, unknown>;
+    /** حساب المطور (نفس علامة العملات اللا محدودة) */
+    const isDev = async () => {
+      if (devAuth || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return true;
+      const name = await usernameOf(user.uid).catch(() => '');
+      return !!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
+    };
     const db = () => new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
     /** معرّف اللاعب من اسم المستخدم (عبر جدول الأسماء الفريدة) */
     const uidOfUsername = async (name: string): Promise<{ uid: string; username: string } | null> => {
@@ -591,6 +597,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // قائمة المتصلين في التطبيق: كل لاعب وطاولته (اللعبة، وعامة أو خاصة) — مثل قائمة الأصدقاء
     if (pathname === '/online/list' && request.method === 'POST') {
       const all = await env.PRESENCE.get(env.PRESENCE.idFromName('global')).players();
+      // أسماء المتصلين ما تطلع لأحد (العدد بس)، إلا لحساب المطور
+      if (!(await isDev())) return json({ count: all.length, players: [] });
       // نجيب طاولات أول ٣٠٠ بس (الباقي يطلع بدون طاولة) عشان ما يثقل الطلب
       const players = await Promise.all(all.map(async (p, i) => {
         const base = { ...p, me: p.uid === user.uid };
@@ -774,12 +782,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
     // ───── المساعدة والدعم: شكوى أو استفسار، يرد عليها المطور ─────
     const support = () => env.HUBS.get(env.HUBS.idFromName('__support__'));
-    /** حساب المطور (نفس علامة العملات اللا محدودة) */
-    const isDev = async () => {
-      if (devAuth || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return true;
-      const name = await usernameOf(user.uid).catch(() => '');
-      return !!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
-    };
     // ───── إعلان المطور: رسالة توصل لكل مستخدمي التطبيق مرة وحدة (بدون رد ولا تفاعل) ─────
     const announceHub = () => env.HUBS.get(env.HUBS.idFromName('__announce__'));
     if (pathname === '/me/announce' && request.method === 'GET') {

@@ -161,16 +161,8 @@ export class Presence extends DurableObject<Env> {
     if (raw === 'ping') { ws.send('pong'); return; }
     let msg: { type?: string };
     try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
-    if (msg.type === 'list') {
-      const me = (ws.deserializeAttachment() as Who | null)?.uid;
-      const seen = new Map<string, string>();
-      // المخفي ما يطلع في القائمة (حتى لنفسه)، بس العدد يحسبه
-      for (const { who } of this.live()) if (who.name && !who.hidden && !seen.has(who.uid)) seen.set(who.uid, who.name);
-      const players = [...seen].map(([uid, username]) => ({ uid, username, me: uid === me }))
-        .sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'))
-        .slice(0, MAX_LIST);
-      ws.send(JSON.stringify({ type: 'onlineList', count: await this.total(), players }));
-    }
+    // النسخ القديمة تطلب القائمة من هنا: العدد بس، وأسماء المتصلين ما تطلع لأحد
+    if (msg.type === 'list') ws.send(JSON.stringify({ type: 'onlineList', count: await this.total(), players: [] }));
   }
 
   async webSocketClose(ws: WebSocket) {
