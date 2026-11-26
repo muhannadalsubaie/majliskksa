@@ -523,6 +523,9 @@ export class UserHub extends DurableObject<Env> {
   async setAnnounce(a: { id: number; text: string } | null): Promise<void> {
     if (a) await this.ctx.storage.put('announce', a); else await this.ctx.storage.delete('announce');
   }
+  /** إعدادات محاكاة النشاط (مركز '__sim__'): مصدر مستقل، ما يلمس بيانات أي لاعب */
+  async getSim(): Promise<Record<string, unknown> | null> { return (await this.ctx.storage.get<Record<string, unknown>>('sim')) ?? null; }
+  async setSim(c: Record<string, unknown>): Promise<void> { await this.ctx.storage.put('sim', c); }
   async getAnnounce(): Promise<{ id: number; text: string } | null> { return (await this.ctx.storage.get<{ id: number; text: string }>('announce')) ?? null; }
   /** سجل تشخيص: آخر 80 سطر */
   async appendNote(line: string): Promise<void> {

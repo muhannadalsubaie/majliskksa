@@ -10,6 +10,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
+import { type SimConfig, SIM_DEFAULT, cleanSimConfig, simState } from '../../shared/sim';
 import { DEV_USERNAMES, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
@@ -58,6 +59,23 @@ export default {
     }
   },
 };
+
+/**
+ * إعدادات محاكاة النشاط: تنقرى من مركز '__sim__' وتنحفظ في ذاكرة الخادم دقيقة،
+ * عشان قوائم المتصلين والطاولات ما تطلب المركز مع كل تحديث
+ */
+let simCache: { cfg: SimConfig; at: number } | null = null;
+async function simConfig(env: Env, fresh = false): Promise<SimConfig> {
+  if (!fresh && simCache && Date.now() - simCache.at < 60_000) return simCache.cfg;
+  const raw = await env.HUBS.get(env.HUBS.idFromName('__sim__')).getSim().catch(() => null);
+  const cfg = raw ? cleanSimConfig(raw as Partial<Record<keyof SimConfig, unknown>>) : SIM_DEFAULT;
+  simCache = { cfg, at: Date.now() };
+  return cfg;
+}
+/** نشاط المجلس الآن (فاضي لو مطفي) — يوصل في حقل مستقل، والتطبيقات القديمة تتجاهله */
+async function simNow(env: Env) {
+  try { return simState(await simConfig(env), Date.now()); } catch { return { players: [], tables: [] }; }
+}
 
 async function handle(request: Request, env: Env): Promise<Response> {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
@@ -415,7 +433,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         const { owner: _o, viewers: _v, ...pub } = d as Record<string, unknown>; void _o; void _v;
         out.push({ id, ...pub, locked: true });
       }
-      return json({ tables: out });
+      return json({ tables: out, simTables: (await simNow(env)).tables });
     }
 
     // الشراء التجريبي (نسخ TestFlight، مجاني على اللاعب): مقفل إلا وقت مراجعة أبل (ALLOW_SANDBOX_PURCHASES = "1") أو لحساب المطوّر
@@ -582,7 +600,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return t ? { ...base, tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
-      return json({ count: all.length, players });
+      // نشاط المجلس: قسم مستقل بعدده الخاص (ما يدخل في عدد المتصلين الحقيقي)
+      const sim = (await simNow(env)).players;
+      return json({ count: all.length, players, sim: { count: sim.length, players: sim } });
     }
 
     // المحظورون: من حظرهم اللاعب من طاولاته، ورفع الحظر
@@ -783,6 +803,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const ids = await hub(user.uid).clearFriends();
       await Promise.all(ids.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
       return json({ ok: true, removed: ids.length });
+    }
+    // ───── لوحة محاكاة النشاط (حساب المطور فقط) ─────
+    // GET: الإعدادات والعدد الحالي، POST: حفظ الإعدادات (reset: true = بذرة جديدة: أسماء وتوزيع جديد)
+    if (pathname === '/admin/sim') {
+      if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+      let cfg = await simConfig(env, true);
+      if (request.method === 'POST') {
+        const b = await body();
+        cfg = cleanSimConfig({ ...b, seed: b.reset === true ? 1 + Math.floor(Math.random() * 2_000_000_000) : cfg.seed } as Partial<Record<keyof SimConfig, unknown>>, cfg);
+        await env.HUBS.get(env.HUBS.idFromName('__sim__')).setSim({ ...cfg });
+        simCache = { cfg, at: Date.now() };
+      }
+      const s = simState(cfg, Date.now());
+      return json({ config: cfg, games: Object.keys(VARIANTS), players: s.players.length, tables: s.tables.length });
     }
     if (pathname === '/support/create' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { kind?: unknown; text?: unknown; images?: unknown };
