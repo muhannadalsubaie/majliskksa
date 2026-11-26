@@ -1,0 +1,35 @@
+# اختبار تحمّل على السيرفر الفعلي (يدوي فقط): حسابات اختبار مؤقتة تتصل وتلعب بلوت، وتنحذف بعد الانتهاء.
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      users:
+        description: عدد الحسابات (كل ٤ على طاولة، الحد ٤٠٠)
+        default: '400'
+      minutes:
+        description: مدة اللعب بالدقايق (الحد ٣٠)
+        default: '15'
+      public:
+        description: الطاولات عامة تطلع في القائمة (1) أو خاصة (0)
+        default: '0'
+
+concurrency: load-test
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Load test
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          LT_USERS: ${{ inputs.users }}
+          LT_MINUTES: ${{ inputs.minutes }}
+          LT_PUBLIC: ${{ inputs.public }}
+        run: |
+          set -o pipefail
+          node scripts/load-test.mjs | tee -a $GITHUB_STEP_SUMMARY
