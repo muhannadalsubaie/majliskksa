@@ -122,7 +122,7 @@ try {
       if (grp.some((u) => !u.token)) { M.createFail++; return; }
       const kind = KINDS[groups.indexOf(grp) % KINDS.length];
       const variant = GAMES[kind][Math.floor(Math.random() * GAMES[kind].length)];
-      const c = await post('/tables', { isPrivate: !PUBLIC, kind, variant }, grp[0]); httpMs.push(c.ms);
+      const c = await post('/tables', { isPrivate: false, kind, variant }, grp[0]); httpMs.push(c.ms);
       if (!c.json.id) { M.createFail++; errOf(`create:${kind}:${c.json.error ?? c.status}`); return; }
       const tb = { id: c.json.id, kind, grp, S: {}, last: null, owner: grp[0], startAt: 0 };
       for (const u of grp.slice(1)) { const j = await post(`/tables/${tb.id}/join`, {}, u); httpMs.push(j.ms); if (j.status !== 200) { M.joinFail++; errOf(`join:${j.json.error ?? j.status}`); return; } }
@@ -133,6 +133,8 @@ try {
       }
       tables.push(tb);
       M.byKind[kind] = (M.byKind[kind] ?? 0) + 1;
+      // الخاصة ما يدخلها أحد بدون دعوة: تنشأ عامة، وأول ما يكتمل الأربعة يقفلها المالك
+      if (!PUBLIC) { try { tb.S[tb.owner.uid].w.send(JSON.stringify({ type: 'setPrivate', isPrivate: true })); } catch {} }
       await sleep(400);
       startTable(tb);
       // باقي الألعاب: لو خلصت المباراة يبدأ المالك وحدة جديدة (لو المباراة شغالة الطلب ينرفض وما ينحسب خطأ)
