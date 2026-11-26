@@ -41,7 +41,7 @@ describe('expert bot', () => {
     });
     expect(done).toBe(1500);
     expect(plays).toBeGreaterThan(1500 * 20);
-  });
+  }, 30_000); // ١٥٠٠ صكة: على أجهزة GitHub البطيئة تتعدى ٥ ثواني
 
   it('reads partner signals', () => {
     const base = { contract: { mode: 'sun', trump: null, buyer: 1 }, voids: [[], [], [], []] } as unknown as GameState;
