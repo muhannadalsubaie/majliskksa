@@ -458,7 +458,8 @@ function events(before: TrixState, after: TrixState, seat: number, a: CardAction
     out.push(after.teams ? `المجموع: ${[0, 1].map((t) => `${teamTitle(names, t)} ${after.scores[t] + after.scores[t + 2]}`).join('، ')}`
       : `المجموع: ${[0, 1, 2, 3].map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
     if (after.phase === 'over') out.push(`انتهت اللعبة، فاز ${winnerName(after, names)}`);
-  } else if (after.phase === 'playing' && (after.turn !== before.turn || before.phase === 'choose')) out.push(`دور ${names[after.turn]}`);
+  // مثل البلوت: في اللعب تنقال الورقة اللي انلعبت بس (بدون «دور فلان» بعد كل ورقة)، ومين يبدأ أول ما يبدأ اللعب
+  } else if (after.phase === 'playing' && before.phase === 'choose') out.push(`بدأ اللعب، دور ${names[after.turn]}`);
   return out;
 }
 

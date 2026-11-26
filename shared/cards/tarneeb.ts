@@ -236,9 +236,9 @@ function events(before: TarneebState, after: TarneebState, seat: number, a: Card
     out.push(`المجموع: ${after.scores[0]} مقابل ${after.scores[1]}`);
     if (after.phase === 'over') out.push(`انتهت المباراة، فاز فريق ${teamName(names, after.winner!)}`);
   }
-  if (after.phase === 'playing' || after.phase === 'bidding') {
-    if (after.turn !== before.turn || after.phase !== before.phase) out.push(after.phase === 'bidding' ? `دور ${names[after.turn]} في المزايدة` : `دور ${names[after.turn]}`);
-  }
+  // مثل البلوت: الدور ينقال وقت المزايدة بس، وفي اللعب تنقال الورقة اللي انلعبت (ومين يبدأ أول ما يبدأ اللعب)
+  if (after.phase === 'bidding' && (after.turn !== before.turn || after.phase !== before.phase)) out.push(`دور ${names[after.turn]} في المزايدة`);
+  else if (after.phase === 'playing' && before.phase !== 'playing') out.push(`بدأ اللعب، دور ${names[after.turn]}`);
   return out;
 }
 
