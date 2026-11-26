@@ -1,5 +1,5 @@
 // اختبار تحمّل على السيرفر الفعلي: حسابات اختبار مؤقتة (اسمها يبدأ بـ test) تتصل مثل التطبيق بالضبط
-// (المتصلين + مركز اللاعب + الطاولة)، كل ٤ منهم على طاولة بلوت ويلعبون حركات حقيقية (ورقة نظامية من اللي يسمح فيها السيرفر).
+// (المتصلين + مركز اللاعب + الطاولة)، كل ٤ منهم على طاولة، والطاولات موزعة على كل الألعاب وتلعب حركات حقيقية.
 // المدة محدودة، وبعدها يطلعون من الطاولات وتنحذف الحسابات كلها (ملفاتها وحسابات الدخول).
 // المخرج: تقرير بالاتصالات والأخطاء وسرعة الرد.
 import { createPrivateKey, createSign } from 'node:crypto';
@@ -12,6 +12,11 @@ const MINUTES = Math.min(120, Math.max(1, Number(process.env.LT_MINUTES || 120))
 // وضع التنظيف بس: يحذف حسابات تشغيلة سابقة (خطوة التنظيف في GitHub تشغله حتى لو انلغى الاختبار في النص)
 const CLEAN_ONLY = process.env.LT_CLEAN_RUN || '';
 const PUBLIC = process.env.LT_PUBLIC === '1';
+// الطاولات موزعة على كل الألعاب بالتساوي، ونسخة كل طاولة عشوائية.
+// البلوت: الحسابات تلعب بنفسها (ورقة نظامية)، وباقي الألعاب: كل حركة تنلعب بمؤقت الدور (١٠ ثواني) من السيرفر نفسه
+const GAMES = { baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
+  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic'], shayeb: ['classic'] };
+const KINDS = Object.keys(GAMES);
 
 function parseKey(raw) {
   let out = '', inStr = false, esc = false;
@@ -37,7 +42,7 @@ if (!CLEAN_ONLY && process.env.LT_RUN_FILE) (await import('node:fs')).writeFileS
 const users = Array.from({ length: USERS }, (_, i) => ({ i, uid: `loadtest-${run}-${i}`, name: `test${run}_${i}` }));
 
 // ───── المقاييس ─────
-const M = { tokenFail: 0, createFail: 0, joinFail: 0, wsFail: 0, wsClosed: 0, serverErrors: {}, moves: 0, gaps: [], pongs: [], onlineMax: 0, matches: 0, http5xx: 0 };
+const M = { updates: 0, byKind: {}, tokenFail: 0, createFail: 0, joinFail: 0, wsFail: 0, wsClosed: 0, serverErrors: {}, moves: 0, gaps: [], pongs: [], onlineMax: 0, matches: 0, http5xx: 0 };
 const errOf = (k) => { M.serverErrors[k] = (M.serverErrors[k] ?? 0) + 1; };
 
 async function pool(items, n, fn) { let k = 0; await Promise.all(Array.from({ length: n }, async () => { while (k < items.length) { const x = items[k++]; await fn(x); } })); }
@@ -90,7 +95,7 @@ let stopping = false;
 const sockets = [];
 
 try {
-  console.log(`### اختبار التحمّل: ${USERS} حساب اختبار، ${USERS / 4} طاولة بلوت، ${MINUTES} دقيقة`);
+  console.log(`### اختبار التحمّل: ${USERS} حساب اختبار، ${USERS / 4} طاولة موزعة على ${KINDS.length} ألعاب، حد أقصى ${MINUTES} دقيقة`);
   // ١) الحسابات المؤقتة
   const t0 = Date.now();
   await pool(users, 16, async (u) => {
@@ -115,9 +120,11 @@ try {
   for (let k = 0; k < groups.length && !halt; k += 10) {
     await Promise.all(groups.slice(k, k + 10).map(async (grp) => {
       if (grp.some((u) => !u.token)) { M.createFail++; return; }
-      const c = await post('/tables', { isPrivate: !PUBLIC, kind: 'baloot' }, grp[0]); httpMs.push(c.ms);
-      if (!c.json.id) { M.createFail++; errOf(`create:${c.json.error ?? c.status}`); return; }
-      const tb = { id: c.json.id, grp, S: {}, last: null, owner: grp[0] };
+      const kind = KINDS[groups.indexOf(grp) % KINDS.length];
+      const variant = GAMES[kind][Math.floor(Math.random() * GAMES[kind].length)];
+      const c = await post('/tables', { isPrivate: !PUBLIC, kind, variant }, grp[0]); httpMs.push(c.ms);
+      if (!c.json.id) { M.createFail++; errOf(`create:${kind}:${c.json.error ?? c.status}`); return; }
+      const tb = { id: c.json.id, kind, grp, S: {}, last: null, owner: grp[0], startAt: 0 };
       for (const u of grp.slice(1)) { const j = await post(`/tables/${tb.id}/join`, {}, u); httpMs.push(j.ms); if (j.status !== 200) { M.joinFail++; errOf(`join:${j.json.error ?? j.status}`); return; } }
       for (const u of grp) {
         const w = await openWs(`${WS}/tables/${tb.id}/ws?token=${encodeURIComponent(u.token)}`, (m) => onTable(tb, u, m), 3000);
@@ -125,8 +132,11 @@ try {
         tb.S[u.uid] = { w, v: null };
       }
       tables.push(tb);
+      M.byKind[kind] = (M.byKind[kind] ?? 0) + 1;
       await sleep(400);
-      tb.S[tb.owner.uid].w.send(JSON.stringify({ type: 'start' }));
+      startTable(tb);
+      // باقي الألعاب: لو خلصت المباراة يبدأ المالك وحدة جديدة (لو المباراة شغالة الطلب ينرفض وما ينحسب خطأ)
+      if (kind !== 'baloot') tb.timer = setInterval(() => { if (!stopping) startTable(tb); }, 30_000);
     }));
     await sleep(3000);
   }
@@ -137,6 +147,7 @@ try {
   while (Date.now() < end) { if (await Promise.race([sleep(60_000).then(() => false), stopped.then(() => true)])) break; console.log(`  … ${new Date().toISOString().slice(11, 16)}: حركات ${M.moves}، مباريات خلصت ${M.matches}، انقطاعات ${M.wsClosed}`); }
 } finally {
   stopping = true;
+  for (const tb of tables) clearInterval(tb.timer);
   for (const tb of tables) for (const u of tb.grp) { try { tb.S[u.uid]?.w.send(JSON.stringify({ type: 'leave' })); } catch {} }
   await sleep(3000);
   for (const tb of tables) for (const u of tb.grp) { const w = tb.S[u.uid]?.w; if (w) { w.closing = true; try { w.close(); } catch {} } }
@@ -147,17 +158,23 @@ try {
 }
 process.exit(0);
 
+function startTable(tb) {
+  tb.startAt = Date.now();
+  try { tb.S[tb.owner.uid].w.send(JSON.stringify({ type: 'start', turnLimit: 10 })); } catch {}
+}
+
 function onTable(tb, u, m) {
   if (stopping) return;
-  if (m.type === 'error') { errOf(String(m.message ?? m.error ?? 'error').slice(0, 60)); return; }
+  if (m.type === 'error') { if (Date.now() - tb.startAt > 2000) errOf(`${tb.kind}:${String(m.message ?? m.error ?? 'error').slice(0, 60)}`); return; }
   if (m.type !== 'state') return;
+  if (u.uid === tb.owner.uid) M.updates++;
   const st = tb.S[u.uid]; if (!st) return;
   st.v = m.view;
   const g = m.view.game;
   if (tb.last && Date.now() - tb.last.t < 60_000) { M.gaps.push(Date.now() - tb.last.t); tb.last = null; }
   if (!g) return;
   if (g.phase === 'matchOver') {
-    if (u.uid === tb.owner.uid && !tb.restart) { tb.restart = true; M.matches++; setTimeout(() => { tb.restart = false; try { st.w.send(JSON.stringify({ type: 'start' })); } catch {} }, 4000); }
+    if (u.uid === tb.owner.uid && !tb.restart) { tb.restart = true; M.matches++; setTimeout(() => { tb.restart = false; startTable(tb); }, 4000); }
     return;
   }
   const A = g.actions; if (!A) return;
@@ -186,7 +203,8 @@ function report() {
   console.log('');
   console.log('### النتيجة');
   console.log(`- أعلى عدد متصلين شافه السيرفر وقت الاختبار: ${M.onlineMax}`);
-  console.log(`- الطاولات اللي اشتغلت: ${tables.length}، والحركات الملعوبة: ${M.moves}، والمباريات اللي خلصت: ${M.matches}`);
+  console.log(`- الطاولات اللي اشتغلت: ${tables.length} — ${Object.entries(M.byKind).map(([k, n]) => `${k} ${n}`).join('، ')}`);
+  console.log(`- حركات البلوت اللي لعبتها الحسابات: ${M.moves}، ومباريات البلوت اللي خلصت: ${M.matches}، وتحديثات الطاولات (كل الألعاب): ${M.updates}`);
   console.log(`- فشل تجهيز حسابات: ${M.tokenFail}، فشل اتصال: ${M.wsFail}، انقطاع اتصال أثناء اللعب: ${M.wsClosed}، أخطاء خادم 5xx: ${M.http5xx}`);
   console.log(`- رد السيرفر على الحركة (من الإرسال لين توصل الحالة الجديدة، بالملي ثانية): ${stat(M.gaps)}`);
   console.log(`- زمن النبضة (الشبكة، بالملي ثانية): ${stat(M.pongs)}`);
