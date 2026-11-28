@@ -1,6 +1,5 @@
 """يجمع أصواتاً مرشحة لفئات جديدة (للاستماع والاختيار فقط — لا يغيّر أصوات اللعبة):
-  trix-king: شايب الهاص لما ينلعب في عقد الشايب أو الكمبلكس (صوت ملكي، جونق، فانفير)
-  trix-queen: البنت لما تنلعب في عقد البنات أو الكمبلكس (رنة، سحر، جرس)
+  trix-jack: فتح الولد في عقد التركس (أول ورقة في صف النوع)
 المصادر: Kenney (CC0)، و Mixkit (رخصة Mixkit المجانية).
 الناتج في public/sounds/candidates/ مع catalog.json.
 """
@@ -23,22 +22,14 @@ def to_mp3(src, name, seconds=4):
                     '-ac', '1', '-ar', '44100', '-b:a', '64k', f'{OUT}/{name}.mp3'], check=True)
     return f'{name}.mp3'
 
-def add(cat, title, path, source, lic, limit=14):
+def add(cat, title, path, source, lic, limit=24):
     if count.get(cat, 0) >= limit:
         return
     count[cat] = count.get(cat, 0) + 1
     catalog.append({'cat': cat, 'title': title, 'file': path, 'source': source, 'license': lic})
 
 # ───── Kenney (CC0) ─────
-KENNEY = {
-    'music-jingles': [
-        ('trix-king', r'^jingles_(NES|STEEL|SAX)0[0-9]'),
-        ('trix-queen', r'^jingles_(PIZZI|HIT)0[0-9]'),
-    ],
-    'casino-audio': [('trix-king', r'^(chipsHandle|chipLay)'), ('trix-queen', r'^(cardSlide|chipsCollide)')],
-    'interface-sounds': [('trix-queen', r'^(glass_00|confirmation_00)')],
-    'digital-audio': [('trix-king', r'^(powerUp|threeTone)'), ('trix-queen', r'^(highUp|phaseJump)')],
-}
+KENNEY = {}
 for pack, rules in KENNEY.items():
     try:
         page = get(f'https://kenney.nl/assets/{pack}').decode('utf-8', 'replace')
@@ -59,8 +50,7 @@ for pack, rules in KENNEY.items():
 
 # ───── Mixkit: صفحة كل فئة ─────
 MIXKIT = {
-    'trix-king': ['gong', 'fanfare', 'drum-roll', 'medieval'],
-    'trix-queen': ['magic', 'chime', 'harp', 'bell'],
+    'trix-jack': ['unlock', 'opening', 'pop', 'magic', 'notification', 'game'],
 }
 seen = set()
 for cat, slugs in MIXKIT.items():
