@@ -199,3 +199,19 @@ describe('التريكس: التعادل', () => {
     expect(teams.tiebreak).toBe(true);
   });
 });
+
+describe('التريكس: أصوات شايب الهاص والبنات', () => {
+  it('شايب الهاص في عقد الشايب والبنت في عقد البنات لها صوتها', async () => {
+    const { cardsFx } = await import('./sfx');
+    const { newTrix, chooseContract } = await import('./trix');
+    let s = newTrix(seededRng(4));
+    s = chooseContract(s, s.owner, 'king');
+    const kh = s.hands.flat().find((c) => c.r === 'K' && c.s === 'H')!;
+    const fx = cardsFx('trix', s, s, { op: 'card', id: kh.id }, 0);
+    expect(fx?.keys).toContain('c-trix-king@0.2');
+    let q = chooseContract(newTrix(seededRng(4)), newTrix(seededRng(4)).owner, 'queens');
+    const qc = q.hands.flat().find((c) => c.r === 'Q')!;
+    expect(cardsFx('trix', q, q, { op: 'card', id: qc.id }, 0)?.keys).toContain('c-trix-queen@0.2');
+    void q;
+  });
+});

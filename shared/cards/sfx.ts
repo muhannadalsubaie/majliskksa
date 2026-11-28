@@ -43,6 +43,10 @@ function trix(b: TrixState | null, a: TrixState, act: CardAction | null): { keys
   if (act?.op === 'card' && b) {
     // التركس: الورق يتصف في صفوف على الطاولة
     keys.push(b.contract === 'trix' ? 'c-row' : cardKey(act.id));
+    // أصوات مميزة (اختارها صاحب التطبيق): شايب الهاص في عقد الشايب أو الكمبلكس، والبنت في عقد البنات أو الكمبلكس
+    const c = b.hands.flat().find((x) => x.id === act.id);
+    if (c?.r === 'K' && c.s === 'H' && (b.contract === 'king' || b.contract === 'complex')) keys.push('c-trix-king@0.2');
+    else if (c?.r === 'Q' && (b.contract === 'queens' || b.contract === 'complex')) keys.push('c-trix-queen@0.2');
     if (b.contract !== 'trix' && a.lastTrick !== b.lastTrick && a.lastTrick) keys.push(COLLECT);
   }
   if (b && a.phase === 'dealOver' && b.phase !== 'dealOver') keys.push('c-round@1.1');
