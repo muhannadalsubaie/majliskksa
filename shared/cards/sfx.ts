@@ -47,6 +47,8 @@ function trix(b: TrixState | null, a: TrixState, act: CardAction | null): { keys
     const c = b.hands.flat().find((x) => x.id === act.id);
     if (c?.r === 'K' && c.s === 'H' && (b.contract === 'king' || b.contract === 'complex')) keys.push('c-trix-king@0.2');
     else if (c?.r === 'Q' && (b.contract === 'queens' || b.contract === 'complex')) keys.push('c-trix-queen@0.2');
+    // التركس: الولد اللي يفتح صف نوع جديد له صوته (اختاره صاحب التطبيق)
+    else if (b.contract === 'trix' && c?.r === 'J' && !b.rows[c.s as keyof typeof b.rows]) keys.push('c-trix-jack@0.15');
     if (b.contract !== 'trix' && a.lastTrick !== b.lastTrick && a.lastTrick) keys.push(COLLECT);
   }
   if (b && a.phase === 'dealOver' && b.phase !== 'dealOver') keys.push('c-round@1.1');

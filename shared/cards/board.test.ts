@@ -215,3 +215,16 @@ describe('التريكس: أصوات شايب الهاص والبنات', () => 
     void q;
   });
 });
+
+describe('التريكس: صوت فتح الولد', () => {
+  it('الولد اللي يفتح صف في التركس له صوته', async () => {
+    const { cardsFx } = await import('./sfx');
+    const { newTrix, chooseContract } = await import('./trix');
+    let s = newTrix(seededRng(6));
+    s = chooseContract(s, s.owner, 'trix');
+    const j = s.hands.flat().find((c) => c.r === 'J')!;
+    expect(cardsFx('trix', s, s, { op: 'card', id: j.id }, 0)?.keys).toContain('c-trix-jack@0.15');
+    const seven = s.hands.flat().find((c) => c.r === '7')!;
+    expect(cardsFx('trix', s, s, { op: 'card', id: seven.id }, 0)?.keys).not.toContain('c-trix-jack@0.15');
+  });
+});
