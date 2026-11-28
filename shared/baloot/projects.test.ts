@@ -77,3 +77,17 @@ it('project points: sun doubles sira, fifty and hundred; four hundred stays 40',
   expect([pts('sira', 'sun'), pts('fifty', 'sun'), pts('hundred', 'sun'), pts('fourHundred', 'sun')]).toEqual([4, 10, 20, 40]);
   expect([pts('sira', 'hokm'), pts('fifty', 'hokm'), pts('hundred', 'hokm')]).toEqual([2, 5, 10]);
 });
+
+describe('المية: السرد يغلب الأربع', () => {
+  const c = (rank: string, suit: string) => ({ rank, suit }) as unknown as import('./cards').Card;
+  const seq = { kind: 'hundred', cards: [c('7', 'S'), c('8', 'S'), c('9', 'S'), c('10', 'S'), c('J', 'S')], topRank: 'J' } as import('./projects').Project;
+  const fourK = { kind: 'hundred', cards: [c('K', 'S'), c('K', 'H'), c('K', 'D'), c('K', 'C')], topRank: 'K' } as import('./projects').Project;
+  it('سرد مية (حتى لو أعلى ورقة فيه أقل) يغلب أربع شياب', async () => {
+    const { compareProjects, resolveProjects } = await import('./projects');
+    expect(compareProjects(seq, fourK)).toBeGreaterThan(0);
+    expect(compareProjects(fourK, seq)).toBeLessThan(0);
+    // الأربع عند الفريق اللي يلعب أول، والسرد عند الخصم: السرد هو اللي ينكشف
+    const r = resolveProjects([{ seat: 0, projects: [fourK] }, { seat: 1, projects: [seq] }], 0);
+    expect(r.winningTeam).toBe(1);
+  });
+});

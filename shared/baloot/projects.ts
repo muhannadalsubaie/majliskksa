@@ -101,8 +101,16 @@ export function projectsAbnat(projects: Project[], mode: GameMode = 'hokm'): num
 export function compareProjects(a: Project, b: Project): number {
   const byValue = PROJECT_ABNAT[a.kind] - PROJECT_ABNAT[b.kind];
   if (byValue !== 0) return byValue;
+  // المية: السرد (خمس أوراق متتالية) يغلب الأربع المتشابهة (أربع شياب أو بنات أو أولاد أو عشرات…)
+  if (a.kind === 'hundred') {
+    const fa = isFourKind(a), fb = isFourKind(b);
+    if (fa !== fb) return fa ? -1 : 1;
+  }
   return seqIndex(b.topRank) - seqIndex(a.topRank);
 }
+
+/** مشروع أربع أوراق من نفس الرقم (مو سرد) */
+const isFourKind = (p: Project) => p.cards.length === 4 && p.cards.every((c) => c.rank === p.cards[0].rank);
 
 export interface DeclaredProjects { seat: Seat; projects: Project[] }
 
