@@ -176,3 +176,26 @@ describe('الكنكان: رجّع ورقة الأرض', () => {
     expect(e.apply(r.state, q, { op: 'button', id: 'draw:stock' }, seededRng(1), names).state.step).toBe('act');
   });
 });
+
+describe('التريكس: التعادل', () => {
+  it('تعادل في النهاية: جولة إضافية تركس لين ينكسر التعادل', async () => {
+    const { newTrix, endDeal, trixEngine: e } = await import('./trix');
+    const names = ['أ', 'ب', 'ج', 'د'];
+    const s0 = newTrix(seededRng(2));
+    const last = { ...s0, deals: 19, scores: [100, 100, 50, 0] };
+    const t = endDeal(last, [0, 0, 0, 0]);
+    expect(t.phase).toBe('dealOver');
+    expect(t.tiebreak).toBe(true);
+    const r = e.auto!(t, seededRng(3), names);
+    expect(r.state.contract).toBe('trix');
+    expect(r.state.phase).toBe('playing');
+    expect(r.events.join()).toContain('جولة إضافية');
+    // الجولة الإضافية كسرت التعادل: يفوز الأعلى
+    const done = endDeal(r.state, [200, 50, 0, 0]);
+    expect(done.phase).toBe('over');
+    expect(done.winner).toBe(0);
+    // فرق متعادلين
+    const teams = endDeal({ ...s0, teams: true, deals: 19, scores: [100, 50, 50, 100] }, [0, 0, 0, 0]);
+    expect(teams.tiebreak).toBe(true);
+  });
+});

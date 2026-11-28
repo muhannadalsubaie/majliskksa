@@ -48,6 +48,8 @@ export interface TrixState {
   dealPoints: number[] | null;
   deals: number;
   winner: number | null;
+  /** تعادل في نهاية اللعبة: جولة إضافية تركس (تتكرر لين ينكسر التعادل) */
+  tiebreak?: boolean;
   /** فرق: 0 و2 ضد 1 و3، نقاط الشريكين تنجمع (والفائز فريق) */
   teams?: boolean;
   /** نسخة الكمبلكس */
@@ -177,14 +179,16 @@ function trickPoints(s: TrixState): number[] {
   }).map((v, x) => (s.contract === 'complex' || s.contract === 'king' || s.contract === 'queens' ? complexPoints(s)[x] : v));
 }
 
-function endDeal(s: TrixState, points: number[]): TrixState {
+export function endDeal(s: TrixState, points: number[]): TrixState {
   const scores = s.scores.map((v, i) => v + points[i]);
   const deals = s.deals + 1;
   if (deals >= contractsOf(s).length * 4) {
     // فرق: الفائز الفريق الأعلى مجموع (winner = رقم الفريق 0 أو 1)
-    if (s.teams) return { ...s, scores, dealPoints: points, deals, phase: 'over', winner: scores[0] + scores[2] >= scores[1] + scores[3] ? 0 : 1 };
-    const best = Math.max(...scores);
-    return { ...s, scores, dealPoints: points, deals, phase: 'over', winner: scores.indexOf(best) };
+    const sums = s.teams ? [scores[0] + scores[2], scores[1] + scores[3]] : scores;
+    const best = Math.max(...sums);
+    // تعادل على الصدارة: جولة إضافية تركس، وتتكرر لين ينكسر التعادل
+    if (sums.filter((x) => x === best).length > 1) return { ...s, scores, dealPoints: points, deals, phase: 'dealOver', tiebreak: true };
+    return { ...s, scores, dealPoints: points, deals, phase: 'over', winner: sums.indexOf(best), tiebreak: false };
   }
   return { ...s, scores, dealPoints: points, deals, phase: 'dealOver' };
 }
@@ -233,6 +237,14 @@ export function passTrix(s: TrixState, seat: number): TrixState {
 
 /** التوزيعة الجاية: نفس المملكة لين تخلص عقودها الخمسة، وبعدها مملكة اللي بعده */
 function nextDeal(s: TrixState, rng: Rng): TrixState {
+  // جولة التعادل: تركس على طول (بدون اختيار عقد)، يبدأها صاحب المملكة الجاية
+  if (s.tiebreak) {
+    const owner = next(s.owner);
+    return {
+      ...s, hands: dealHands(rng), owner, used: s.used, contract: 'trix', phase: 'playing', turn: owner, trick: [], lastTrick: null,
+      taken: [[], [], [], []], tricksWon: [0, 0, 0, 0], rows: emptyRows(), finished: [], dealPoints: null, doubles: [], pendingDouble: [],
+    };
+  }
   const done = s.used.length >= contractsOf(s).length;
   const owner = done ? next(s.owner) : s.owner;
   return {
@@ -331,7 +343,7 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
     };
   }
   const c = s.contract;
-  const b: CardsBoard = { title: CONTRACT_NAMES[c], sub: CONTRACT_SUB[c], tone: CONTRACT_TONE[c], steps, read: '' };
+  const b: CardsBoard = { title: s.tiebreak ? `${CONTRACT_NAMES[c]}، جولة إضافية (تعادل)` : CONTRACT_NAMES[c], sub: CONTRACT_SUB[c], tone: CONTRACT_TONE[c], steps, read: '' };
   const whoTook = (r: Card['r'], su: Suit) => { const x = [0, 1, 2, 3].find((i) => s.taken[i].some((k) => k.r === r && k.s === su)); return x === undefined ? null : names[x]; };
   const played = s.tricksWon.reduce((a, n) => a + n, 0);
   if (c === 'complex') {
@@ -404,7 +416,8 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
   if (myTurn && s.phase === 'choose') for (const c of contractsOf(s)) if (!s.used.includes(c)) buttons.push({ id: `contract:${c}`, label: CONTRACT_NAMES[c], primary: true });
   if (s.contract === 'trix' && s.phase === 'playing' && me >= 0 && !s.finished.includes(me)) buttons.push({ id: 'pass', label: 'باس', primary: myTurn && !legal.length });
   const suits: Suit[] = ['S', 'H', 'D', 'C'];
-  const status = `مملكة ${names[s.owner]} (${s.kingdom + 1} من 4)${s.contract ? `، ${CONTRACT_NAMES[s.contract]}` : '، يختار العقد'}`;
+  const status = s.tiebreak && s.phase !== 'over' ? 'جولة إضافية (تعادل)، تركس'
+    : `مملكة ${names[s.owner]} (${s.kingdom + 1} من 4)${s.contract ? `، ${CONTRACT_NAMES[s.contract]}` : '، يختار العقد'}`;
   const note = (x: number) => seatNote(s, x);
   const turnText = s.phase === 'over' ? `انتهت، فاز ${winnerName(s, names)}` : s.phase === 'dealOver' ? 'انتهت التوزيعة'
     : s.phase === 'double' ? (myDouble ? 'قرر الدبل' : 'ينتظر قرار الدبل')
@@ -459,6 +472,7 @@ function events(before: TrixState, after: TrixState, seat: number, a: CardAction
     out.push(after.teams ? `المجموع: ${[0, 1].map((t) => `${teamTitle(names, t)} ${after.scores[t] + after.scores[t + 2]}`).join('، ')}`
       : `المجموع: ${[0, 1, 2, 3].map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
     if (after.phase === 'over') out.push(`انتهت اللعبة، فاز ${winnerName(after, names)}`);
+    else if (after.tiebreak) out.push('تعادل! جولة إضافية تركس لين ينكسر التعادل');
   // مثل البلوت: في اللعب تنقال الورقة اللي انلعبت بس (بدون «دور فلان» بعد كل ورقة)، ومين يبدأ أول ما يبدأ اللعب
   } else if (after.phase === 'playing' && before.phase === 'choose') out.push(`بدأ اللعب، دور ${names[after.turn]}`);
   return out;
@@ -490,6 +504,7 @@ export const trixEngine: CardEngine<TrixState> = {
     if (s.phase === 'double') return { state: { ...s, pendingDouble: [], phase: 'playing' }, events: [`بدأ اللعب، دور ${names[s.turn]}`] };
     if (s.phase !== 'dealOver') return { state: s, events: [] };
     const n = nextDeal(s, rng);
+    if (s.tiebreak) return { state: n, events: [`جولة إضافية تركس، يبدأ ${names[n.owner]}`] };
     const newKingdom = n.kingdom !== s.kingdom;
     return { state: n, events: [newKingdom ? `مملكة جديدة لـ${names[n.owner]}، يختار العقد` : `توزيعة جديدة، ${names[n.owner]} يختار العقد`] };
   },
