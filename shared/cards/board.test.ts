@@ -228,3 +228,16 @@ describe('التريكس: صوت فتح الولد', () => {
     expect(cardsFx('trix', s, s, { op: 'card', id: seven.id }, 0)?.keys).not.toContain('c-trix-jack@0.15');
   });
 });
+
+describe('التريكس: صوت اللاعب اللي يخلص', () => {
+  it('كل ما خلص لاعب في التركس يشتغل الصوت', async () => {
+    const { cardsFx } = await import('./sfx');
+    const { newTrix, chooseContract } = await import('./trix');
+    let s = newTrix(seededRng(6));
+    s = chooseContract(s, s.owner, 'trix');
+    const j = s.hands.flat().find((c) => c.r === 'J')!;
+    const after = { ...s, finished: [0] };
+    expect(cardsFx('trix', s, after, { op: 'card', id: j.id }, 0)?.keys).toContain('c-trix-finish@0.4');
+    expect(cardsFx('trix', s, s, { op: 'card', id: j.id }, 0)?.keys).not.toContain('c-trix-finish@0.4');
+  });
+});
