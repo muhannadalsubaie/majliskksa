@@ -1,5 +1,5 @@
 """يجمع أصواتاً مرشحة لفئات جديدة (للاستماع والاختيار فقط — لا يغيّر أصوات اللعبة):
-  trix-jack: فتح الولد في عقد التركس (أول ورقة في صف النوع)
+  trix-finish: لاعب خلص أوراقه في عقد التركس
 المصادر: Kenney (CC0)، و Mixkit (رخصة Mixkit المجانية).
 الناتج في public/sounds/candidates/ مع catalog.json.
 """
@@ -50,7 +50,7 @@ for pack, rules in KENNEY.items():
 
 # ───── Mixkit: صفحة كل فئة ─────
 MIXKIT = {
-    'trix-jack': ['unlock', 'opening', 'pop', 'magic', 'notification', 'game'],
+    'trix-finish': ['success', 'win', 'achievement', 'level-up', 'applause', 'celebration'],
 }
 seen = set()
 for cat, slugs in MIXKIT.items():
