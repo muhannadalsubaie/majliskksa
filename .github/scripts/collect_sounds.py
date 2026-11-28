@@ -1,8 +1,6 @@
 """يجمع أصواتاً مرشحة لفئات جديدة (للاستماع والاختيار فقط — لا يغيّر أصوات اللعبة):
-  table-change: تغيير اللعبة داخل الطاولة (باب ينفتح، صرير، انتقال)
-  domino-jalla: جلّة الدومينو (قريب من صوت «غير مسموح» وما حوله)
-  qaid-right: التسجيلة صحيحة
-  qaid-wrong: التسجيلة غلط
+  trix-king: شايب الهاص لما ينلعب في عقد الشايب أو الكمبلكس (صوت ملكي، جونق، فانفير)
+  trix-queen: البنت لما تنلعب في عقد البنات أو الكمبلكس (رنة، سحر، جرس)
 المصادر: Kenney (CC0)، و Mixkit (رخصة Mixkit المجانية).
 الناتج في public/sounds/candidates/ مع catalog.json.
 """
@@ -33,19 +31,13 @@ def add(cat, title, path, source, lic, limit=14):
 
 # ───── Kenney (CC0) ─────
 KENNEY = {
-    'rpg-audio': [('table-change', r'^(doorOpen|doorClose|creak|metalLatch)')],
-    'interface-sounds': [
-        ('table-change', r'^(open_00|maximize_00|switch_00)'),
-        ('domino-jalla', r'^(error_00|back_00|glitch_00|scratch_00)'),
-        ('qaid-right', r'^(confirmation_00|glass_00)'),
-        ('qaid-wrong', r'^(error_00|minimize_00)'),
+    'music-jingles': [
+        ('trix-king', r'^jingles_(NES|STEEL|SAX)0[0-9]'),
+        ('trix-queen', r'^jingles_(PIZZI|HIT)0[0-9]'),
     ],
-    'digital-audio': [
-        ('qaid-right', r'^(powerUp|threeTone)'),
-        ('qaid-wrong', r'^(lowDown|phaserDown)'),
-        ('domino-jalla', r'^(pepSound|lowRandom)'),
-    ],
-    'impact-sounds': [('domino-jalla', r'^(impactWood_heavy|impactPlank_medium)')],
+    'casino-audio': [('trix-king', r'^(chipsHandle|chipLay)'), ('trix-queen', r'^(cardSlide|chipsCollide)')],
+    'interface-sounds': [('trix-queen', r'^(glass_00|confirmation_00)')],
+    'digital-audio': [('trix-king', r'^(powerUp|threeTone)'), ('trix-queen', r'^(highUp|phaseJump)')],
 }
 for pack, rules in KENNEY.items():
     try:
@@ -67,10 +59,8 @@ for pack, rules in KENNEY.items():
 
 # ───── Mixkit: صفحة كل فئة ─────
 MIXKIT = {
-    'table-change': ['door', 'whoosh', 'transition'],
-    'domino-jalla': ['error', 'wrong'],
-    'qaid-right': ['correct', 'success'],
-    'qaid-wrong': ['wrong', 'fail', 'buzzer'],
+    'trix-king': ['gong', 'fanfare', 'drum-roll', 'medieval'],
+    'trix-queen': ['magic', 'chime', 'harp', 'bell'],
 }
 seen = set()
 for cat, slugs in MIXKIT.items():
