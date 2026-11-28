@@ -1,7 +1,7 @@
 // التريكس (حسب pagat وDenexa وجواكر): 4 لاعبين كل واحد لنفسه، 13 ورقة لكل واحد.
 // 4 ممالك: أول مملكة لصاحب 7 الهاص في أول توزيعة، وبعده اللي بعده بالدور. في كل مملكة يختار صاحبها
 // 5 عقود بالترتيب اللي يبيه، كل عقد توزيعة كاملة:
-//   شايب الهاص (شيخ الكبة): اللي ياكل شايب الهاص عليه -75 (وتنتهي التوزيعة أول ما ينأكل). ما تبدأ بالهاص إلا لو ما معك غيره.
+//   شايب الهاص (شيخ الكبة): اللي ياكل شايب الهاص عليه -75 (وتنتهي التوزيعة أول ما ينأكل). الهاص مفتوح من البداية (تبدأ فيه متى ما تبغى).
 //   البنات: كل بنت تاكلها -25.   الديمن (الديناري): كل ورقة ديمن تاكلها -10.   اللطوش: كل أكلة تاكلها -15.
 //   التركس: نزول بالأولاد: تحط ولد أي نوع، أو الورقة اللي فوقه (بنت، شايب، أكة) أو تحته (10 إلى 2) من نفس النوع.
 //          اللي ما يقدر يلعب يقول باس. أول من يخلص +200، الثاني +150، الثالث +100، الرابع +50.
@@ -124,11 +124,7 @@ export function legalCards(s: TrixState, seat: number): Card[] {
     const follow = h.filter((c) => c.s === led);
     return follow.length ? follow : h;
   }
-  // شايب الهاص: ما تبدأ بالهاص إلا لو ما معك غيره
-  if (s.contract === 'king') {
-    const other = h.filter((c) => c.s !== 'H');
-    return other.length ? other : h;
-  }
+  // تبدأ بأي ورقة (حتى في عقد شايب الهاص: الهاص مفتوح من البداية)
   return h;
 }
 
@@ -202,7 +198,7 @@ export function play(s: TrixState, seat: number, id: number): TrixState {
   if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
   const card = s.hands[seat].find((c) => c.id === id);
   if (!card) fail('الورقة ليست معك');
-  if (!legalCards(s, seat).some((c) => c.id === id)) fail(s.contract === 'trix' ? 'الورقة ما تنزل هنا' : s.trick.length ? 'لازم تلعب من نفس النوع' : 'ما تبدأ بالهاص');
+  if (!legalCards(s, seat).some((c) => c.id === id)) fail(s.contract === 'trix' ? 'الورقة ما تنزل هنا' : 'لازم تلعب من نفس النوع');
   const hands = s.hands.map((h, i) => (i === seat ? h.filter((c) => c.id !== id) : h));
   if (s.contract === 'trix') {
     const i = rankIndex(card!.r);

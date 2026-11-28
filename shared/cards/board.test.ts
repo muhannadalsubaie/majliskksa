@@ -241,3 +241,14 @@ describe('التريكس: صوت اللاعب اللي يخلص', () => {
     expect(cardsFx('trix', s, s, { op: 'card', id: j.id }, 0)?.keys).not.toContain('c-trix-finish@0.4');
   });
 });
+
+describe('التريكس: الهاص مفتوح في عقد الشايب', () => {
+  it('صاحب الدور يقدر يبدأ بالهاص من أول الجيم', async () => {
+    const { newTrix, chooseContract, legalCards } = await import('./trix');
+    let s = newTrix(seededRng(8));
+    s = chooseContract(s, s.owner, 'king');
+    if (s.phase === 'double') s = { ...s, phase: 'playing', pendingDouble: [] };
+    const hand = s.hands[s.turn];
+    expect(legalCards(s, s.turn).length).toBe(hand.length);
+  });
+});

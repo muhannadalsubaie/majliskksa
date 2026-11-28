@@ -95,12 +95,12 @@ describe('الطرنيب', () => {
 });
 
 describe('التريكس', () => {
-  it('أول مملكة لصاحب 7 الهاص، وفي شيخ الكبة ما تبدأ بالهاص', () => {
+  it('أول مملكة لصاحب 7 الهاص، وفي شيخ الكبة الهاص مفتوح من البداية', () => {
     let s = newTrix(seededRng(3));
     expect(s.hands[s.owner].some((x) => x.r === '7' && x.s === 'H')).toBe(true);
     s = chooseContract(s, s.owner, 'king');
-    const legal = trixLegal(s, s.owner);
-    if (s.hands[s.owner].some((x) => x.s !== 'H')) expect(legal.every((x) => x.s !== 'H')).toBe(true);
+    if (s.phase === 'double') s = { ...s, phase: 'playing', pendingDouble: [] };
+    expect(trixLegal(s, s.owner).length).toBe(s.hands[s.owner].length);
   });
   it('التركس: يبدأ بالولد', () => {
     let s = newTrix(seededRng(4));
