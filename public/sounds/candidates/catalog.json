@@ -1,197 +1,169 @@
 [
  {
-  "cat": "trix-king",
-  "title": "Classic clock gong",
-  "file": "m-trix-king-1066.mp3",
+  "cat": "trix-jack",
+  "title": "Unlock game notification",
+  "file": "m-trix-jack-253.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Long clock gong",
-  "file": "m-trix-king-1067.mp3",
+  "cat": "trix-jack",
+  "title": "Unlock new item game notification",
+  "file": "m-trix-jack-254.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Old clock gong melody",
-  "file": "m-trix-king-1068.mp3",
+  "cat": "trix-jack",
+  "title": "Video game magic item unlock",
+  "file": "m-trix-jack-2349.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Trumpet fanfare",
-  "file": "m-trix-king-2293.mp3",
+  "cat": "trix-jack",
+  "title": "Scary wooden door opening",
+  "file": "m-trix-jack-190.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Medieval show fanfare announcement",
-  "file": "m-trix-king-226.mp3",
+  "cat": "trix-jack",
+  "title": "Opening software interface",
+  "file": "m-trix-jack-2578.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Successful horns fanfare",
-  "file": "m-trix-king-722.mp3",
+  "cat": "trix-jack",
+  "title": "Old drawer opening",
+  "file": "m-trix-jack-1906.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Grand brass fanfare",
-  "file": "m-trix-king-631.mp3",
+  "cat": "trix-jack",
+  "title": "Futuristic door opening",
+  "file": "m-trix-jack-906.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Jubilant fanfare music tones",
-  "file": "m-trix-king-2992.mp3",
+  "cat": "trix-jack",
+  "title": "Opening tool drawer hard",
+  "file": "m-trix-jack-834.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Drum Roll",
-  "file": "m-trix-king-566.mp3",
+  "cat": "trix-jack",
+  "title": "Long pop",
+  "file": "m-trix-jack-2358.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Tension and suspense drum roll",
-  "file": "m-trix-king-577.mp3",
+  "cat": "trix-jack",
+  "title": "Message pop alert",
+  "file": "m-trix-jack-2354.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Atmospheric wind drum roll swoosh",
-  "file": "m-trix-king-576.mp3",
+  "cat": "trix-jack",
+  "title": "Hard pop click",
+  "file": "m-trix-jack-2364.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Angelic drum roll",
-  "file": "m-trix-king-573.mp3",
+  "cat": "trix-jack",
+  "title": "Explainer video pops whoosh light pop",
+  "file": "m-trix-jack-3005.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Atmospheric prelude drum roll",
-  "file": "m-trix-king-569.mp3",
+  "cat": "trix-jack",
+  "title": "Bubble pop up alert notification",
+  "file": "m-trix-jack-2357.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-king",
-  "title": "Sword strikes armor",
-  "file": "m-trix-king-2765.mp3",
-  "source": "Mixkit",
-  "license": "Mixkit License"
- },
- {
-  "cat": "trix-queen",
+  "cat": "trix-jack",
   "title": "Magic sparkle whoosh",
-  "file": "m-trix-queen-2350.mp3",
+  "file": "m-trix-jack-2350.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
+  "cat": "trix-jack",
   "title": "Fairy magic sparkle",
-  "file": "m-trix-queen-871.mp3",
+  "file": "m-trix-jack-871.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
+  "cat": "trix-jack",
   "title": "Shot light energy flowing",
-  "file": "m-trix-queen-2589.mp3",
+  "file": "m-trix-jack-2589.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
+  "cat": "trix-jack",
   "title": "Magic notification ring",
-  "file": "m-trix-queen-2344.mp3",
+  "file": "m-trix-jack-2344.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
+  "cat": "trix-jack",
   "title": "Magic transition sweep presentation",
-  "file": "m-trix-queen-2638.mp3",
+  "file": "m-trix-jack-2638.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Page forward single chime",
-  "file": "m-trix-queen-1107.mp3",
+  "cat": "trix-jack",
+  "title": "Correct answer tone",
+  "file": "m-trix-jack-2870.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Relaxing bell chime",
-  "file": "m-trix-queen-3109.mp3",
+  "cat": "trix-jack",
+  "title": "Bell notification",
+  "file": "m-trix-jack-933.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Crystal chime",
-  "file": "m-trix-queen-3108.mp3",
+  "cat": "trix-jack",
+  "title": "Software interface start",
+  "file": "m-trix-jack-2574.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Page back chime",
-  "file": "m-trix-queen-1108.mp3",
+  "cat": "trix-jack",
+  "title": "Sci fi click",
+  "file": "m-trix-jack-900.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Winning chimes",
-  "file": "m-trix-queen-2015.mp3",
+  "cat": "trix-jack",
+  "title": "Software interface back",
+  "file": "m-trix-jack-2575.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  },
  {
-  "cat": "trix-queen",
-  "title": "Arabian mystery harp notification",
-  "file": "m-trix-queen-2489.mp3",
-  "source": "Mixkit",
-  "license": "Mixkit License"
- },
- {
-  "cat": "trix-queen",
-  "title": "Relaxing harp sweep",
-  "file": "m-trix-queen-2628.mp3",
-  "source": "Mixkit",
-  "license": "Mixkit License"
- },
- {
-  "cat": "trix-queen",
-  "title": "Rising harp music",
-  "file": "m-trix-queen-691.mp3",
-  "source": "Mixkit",
-  "license": "Mixkit License"
- },
- {
-  "cat": "trix-queen",
-  "title": "Choir harp bless",
-  "file": "m-trix-queen-657.mp3",
+  "cat": "trix-jack",
+  "title": "Martial arts fast punch",
+  "file": "m-trix-jack-2047.mp3",
   "source": "Mixkit",
   "license": "Mixkit License"
  }
