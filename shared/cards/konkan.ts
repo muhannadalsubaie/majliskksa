@@ -179,7 +179,6 @@ export function meld(s: KonkanState, seat: number, ids: number[]): KonkanState {
     ...s, melds: [...s.melds, m], nextMeldId: s.nextMeldId + 1,
     hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => !ids.includes(c.id)) },
     pending: s.opened[seat] ? s.pending : [...s.pending, m.id],
-    took: s.took !== null && ids.includes(s.took) ? null : s.took,
   }, seat);
 }
 
@@ -203,7 +202,6 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   return goneOut({
     ...s, melds: s.melds.map((x) => (x.id === meldId ? { ...x, cards: all } : x)),
     hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => !ids.includes(c.id)) },
-    took: s.took !== null && ids.includes(s.took) ? null : s.took,
   }, seat);
 }
 
@@ -231,7 +229,8 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (s.step !== 'act') fail('اسحب أول');
   const card = s.hands[seat].find((c) => c.id === id);
   if (!card) fail('الورقة ليست معك');
-  if (s.took !== null) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
+  // ورقة الأرض لازم تنزل في هالدور: لو رجعت ليدك (تراجعت عن التنزيل) يرجع الإلزام، ما ترمي غيرها لين تنزلها
+  if (s.took !== null && s.hands[seat].some((c) => c.id === s.took)) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
   const rest = s.hands[seat].filter((c) => c.id !== id);
   const allAtOnce = !s.opened[seat] && rest.length === 0;
   if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < OPEN_MIN) fail(`تنزيلك ${pendingValue(s)}، لازم ${OPEN_MIN} أو أكثر (أو تراجع)`);

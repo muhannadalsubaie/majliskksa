@@ -265,3 +265,25 @@ describe('الكنكان: ترتيب التنزيل', () => {
     expect(orderMeld(low).map((x: { r: string }) => x.r)).toEqual(['A', '2', '3']);
   });
 });
+
+describe('الكنكان: ورقة الأرض بعد التراجع', () => {
+  it('أخذ من الأرض ونزّلها ثم تراجع: يرجع الإلزام وما يقدر يرمي غيرها', async () => {
+    const { konkanEngine: e } = await import('./konkan');
+    const names = ['أ', 'ب'];
+    let s = e.newGame(seededRng(5), [0, 1], names).state;
+    const p = s.turn;
+    s = e.apply(s, p, { op: 'button', id: 'discard', cards: [s.hands[p][0].id] }, seededRng(1), names).state;
+    const q = s.turn;
+    const top = s.pile[s.pile.length - 1];
+    // يد مصنوعة: ورقة الأرض مع ورقتين يكوّنون مجموعة (نفس الرقم وأنواع مختلفة)
+    const suits = ['S', 'H', 'D', 'C'].filter((x) => x !== top.s);
+    const mate = (k: number) => ({ id: 9000 + k, r: top.r, s: suits[k] }) as typeof top;
+    s = { ...s, hands: { ...s.hands, [q]: [...s.hands[q].slice(0, 8), mate(0), mate(1)] } };
+    s = e.apply(s, q, { op: 'button', id: 'draw:pile' }, seededRng(1), names).state;
+    s = e.apply(s, q, { op: 'button', id: 'meld', cards: [top.id, 9000, 9001] }, seededRng(1), names).state;
+    s = e.apply(s, q, { op: 'button', id: 'undo' }, seededRng(1), names).state;
+    const other = s.hands[q].find((c) => c.id !== top.id)!;
+    expect(() => e.apply(s, q, { op: 'button', id: 'discard', cards: [other.id] }, seededRng(1), names)).toThrow('لازم تنزّل');
+    expect(() => e.apply(s, q, { op: 'button', id: 'discard', cards: [top.id] }, seededRng(1), names)).toThrow('لازم تنزّل');
+  });
+});
