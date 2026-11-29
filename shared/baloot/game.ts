@@ -127,6 +127,8 @@ export interface GameState {
   fouls?: { seat: Seat; kind: FoulKind; trickNo: number; kaboot?: boolean }[];
   /** مشاريع القيد: النوع اللي أعلنه، وهل فرشه صح (ok) أو غلط (ok=false)، وبدون shown = ما فرشه */
   qaidProjects?: { seat: Seat; kind: ProjectKind; shown?: boolean; ok?: boolean; cards?: Card[] }[];
+  /** الإعلان اليدوي: اللي جاه الدور وهو يحق له يفرش ولعب بدون ما يفرش = راح عليه مشروعه */
+  qaidForfeit?: Seat[];
   /** آخر تسجيلة انحسمت فيها الصكة */
   qaidResult?: { by: Seat; target: Seat; kind: QaidKind; correct: boolean };
   /** القيد: النقاط قبل حساب الصكة اللي خلصت للحين (التسجيلة بعد آخر أكلة تنحسب منها) */
@@ -598,6 +600,8 @@ function foulOf(s: GameState, seat: Seat, card: Card): FoulKind | null {
 
 function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   if (!playableCardsFor(s, seat).some((c) => sameCard(c, card))) fail('ورقة غير مسموحة');
+  // الإعلان اليدوي: كان يحق له يفرش في دوره ولعب بدون فرش = راح عليه مشروعه
+  if (canShowProject(s, seat)) s = { ...s, qaidForfeit: [...(s.qaidForfeit ?? []), seat] };
   const foul = s.qaid ? foulOf(s, seat, card) : null;
   if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo }] };
   const c = s.contract!;
@@ -747,40 +751,69 @@ export function qaidWinningTeam(s: GameState): Team | null {
   return best ? teamOf(best.seat) : null;
 }
 
-/** القيد: عندك مشروع معلن ما فرشته، والحين اللفة الثانية، ومشروع فريقك هو الأقوى (الأضعف ينلغي وما ينفرش) */
-export function canShowProject(s: GameState, seat: Seat): boolean {
-  const pending = (s.qaidProjects ?? []).find((p) => p.seat === seat && !p.shown);
-  // اللي أعلن مشروع ما هو معه: ما يطلع له زر الفرش
-  const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
-  return kindDeclare(s) && s.phase === 'playing' && !s.lastHand && !!pending && !!s.contract
-    && autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) !== null && qaidSpreadTeam(s) === teamOf(seat)
-    // اللفة الثانية (أو الثالثة للفريق الثاني): الزر يطلع بس لما يكون الدور عنده، يفرش قبل ما يلعب ورقته.
-    // تعداه الدور (لعب بدون فرش) = راح عليه وينلغي مشروعه
-    && s.turn === seat
-    && !((s.trickNo === 1 || s.trickNo === 2) && s.trick.some((p) => p.seat === seat));
+/** الإعلان اليدوي: أقوى مشروع عند اللاعب من النوع اللي أعلنه (بأوراقه الفعلية) */
+function qaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Project {
+  const mine = findProjects(s.initialHands[d.seat], s.contract?.mode ?? 'hokm').filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
+  return mine[0] ?? { kind: d.kind, cards: [], topRank: '7' };
 }
 
 /**
- * مين يحق له يفرش الحين: في اللفة الثانية فريق المشروع الأقوى. لو ما فرش أحد منهم في اللفة الثانية،
- * يحق للفريق الثاني يفرش في اللفة الثالثة.
+ * الإعلان اليدوي: مشروعه ممنوع يتفرش الحين لأن عند الخصم مشروع أقوى (والتساوي للأسبق في اللعب):
+ * مشروع مفروش صح، أو مشروع معلن لسا ما راح على صاحبه (ما فات دوره وهو يحق له يفرش)
  */
-export function qaidSpreadTeam(s: GameState): Team | null {
-  const win = qaidWinningTeam(s);
-  if (win === null) return null;
-  if (s.trickNo === 1) return win;
-  const winnerSpread = (s.qaidProjects ?? []).some((p) => p.shown && teamOf(p.seat) === win);
-  if (s.trickNo === 2 && !winnerSpread) return otherTeam(win);
-  return null;
+function qaidBlocked(s: GameState, d: { seat: Seat; kind: ProjectKind }): boolean {
+  const first = nextSeat(s.dealer);
+  const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
+  const mine = qaidProject(s, d);
+  return (s.qaidProjects ?? []).some((o) => {
+    if (teamOf(o.seat) === teamOf(d.seat)) return false;
+    const live = o.shown ? o.ok === true : !(s.qaidForfeit ?? []).includes(o.seat);
+    if (!live) return false;
+    const cmp = compareProjects(qaidProject(s, o), mine);
+    return cmp > 0 || (cmp === 0 && order(o.seat) < order(d.seat));
+  });
 }
 
-/** مشروع معلن انلغى (ما ينفرش): فات وقته، أو فرش فريق المشروع الأقوى */
-export function qaidCancelled(s: GameState, p: { seat: Seat; shown?: boolean }): boolean {
+/**
+ * الإعلان اليدوي: يفرش في دوره قبل ما يلعب ورقته، في اللفة الثانية (أو الثالثة)، لو ما عند الخصم مشروع أقوى منه
+ * لسا ممكن ينفرش. مثال: الأول والثاني والثالث عندهم مشاريع والثاني أقواهم: الأول ما يفرش في الثانية.
+ * لو الثاني جاه دوره وما فرش راح عليه، ويحق للثالث يفرش في نفس اللفة (إلا لو الرابع بعده عنده أقوى)،
+ * والأول يفرش في اللفة الثالثة.
+ */
+export function canShowProject(s: GameState, seat: Seat): boolean {
+  if (!kindDeclare(s) || s.phase !== 'playing' || s.lastHand || !s.contract || s.turn !== seat) return false;
+  if (s.trickNo !== 1 && s.trickNo !== 2) return false;
+  if (s.trick.some((p) => p.seat === seat) || (s.qaidForfeit ?? []).includes(seat)) return false;
+  const pending = (s.qaidProjects ?? []).find((p) => p.seat === seat && !p.shown);
+  if (!pending) return false;
+  // اللي أعلن مشروع ما هو معه: ما يطلع له زر الفرش
+  const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
+  if (autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) === null) return false;
+  return !qaidBlocked(s, pending);
+}
+
+/** مين يحق له يفرش (للإعلانات): فريق أي مشروع معلن لسا ممكن ينفرش وما عند الخصم أقوى منه */
+export function qaidSpreadTeam(s: GameState): Team | null {
+  if (s.trickNo !== 1 && s.trickNo !== 2) return null;
+  const p = (s.qaidProjects ?? []).find((x) => !x.shown && !(s.qaidForfeit ?? []).includes(x.seat) && !qaidBlocked(s, x));
+  return p ? teamOf(p.seat) : null;
+}
+
+/** مشروع معلن انلغى (ما ينفرش): راح على صاحبه، أو فرش الخصم أقوى منه، أو فات وقت الفرش */
+export function qaidCancelled(s: GameState, p: { seat: Seat; kind?: ProjectKind; shown?: boolean }): boolean {
   if (p.shown || s.trickNo < 1) return false;
-  const win = qaidWinningTeam(s);
-  // لعب ورقته في اللفة الثانية بدون ما يفرش = خلاص انلغى
-  if (teamOf(p.seat) === win) return s.trickNo >= 2 || (s.trickNo === 1 && s.trick.some((x) => x.seat === p.seat));
-  const winnerSpread = (s.qaidProjects ?? []).some((x) => x.shown && teamOf(x.seat) === win);
-  return winnerSpread || s.trickNo >= 3 || (s.trickNo === 2 && s.trick.some((x) => x.seat === p.seat));
+  if ((s.qaidForfeit ?? []).includes(p.seat) || s.trickNo >= 3) return true;
+  const d = { seat: p.seat, kind: p.kind ?? (s.qaidProjects ?? []).find((x) => x.seat === p.seat)?.kind ?? 'sira' };
+  // فرش الخصم مشروع أقوى
+  const first = nextSeat(s.dealer);
+  const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
+  const mine = qaidProject(s, d);
+  const beaten = (s.qaidProjects ?? []).some((o) => o.shown && o.ok && teamOf(o.seat) !== teamOf(p.seat)
+    && (() => { const c = compareProjects(qaidProject(s, o), mine); return c > 0 || (c === 0 && order(o.seat) < order(p.seat)); })());
+  if (beaten) return true;
+  // اللفة الثالثة: دوره راح وهو ممنوع (خصمه أقوى)، أو ممنوع وما بقى له فرصة
+  if (s.trickNo === 2 && (qaidBlocked(s, d) || s.trick.some((x) => x.seat === p.seat))) return true;
+  return false;
 }
 
 function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {

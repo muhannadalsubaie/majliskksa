@@ -155,27 +155,52 @@ describe('القيد والقطع', () => {
     }
   });
 
-  it('لو ما فرش فريق المشروع الأقوى في اللفة الثانية، يفرش الفريق الثاني في اللفة الثالثة', () => {
-    const base = hokm(['AH KH QH 7S 8D', '9C 8C 7C 8S 9D', '9H 10H 10C JC 7D', 'JH 9S KC QC 10D'], { manualProjects: true });
-    let s = applyAction(base, { type: 'declareKind', seat: 0, kind: 'sira' });
-    s = play(s, 0, '7S');
-    s = applyAction(s, { type: 'declareKind', seat: 1, kind: 'sira' });
-    for (const [seat, c] of [[1, '8S'], [2, '10C'], [3, '9S']] as [Seat, string][]) s = play(s, seat, c);
-    expect(canShowProject(s, 1)).toBe(false);
-    // اللفة الثانية: صاحب السرا الأقوى (المقعد ٠) ما فرش
-    const lead = s.turn;
-    for (let k = 0; k < 4; k++) { const seat = ((lead + k) % 4) as Seat; s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] }); }
-    expect(s.trickNo).toBe(2);
-    expect(canShowProject({ ...s, turn: 0 }, 0)).toBe(false);
+  it('الفرش بالدور: الأقوى يفرش، ولو ما فرش في دوره يفرش اللي بعده (لو ما عند الخصم بعده أقوى)، والأول في اللفة الثالثة', () => {
+    // الأول (٠) سرا أعلاها ٩، الثاني (١) سرا أعلاها أكة (الأقوى)، الثالث (٢) سرا أعلاها بنت، الرابع (٣) ما عنده
+    const base = hokm(['7C 8C 9C 7S KS 10D', 'AD KD QD 8S 7H 8H', 'QH JH 10H 9S AC 7D', '10S QS AS KC QC 8D'], { manualProjects: true });
+    let s = base;
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      s = { ...s, turn: seat };
+      if (seat !== 3) s = applyAction(s, { type: 'declareKind', seat, kind: 'sira' });
+      s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] });
+    }
+    expect(s.trickNo).toBe(1);
+    // اللفة الثانية بالترتيب ٠ ثم ١ ثم ٢ ثم ٣
+    s = { ...s, turn: 0 };
+    expect(canShowProject(s, 0)).toBe(false); // الثاني أقوى منه
+    s = applyAction(s, { type: 'play', seat: 0, card: playableCardsFor(s, 0)[0] });
     s = { ...s, turn: 1 };
-    expect(canShowProject(s, 1)).toBe(true);
-    // يفرش قبل ما يلعب ورقته في اللفة الثالثة: بعدها يروح عليه
-    const late = s.turn === 1 ? applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] }) : null;
-    if (late) expect(canShowProject(late, 1)).toBe(false);
-    s = applyAction(s, { type: 'showProject', seat: 1, cards: cards('9C 8C 7C') });
-    expect(s.projects!.winningTeam).toBe(1);
+    expect(canShowProject(s, 1)).toBe(true); // الأقوى
+    s = applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] }); // ما فرش: راح عليه
+    expect(qaidCancelled(s, s.qaidProjects!.find((p) => p.seat === 1)!)).toBe(true);
+    s = { ...s, turn: 2 };
+    expect(canShowProject(s, 2)).toBe(true); // الرابع ما عنده، فيفرش الثالث في نفس اللفة
+    s = applyAction(s, { type: 'showProject', seat: 2, cards: cards('QH JH 10H') });
+    s = applyAction(s, { type: 'play', seat: 2, card: playableCardsFor(s, 2)[0] });
+    s = { ...s, turn: 3 };
+    s = applyAction(s, { type: 'play', seat: 3, card: playableCardsFor(s, 3)[0] });
+    expect(s.trickNo).toBe(2);
+    // اللفة الثالثة: الأول يفرش
+    s = { ...s, turn: 0 };
+    expect(canShowProject(s, 0)).toBe(true);
+    expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
   });
 
+  it('الفرش بالدور: الثالث ما يفرش لو الرابع بعده عنده مشروع أقوى', () => {
+    const base = hokm(['7C 8C 9C 7S JD 10D', 'AD KD QD 8S 7H 8H', 'QH JH 10H 9S AC 7D', 'AS KS QS 8C 9D 10C'], { manualProjects: true });
+    let s = base;
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      s = { ...s, turn: seat };
+      s = applyAction(s, { type: 'declareKind', seat, kind: 'sira' });
+      s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] });
+    }
+    s = { ...s, turn: 0 };
+    s = applyAction(s, { type: 'play', seat: 0, card: playableCardsFor(s, 0)[0] });
+    s = { ...s, turn: 1 };
+    s = applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] }); // الأقوى ما فرش
+    s = { ...s, turn: 2 };
+    expect(canShowProject(s, 2)).toBe(false); // الرابع بعده أقوى (سرا أعلاها أكة)
+  });
   it('أوراق المشروع', () => {
     expect(projectFromCards(cards('9S 10S JS QS'), 'hokm')!.kind).toBe('fifty');
     expect(projectFromCards(cards('AS AH AC AD'), 'sun')!.kind).toBe('fourHundred');
