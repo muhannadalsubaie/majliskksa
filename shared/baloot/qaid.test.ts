@@ -310,4 +310,22 @@ describe('فرش سرتين', () => {
     expect(canShowProject(s, 0)).toBe(true);
     expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
   });
+
+  it('مشروعين متساويين: يفرش الأسبق من بعد الموزع (مو الأسبق في اللفة)', () => {
+    // ٠ و١ سرا متساوية (أعلاها شايب)، واللفة الثانية تبدأ من ١
+    const base = hokm(['KC QC JC 7S 8D 9D', 'KD QD JD 8S 7H 8H', '9H 10H 7C 9S AC 7D', 'AS 10S QS 8C 9C 10C'], { manualProjects: true });
+    let s = base;
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      s = { ...s, turn: seat };
+      if (seat < 2) s = applyAction(s, { type: 'declareKind', seat, kind: 'sira' });
+      s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] });
+    }
+    const first = ((s.dealer + 1) % 4) as Seat; // الأسبق من بعد الموزع
+    const other = (first === 0 ? 1 : first === 1 ? 0 : null) as Seat | null;
+    if (other !== null) {
+      // صاحب الدور في اللفة الثانية هو الثاني (مو الأسبق): ما يفرش لأن الأسبق من بعد الموزع له الأولوية
+      expect(canShowProject({ ...s, turn: other }, other)).toBe(false);
+      expect(canShowProject({ ...s, turn: first }, first)).toBe(true);
+    }
+  });
 });
