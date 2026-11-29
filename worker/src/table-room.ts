@@ -1117,10 +1117,9 @@ export class TableRoom extends DurableObject<Env> {
         break;
       }
       case 'daqWalad': {
-        // «دق ولد»: المالك المشترك يختار ٤ أو أكثر من الموجودين، وينختار ٤ عشوائياً ويتوزعون على الفريقين
+        // «دق ولد»: مالك الطاولة (للجميع) يختار ٤ أو أكثر من الموجودين، وينختار ٤ عشوائياً ويتوزعون على الفريقين
         if (!isOwner) throw new Error('not-owner');
         if (kindOf(t) !== 'baloot') throw new Error('bad-request');
-        if (!(await this.isPro(uid))) throw new TableError('owner-pro-only');
         const uids = Array.isArray(msg.uids) ? msg.uids.filter((u): u is string => typeof u === 'string').slice(0, 20) : [];
         const next = daqWalad(t, uids, rng);
         await this.save(next);
