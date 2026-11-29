@@ -252,3 +252,16 @@ describe('التريكس: الهاص مفتوح في عقد الشايب', () =>
     expect(legalCards(s, s.turn).length).toBe(hand.length);
   });
 });
+
+describe('الكنكان: ترتيب التنزيل', () => {
+  it('السرا تطلع متتالية والجوكر مكان الورقة اللي يعوضها', async () => {
+    const { orderMeld } = await import('./konkan');
+    const c = (r: string, s: string, id: number) => ({ r, s, id }) as never;
+    const hearts = [c('A', 'H', 1), c('JK', 'X', 2), c('9', 'H', 3), c('Q', 'H', 4), c('K', 'H', 5), c('10', 'H', 6)];
+    expect(orderMeld(hearts).map((x: { r: string }) => x.r)).toEqual(['9', '10', 'JK', 'Q', 'K', 'A']);
+    const spades = [c('JK', 'X', 7), c('7', 'S', 8), c('8', 'S', 9), c('9', 'S', 10), c('6', 'S', 11), c('10', 'S', 12)];
+    expect(orderMeld(spades).map((x: { r: string }) => x.r)).toEqual(['6', '7', '8', '9', '10', 'JK']);
+    const low = [c('3', 'D', 13), c('A', 'D', 14), c('2', 'D', 15)];
+    expect(orderMeld(low).map((x: { r: string }) => x.r)).toEqual(['A', '2', '3']);
+  });
+});

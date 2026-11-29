@@ -83,6 +83,41 @@ export function meldInfo(cards: Card[]): { kind: 'set' | 'run'; value: number } 
   return best === null ? null : { kind: 'run', value: best };
 }
 
+/**
+ * ترتيب أوراق التنزيل للعرض: السرا متتالية من الأصغر للأكبر والجوكر في مكان الورقة اللي يعوضها،
+ * والمجموعة مرتبة بالنوع. (كانت تطلع بترتيب ما حددها اللاعب، مثلاً 10 شايب بنت 9 جوكر أكة)
+ */
+export function orderMeld(cards: Card[]): Card[] {
+  const info = meldInfo(cards);
+  const jokers = cards.filter((c) => c.r === 'JK');
+  const nat = cards.filter((c) => c.r !== 'JK');
+  if (!info || info.kind === 'set') return [...nat].sort((a, b) => 'SHDC'.indexOf(a.s) - 'SHDC'.indexOf(b.s)).concat(jokers);
+  let best: { value: number; order: Card[] } | null = null;
+  for (const aceLow of [false, true]) {
+    const pos = (c: Card) => (c.r === 'A' && aceLow ? 1 : posOf(c));
+    const sorted = [...nat].sort((a, b) => pos(a) - pos(b));
+    const vals = sorted.map(pos);
+    if (new Set(vals).size !== vals.length) continue;
+    let lo = vals[0], hi = vals[vals.length - 1];
+    if (hi - lo + 1 - vals.length > jokers.length) continue;
+    let extra = jokers.length - (hi - lo + 1 - vals.length);
+    const top = aceLow ? 13 : 14;
+    while (extra > 0 && hi < top) { hi++; extra--; }
+    while (extra > 0 && lo > 1 + (aceLow ? 0 : 1)) { lo--; extra--; }
+    if (extra > 0) continue;
+    const js = [...jokers];
+    const order: Card[] = [];
+    let value = 0;
+    for (let p = lo; p <= hi; p++) {
+      const n = sorted.find((c) => pos(c) === p);
+      order.push(n ?? js.shift()!);
+      value += posValue(p);
+    }
+    if (!best || value > best.value) best = { value, order };
+  }
+  return best ? best.order : cards;
+}
+
 function deal(rng: Rng, seats: number[], dealer: number, scores: Record<number, number>, round: number, target: number): KonkanState {
   // 5 لاعبين أو أكثر: 3 دست (ومعها 3 جوكرية) عشان يبقى «سحب» يكفي
   const decks = seats.length > 4 ? 3 : 2;
@@ -282,7 +317,7 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
 
 // ───── العرض وقارئ الشاشة ─────
 
-const meldText = (m: Meld) => `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${m.cards.map(cardName).join('، ')}`;
+const meldText = (m: Meld) => `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${orderMeld(m.cards).map(cardName).join('، ')}`;
 
 /** الطاولة: كومة السحب وكومة الأرض، وشريط الفتح (قبل ما تنزل الـ51) */
 function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
@@ -331,7 +366,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     center: [],
     // التنزيلات مجمعة: كل لاعب تنزيلاته تحت اسمه
     piles: [...s.melds].sort((a, b) => s.seats.indexOf(a.owner) - s.seats.indexOf(b.owner) || a.id - b.id)
-      .map((m) => ({ id: `meld:${m.id}`, title: m.kind === 'set' ? 'مجموعة' : 'سرا', text: `تنزيل ${names[m.owner]}، ${meldText(m)}`, cards: m.cards.map(face), group: names[m.owner] })),
+      .map((m) => ({ id: `meld:${m.id}`, title: m.kind === 'set' ? 'مجموعة' : 'سرا', text: `تنزيل ${names[m.owner]}، ${meldText(m)}`, cards: orderMeld(m.cards).map(face), group: names[m.owner] })),
     board: s.phase === 'over' ? undefined : konkanBoard(s, me, names),
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: myTurn && s.step === 'act' })),
     select: true,
