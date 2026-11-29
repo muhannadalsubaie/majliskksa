@@ -434,7 +434,10 @@ export const konkanEngine: CardEngine<KonkanState> = {
   newGame(rng, seats, names, opts) {
     const teams = opts?.teams === true;
     if (teams && seats.length !== 4) fail('الكنكان فرق لأربعة لاعبين');
-    const s: KonkanState = { ...newKonkan(rng, seats), ...(teams ? { teams: true } : {}) };
+    // نهاية المباراة: اللي كتبه المالك (50 إلى 5000)، والافتراضي 501
+    const want = Number(opts?.target);
+    const target = Number.isFinite(want) && want >= 50 && want <= 5000 ? Math.round(want) : 501;
+    const s: KonkanState = { ...newKonkan(rng, seats, target), ...(teams ? { teams: true } : {}) };
     const who = teams ? `فرق: ${konkanTeamName(s, names, 0)} ضد ${konkanTeamName(s, names, 1)}` : `بين ${seats.length} لاعبين`;
     return { state: s, events: [`بدأ الكنكان ${who}. يبدأ ${names[s.turn]}، معه 15 ورقة ويرمي ورقة`] };
   },

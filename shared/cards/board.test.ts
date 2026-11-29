@@ -304,3 +304,15 @@ describe('الكنكان فرق', () => {
     expect(konkanTeamTotals(done)).toEqual([510, 150]);
   });
 });
+
+describe('الكنكان: نهاية المباراة يكتبها المالك', () => {
+  it('الرقم يوصل للعبة، والافتراضي 501', async () => {
+    const { newTable, setGameOptions, gameOptions, startAny } = await import('../table');
+    let t = newTable('t', { uid: 'u0', username: 'a' }, false, 0, 'konkan');
+    t = { ...t, seats: [0, 1, 2, 3].map((i) => ({ uid: `u${i}`, username: `p${i}`, isBot: false })).concat([null, null, null] as never) };
+    expect(gameOptions(t).target).toBe(501);
+    t = setGameOptions(t, { target: 301 });
+    expect(gameOptions(t).target).toBe(301);
+    expect((startAny(t, () => 0.3).table.cards!.state as { target: number }).target).toBe(301);
+  });
+});

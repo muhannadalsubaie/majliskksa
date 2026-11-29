@@ -61,7 +61,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
   const kind = kindOf(t);
   if (isCardKind(kind)) {
     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', target: t.tarneebTarget });
+    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget });
     return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
   }
   if (kindOf(t) === 'domino') {
