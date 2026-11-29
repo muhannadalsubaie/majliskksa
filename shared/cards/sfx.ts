@@ -7,6 +7,7 @@ import type { TarneebState } from './tarneeb';
 import type { TrixState } from './trix';
 import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
 import type { ShayebState } from './shayeb';
+import type { ChessState } from './chess';
 
 /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
 export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
@@ -90,6 +91,18 @@ function shayeb(b: ShayebState | null, a: ShayebState): { keys: string[]; win?: 
   return { keys };
 }
 
+function chess(b: ChessState | null, a: ChessState): { keys: string[]; win?: number[] } {
+  const keys: string[] = [];
+  if (!b) keys.push('c-shuffle');
+  if (b && a.last && a.last !== b.last) {
+    const cap = b.board[a.last.to] !== null || a.last.text.includes('ياخذ');
+    keys.push(a.last.text.startsWith('تبييت') ? 'c-row' : cap ? 'c-collect' : 'c-card');
+    if (a.last.text.includes('كش')) keys.push('c-trump@0.2');
+  }
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.result) return { keys, win: a.result.winner === null ? [] : [a.seats[a.result.winner]] };
+  return { keys };
+}
+
 /** أصوات الحركة (before = null: بداية اللعبة) */
 export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act: CardAction | null, seat: number, prev?: CardsFx): CardsFx | undefined {
   let r: { keys: string[]; win?: number[] };
@@ -98,6 +111,7 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     case 'trix': r = trix(before as TrixState | null, after as TrixState, act); break;
     case 'konkan': r = konkan(before as KonkanState | null, after as KonkanState, act, seat); break;
     case 'shayeb': r = shayeb(before as ShayebState | null, after as ShayebState); break;
+    case 'chess': r = chess(before as ChessState | null, after as ChessState); break;
     default: return prev;
   }
   if (!r.keys.length && !r.win) return prev;

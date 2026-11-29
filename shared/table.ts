@@ -99,6 +99,8 @@ export interface TableData {
   tarneebTarget?: number;
   /** نهاية مباراة الكونكان (يكتبها المالك، الافتراضي 501) */
   konkanTarget?: number;
+  /** الشطرنج: مستوى الروبوت (1 سهل، 2 متوسط، 3 صعب) */
+  chessLevel?: number;
   dominoTeams?: boolean;
   domino?: DominoState | null;
   jackaroo?: JackarooState | null;
@@ -232,7 +234,7 @@ export function withoutVoice(t: TableData, uid: string): TableData {
 }
 
 /** عدد المقاعد: الكنكان والشايب حتى 7 لاعبين، والباقي 4 */
-export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : 4);
+export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : kind === 'chess' ? 2 : 4);
 export const emptySeats = (kind?: GameKind | null): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
 
 export function newTable(
@@ -585,8 +587,10 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 }
 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
-export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
+export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number; level?: number }): TableData {
   const kind = t.kind ?? 'baloot';
+  // الشطرنج: مستوى الروبوت
+  if (kind === 'chess' && typeof o.level === 'number' && Number.isFinite(o.level)) return { ...t, chessLevel: Math.min(3, Math.max(1, Math.round(o.level))) };
   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
@@ -614,12 +618,13 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
 }
 
 /** الخيارات الحالية للعرض في صفحة المقاعد */
-export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
+export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number; level: number } {
   const kind = t.kind ?? 'baloot';
   return {
     teams: kind === 'ludo' || kind === 'konkan' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
     complex: t.variant === 'complex' || t.variant === 'cteams',
     target: kind === 'tarneeb' ? t.tarneebTarget ?? 31 : kind === 'konkan' ? t.konkanTarget ?? 501 : t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
+    level: t.chessLevel ?? 2,
   };
 }
 
@@ -1085,7 +1090,7 @@ export interface TableView {
   kind: GameKind;
   variant: GameVariant;
   /** خيارات اللعبة (لصفحة المقاعد): فرق، كمبلكس، هدف الدومينو */
-  options: { teams: boolean; complex: boolean; target: number };
+  options: { teams: boolean; complex: boolean; target: number; level: number };
   /** اسم مالك الطاولة (يتحدث مع تغيّر المالك) */
   ownerName: string;
   /** خيارات مباراة البلوت الشغالة */
