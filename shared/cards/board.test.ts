@@ -287,3 +287,20 @@ describe('الكنكان: ورقة الأرض بعد التراجع', () => {
     expect(() => e.apply(s, q, { op: 'button', id: 'discard', cards: [top.id] }, seededRng(1), names)).toThrow('لازم تنزّل');
   });
 });
+
+describe('الكنكان فرق', () => {
+  it('الشريكين قدام بعض، النقاط تنجمع، والفرق لأربعة بس', async () => {
+    const { konkanEngine: e, konkanTeamTotals, konkanPartner } = await import('./konkan');
+    const names = ['أ', 'ب', 'ج', 'د'];
+    expect(() => e.newGame(seededRng(1), [0, 1, 2], names.slice(0, 3), { teams: true })).toThrow();
+    const r = e.newGame(seededRng(1), [0, 1, 2, 3], names, { teams: true });
+    expect(r.events[0]).toContain('فريق أ وج');
+    const s = r.state;
+    expect(konkanPartner(s, 0)).toBe(2);
+    const ui = e.ui(s, 0, names);
+    expect(ui.scores.length).toBe(2);
+    // جولة تنتهي: النقاط تنجمع لكل فريق
+    const done = { ...s, scores: { 0: 200, 1: 100, 2: 310, 3: 50 } };
+    expect(konkanTeamTotals(done)).toEqual([510, 150]);
+  });
+});

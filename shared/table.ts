@@ -586,6 +586,7 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
   const kind = t.kind ?? 'baloot';
   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+  if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
   if (kind === 'trix' && (typeof o.teams === 'boolean' || typeof o.complex === 'boolean')) {
     const cur = gameOptions(t);
@@ -609,7 +610,7 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
 export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
   const kind = t.kind ?? 'baloot';
   return {
-    teams: kind === 'ludo' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
+    teams: kind === 'ludo' || kind === 'konkan' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
     complex: t.variant === 'complex' || t.variant === 'cteams',
     target: kind === 'tarneeb' ? t.tarneebTarget ?? 31 : t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
   };

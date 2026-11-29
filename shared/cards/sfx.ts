@@ -74,7 +74,7 @@ function konkan(b: KonkanState | null, a: KonkanState, act: CardAction | null, s
     else if (id === 'discard') keys.push(cardKey(a.pile.length));
   }
   if (b && a.lastRound && a.lastRound !== b.lastRound) keys.push(a.lastRound.hand ? 'c-hand@0.5' : 'c-round@0.8');
-  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: [a.winner] };
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: a.teams ? [a.winner, a.seats[(a.seats.indexOf(a.winner) + 2) % 4]] : [a.winner] };
   return { keys };
 }
 
