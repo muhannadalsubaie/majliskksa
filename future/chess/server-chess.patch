@@ -1,0 +1,719 @@
+From ff92604f9a05031f0f31a8e66828900dc8c3089f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 17:24:01 +0000
+Subject: [PATCH] =?UTF-8?q?Chess=20engine=20(server):=20full=20rules=20?=
+ =?UTF-8?q?=E2=80=94=20castling,=20en=20passant,=20promotion,=20check/chec?=
+ =?UTF-8?q?kmate,=20stalemate,=20insufficient=20material,=2050-move=20and?=
+ =?UTF-8?q?=20threefold=20draws,=20resign;=20Arabic=20square=20names=20for?=
+ =?UTF-8?q?=20the=20screen=20reader;=20bot=20with=203=20levels;=20sounds;?=
+ =?UTF-8?q?=20perft-verified=20tests=20[skip=20ci]?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016Rxgw63M2RCFWqfyE3rmH5
+---
+ shared/cards/chess.test.ts |  80 ++++++++
+ shared/cards/chess.ts      | 385 +++++++++++++++++++++++++++++++++++++
+ shared/cards/index.ts      |   4 +-
+ shared/cards/sfx.ts        |  14 ++
+ shared/cards/types.ts      |  19 +-
+ shared/games.ts            |   6 +-
+ shared/table.ts            |  13 +-
+ worker/src/table-room.ts   |   4 +-
+ 8 files changed, 514 insertions(+), 11 deletions(-)
+ create mode 100644 shared/cards/chess.test.ts
+ create mode 100644 shared/cards/chess.ts
+
+diff --git a/shared/cards/chess.test.ts b/shared/cards/chess.test.ts
+new file mode 100644
+index 0000000..6e0491d
+--- /dev/null
++++ b/shared/cards/chess.test.ts
+@@ -0,0 +1,80 @@
++import { describe, expect, it } from 'vitest';
++import { type ChessState, botMove, chessEngine as e, legalMoves, moveId, newChess } from './chess';
++
++const names = ['أ', 'ب'];
++const go = (s: ChessState, ...ids: string[]) => ids.reduce((x, id) => e.apply(x, x.seats[x.side], { op: 'button', id }, Math.random, names).state, s);
++function perft(s: ChessState, d: number): number {
++  if (d === 0) return 1;
++  let n = 0;
++  for (const m of legalMoves(s)) n += perft(go(s, moveId(m)), d - 1);
++  return n;
++}
++
++describe('الشطرنج', () => {
++  it('عدد الحركات الصحيح من البداية (perft 1-3: 20، 400، 8902)', () => {
++    const s = newChess([0, 1]);
++    expect(perft(s, 1)).toBe(20);
++    expect(perft(s, 2)).toBe(400);
++    expect(perft(s, 3)).toBe(8902);
++  });
++
++  it('كش مات الراعي', () => {
++    const s = go(newChess([0, 1]), 'm:e2e4', 'm:e7e5', 'm:f1c4', 'm:b8c6', 'm:d1h5', 'm:g8f6', 'm:h5f7');
++    expect(s.phase).toBe('over');
++    expect(s.result).toMatchObject({ winner: 0, reason: 'كش مات' });
++    expect(s.last!.text).toContain('كش مات');
++  });
++
++  it('التبييت القصير، والأخذ بالتجاوز، والترقية', () => {
++    let s = go(newChess([0, 1]), 'm:e2e4', 'm:a7a6', 'm:g1f3', 'm:a6a5', 'm:f1e2', 'm:a5a4', 'm:e1g1');
++    expect(s.board[6]).toBe('wK');
++    expect(s.board[5]).toBe('wR');
++    s = go(newChess([0, 1]), 'm:e2e4', 'm:a7a6', 'm:e4e5', 'm:d7d5', 'm:e5d6');
++    expect(s.board[35]).toBeNull(); // جندي d5 انأخذ
++    expect(s.last!.text).toContain('بالتجاوز');
++    // ترقية: لوحة فيها جندي أبيض على الصف 7
++    const b: (string | null)[] = Array(64).fill(null);
++    b[4] = 'wK'; b[60] = 'bK'; b[48] = 'wP';
++    s = { ...newChess([0, 1]), board: b, castle: { wK: false, wQ: false, bK: false, bQ: false } };
++    s = go(s, 'm:a7a8n');
++    expect(s.board[56]).toBe('wN');
++  });
++
++  it('ما تقدر تحرك قطعة تكشف ملكك، ولازم تغطي الكش', () => {
++    // بعد e4 e5 ووزير h5: جندي f7 مثبّت على الملك
++    const s = go(newChess([0, 1]), 'm:e2e4', 'm:e7e5', 'm:d1h5');
++    expect(() => go(s, 'm:f7f6')).toThrow('غير مسموحة');
++    // كش: e4 f6 ثم وزير h5 كش، لازم يغطي بـ g6
++    const b = go(newChess([0, 1]), 'm:e2e4', 'm:f7f6', 'm:d1h5');
++    expect(legalMoves(b).map(moveId)).toEqual(['m:g7g6']);
++  });
++
++  it('الجمود تعادل', () => {
++    const b: (string | null)[] = Array(64).fill(null);
++    b[56] = 'bK'; b[42] = 'wQ'; b[0] = 'wK'; // ملك أسود a8، وزير أبيض c6
++    let s: ChessState = { ...newChess([0, 1]), board: b, castle: { wK: false, wQ: false, bK: false, bQ: false } };
++    s = go(s, 'm:c6b6');
++    expect(s.phase).toBe('over');
++    expect(s.result!.winner).toBeNull();
++  });
++
++  it('الروبوت بالمستويات الثلاثة يلعب حركة مسموحة، والصعب ياخذ الوزير المكشوف', () => {
++    for (const level of [1, 2, 3]) {
++      const s = newChess([0, 1], level);
++      const m = botMove(s)!;
++      expect(legalMoves(s).some((x) => moveId(x) === moveId(m))).toBe(true);
++    }
++    // الأبيض يقدر ياخذ وزير بدون مقابل
++    const b: (string | null)[] = Array(64).fill(null);
++    b[0] = 'wR'; b[4] = 'wK'; b[60] = 'bK'; b[56] = 'bQ'; b[55] = 'bP';
++    for (const level of [2, 3]) {
++      const s: ChessState = { ...newChess([0, 1], level), board: b, castle: { wK: false, wQ: false, bK: false, bQ: false } };
++      expect(moveId(botMove(s)!)).toBe('m:a1a8');
++    }
++  });
++
++  it('الاستسلام', () => {
++    const s = e.apply(newChess([0, 1]), 1, { op: 'button', id: 'resign' }, Math.random, names).state;
++    expect(s.result).toMatchObject({ winner: 0 });
++  });
++});
+diff --git a/shared/cards/chess.ts b/shared/cards/chess.ts
+new file mode 100644
+index 0000000..163147b
+--- /dev/null
++++ b/shared/cards/chess.ts
+@@ -0,0 +1,385 @@
++// الشطرنج: لاعبين (الأول أبيض والثاني أسود)، بكل القوانين: التبييت، الأخذ بالتجاوز، الترقية،
++// الكش والكش مات، والتعادل (الجمود، نقص القطع، ٥٠ نقلة، تكرار الوضع ٣ مرات). والاستسلام.
++// الحركة من التطبيق زر «m:e2e4» (والترقية «m:e7e8q»)، والمربعات تنقرأ بحروف عربية (أ ب ج د هـ و ز ح).
++// الروبوت ٣ مستويات: سهل (عشوائي مع ميل للأخذ)، متوسط (يحسب نقلتين)، صعب (يحسب ٣ نقلات مع الأخذ بعدها).
++import type { Rng } from './deck';
++import { type ApplyResult, type CardAction, type CardEngine, type CardsUi, type ChessUi, fail } from './types';
++
++/** القطعة: لونها (w/b) ونوعها (K Q R B N P) */
++export type Piece = string;
++export interface ChessMove { from: number; to: number; promo?: string; castle?: 'K' | 'Q'; ep?: boolean }
++
++export interface ChessState {
++  /** [الأبيض، الأسود]: رقم مقعد كل واحد */
++  seats: number[];
++  /** ٦٤ مربع: index = الصف×8 + العمود، الصف ٠ = الصف 1 (جهة الأبيض) */
++  board: (Piece | null)[];
++  /** 0 = دور الأبيض، 1 = الأسود */
++  side: 0 | 1;
++  castle: { wK: boolean; wQ: boolean; bK: boolean; bQ: boolean };
++  /** مربع الأخذ بالتجاوز (المربع اللي يقدر الجندي ينتقل له) */
++  ep: number | null;
++  /** نقلات بدون أخذ ولا حركة جندي (قانون ٥٠ نقلة = 100 نصف نقلة) */
++  half: number;
++  moveNo: number;
++  /** الأوضاع اللي مرت (تكرار ٣ مرات = تعادل) */
++  seen: Record<string, number>;
++  last: { from: number; to: number; text: string } | null;
++  /** سجل النقلات (نص عربي) */
++  log: string[];
++  phase: 'playing' | 'over';
++  /** winner: 0 أبيض، 1 أسود، null تعادل */
++  result: { winner: 0 | 1 | null; reason: string } | null;
++  /** مستوى الروبوت 1-3 */
++  level: number;
++}
++
++const FILES = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
++export const sqName = (i: number) => `${FILES[i % 8]}${Math.floor(i / 8) + 1}`;
++const UCI_FILES = 'abcdefgh';
++const uciSq = (i: number) => `${UCI_FILES[i % 8]}${Math.floor(i / 8) + 1}`;
++const parseSq = (s: string) => { const f = UCI_FILES.indexOf(s[0]); const r = Number(s[1]) - 1; return f < 0 || !(r >= 0 && r < 8) ? -1 : r * 8 + f; };
++export const PIECE_NAMES: Record<string, string> = { K: 'ملك', Q: 'وزير', R: 'طابية', B: 'فيل', N: 'حصان', P: 'جندي' };
++export const COLOR_NAMES = ['الأبيض', 'الأسود'];
++const colorOf = (p: Piece) => (p[0] === 'w' ? 0 : 1);
++const typeOf = (p: Piece) => p[1];
++
++export function newChess(seats: number[], level = 2): ChessState {
++  const board: (Piece | null)[] = Array(64).fill(null);
++  const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
++  for (let f = 0; f < 8; f++) {
++    board[f] = `w${back[f]}`; board[8 + f] = 'wP';
++    board[48 + f] = 'bP'; board[56 + f] = `b${back[f]}`;
++  }
++  const s: ChessState = {
++    seats, board, side: 0, castle: { wK: true, wQ: true, bK: true, bQ: true }, ep: null, half: 0, moveNo: 1,
++    seen: {}, last: null, log: [], phase: 'playing', result: null, level: Math.min(3, Math.max(1, Math.round(level))),
++  };
++  s.seen[posKey(s)] = 1;
++  return s;
++}
++
++// ───── توليد الحركات ─────
++const KN = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
++const KG = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
++const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
++const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
++
++/** هل المربع مهدد من اللون by */
++function attacked(b: (Piece | null)[], sq: number, by: 0 | 1): boolean {
++  const f = sq % 8, r = Math.floor(sq / 8);
++  const c = by === 0 ? 'w' : 'b';
++  const at = (ff: number, rr: number) => (ff >= 0 && ff < 8 && rr >= 0 && rr < 8 ? b[rr * 8 + ff] : undefined);
++  // جندي
++  const pr = by === 0 ? r - 1 : r + 1;
++  if (at(f - 1, pr) === `${c}P` || at(f + 1, pr) === `${c}P`) return true;
++  for (const [df, dr] of KN) if (at(f + df, r + dr) === `${c}N`) return true;
++  for (const [df, dr] of KG) if (at(f + df, r + dr) === `${c}K`) return true;
++  for (const [dirs, types] of [[DIAG, 'BQ'], [ORTH, 'RQ']] as const) {
++    for (const [df, dr] of dirs) {
++      let ff = f + df, rr = r + dr;
++      while (ff >= 0 && ff < 8 && rr >= 0 && rr < 8) {
++        const p = b[rr * 8 + ff];
++        if (p) { if (p[0] === c && types.includes(p[1])) return true; break; }
++        ff += df; rr += dr;
++      }
++    }
++  }
++  return false;
++}
++const kingSq = (b: (Piece | null)[], side: 0 | 1) => b.indexOf(side === 0 ? 'wK' : 'bK');
++export const inCheck = (s: ChessState, side: 0 | 1 = s.side) => attacked(s.board, kingSq(s.board, side), (1 - side) as 0 | 1);
++
++function pseudo(s: ChessState): ChessMove[] {
++  const out: ChessMove[] = [];
++  const b = s.board, me = s.side, c = me === 0 ? 'w' : 'b';
++  for (let sq = 0; sq < 64; sq++) {
++    const p = b[sq];
++    if (!p || p[0] !== c) continue;
++    const f = sq % 8, r = Math.floor(sq / 8), t = p[1];
++    const push = (to: number) => {
++      if (t === 'P' && (Math.floor(to / 8) === 7 || Math.floor(to / 8) === 0)) for (const pr of ['Q', 'R', 'B', 'N']) out.push({ from: sq, to, promo: pr });
++      else out.push({ from: sq, to });
++    };
++    if (t === 'P') {
++      const dir = me === 0 ? 1 : -1, start = me === 0 ? 1 : 6;
++      const one = sq + dir * 8;
++      if (one >= 0 && one < 64 && !b[one]) {
++        push(one);
++        const two = sq + dir * 16;
++        if (r === start && !b[two]) out.push({ from: sq, to: two });
++      }
++      for (const df of [-1, 1]) {
++        const ff = f + df, rr = r + dir;
++        if (ff < 0 || ff > 7 || rr < 0 || rr > 7) continue;
++        const to = rr * 8 + ff;
++        if (b[to] && b[to]![0] !== c) push(to);
++        else if (to === s.ep) out.push({ from: sq, to, ep: true });
++      }
++      continue;
++    }
++    const jumps = t === 'N' ? KN : t === 'K' ? KG : null;
++    if (jumps) {
++      for (const [df, dr] of jumps) {
++        const ff = f + df, rr = r + dr;
++        if (ff < 0 || ff > 7 || rr < 0 || rr > 7) continue;
++        const to = rr * 8 + ff;
++        if (!b[to] || b[to]![0] !== c) out.push({ from: sq, to });
++      }
++    } else {
++      const dirs = t === 'B' ? DIAG : t === 'R' ? ORTH : [...DIAG, ...ORTH];
++      for (const [df, dr] of dirs) {
++        let ff = f + df, rr = r + dr;
++        while (ff >= 0 && ff < 8 && rr >= 0 && rr < 8) {
++          const to = rr * 8 + ff;
++          if (b[to]) { if (b[to]![0] !== c) out.push({ from: sq, to }); break; }
++          out.push({ from: sq, to });
++          ff += df; rr += dr;
++        }
++      }
++    }
++    // التبييت: الملك والطابية ما تحركوا، والمربعات بينهم فاضية، والملك مو مكشوف ولا يمر على مربع مهدد
++    if (t === 'K') {
++      const home = me === 0 ? 4 : 60;
++      const opp = (1 - me) as 0 | 1;
++      if (sq === home && !attacked(b, home, opp)) {
++        const k = me === 0 ? s.castle.wK : s.castle.bK, q = me === 0 ? s.castle.wQ : s.castle.bQ;
++        if (k && !b[home + 1] && !b[home + 2] && b[home + 3] === `${c}R` && !attacked(b, home + 1, opp) && !attacked(b, home + 2, opp)) out.push({ from: home, to: home + 2, castle: 'K' });
++        if (q && !b[home - 1] && !b[home - 2] && !b[home - 3] && b[home - 4] === `${c}R` && !attacked(b, home - 1, opp) && !attacked(b, home - 2, opp)) out.push({ from: home, to: home - 2, castle: 'Q' });
++      }
++    }
++  }
++  return out;
++}
++
++/** ينفذ الحركة على اللوحة (بدون تحقق) */
++function play(s: ChessState, m: ChessMove): ChessState {
++  const b = s.board.slice();
++  const p = b[m.from]!;
++  const c = p[0], t = p[1];
++  const captured = m.ep ? b[m.to + (s.side === 0 ? -8 : 8)] : b[m.to];
++  b[m.to] = m.promo ? `${c}${m.promo}` : p;
++  b[m.from] = null;
++  if (m.ep) b[m.to + (s.side === 0 ? -8 : 8)] = null;
++  if (m.castle === 'K') { b[m.to - 1] = b[m.to + 1]; b[m.to + 1] = null; }
++  if (m.castle === 'Q') { b[m.to + 1] = b[m.to - 2]; b[m.to - 2] = null; }
++  const castle = { ...s.castle };
++  if (t === 'K') { if (c === 'w') { castle.wK = false; castle.wQ = false; } else { castle.bK = false; castle.bQ = false; } }
++  for (const sq of [m.from, m.to]) {
++    if (sq === 0) castle.wQ = false; if (sq === 7) castle.wK = false;
++    if (sq === 56) castle.bQ = false; if (sq === 63) castle.bK = false;
++  }
++  const ep = t === 'P' && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : null;
++  return {
++    ...s, board: b, castle, ep, side: (1 - s.side) as 0 | 1,
++    half: t === 'P' || captured ? 0 : s.half + 1, moveNo: s.side === 1 ? s.moveNo + 1 : s.moveNo,
++  };
++}
++
++export function legalMoves(s: ChessState): ChessMove[] {
++  if (s.phase !== 'playing') return [];
++  return pseudo(s).filter((m) => !inCheck(play(s, m), s.side));
++}
++
++const posKey = (s: ChessState) => `${s.board.map((p) => p ?? '.').join('')}|${s.side}|${s.castle.wK ? 'K' : ''}${s.castle.wQ ? 'Q' : ''}${s.castle.bK ? 'k' : ''}${s.castle.bQ ? 'q' : ''}|${s.ep ?? '-'}`;
++
++/** قطع ما تكفي لكش مات: ملك ضد ملك، أو مع فيل أو حصان وحيد */
++function insufficient(b: (Piece | null)[]): boolean {
++  const rest = b.filter((p): p is Piece => !!p && p[1] !== 'K');
++  if (!rest.length) return true;
++  return rest.length === 1 && (rest[0][1] === 'B' || rest[0][1] === 'N');
++}
++
++export const moveId = (m: ChessMove) => `m:${uciSq(m.from)}${uciSq(m.to)}${m.promo ? m.promo.toLowerCase() : ''}`;
++
++/** وصف النقلة بالعربي: «حصان من ز1 إلى و3، ياخذ فيل، كش» */
++function describe(before: ChessState, m: ChessMove, after: ChessState): string {
++  const p = before.board[m.from]!;
++  if (m.castle) return m.castle === 'K' ? 'تبييت قصير' : 'تبييت طويل';
++  const cap = m.ep ? 'P' : before.board[m.to]?.[1];
++  let t = `${PIECE_NAMES[p[1]]} من ${sqName(m.from)} إلى ${sqName(m.to)}`;
++  if (cap) t += `، ياخذ ${PIECE_NAMES[cap]}${m.ep ? ' بالتجاوز' : ''}`;
++  if (m.promo) t += `، يترقى ${PIECE_NAMES[m.promo]}`;
++  if (inCheck(after)) t += legalMoves(after).length ? '، كش' : '، كش مات';
++  return t;
++}
++
++function doMove(s: ChessState, m: ChessMove, names: string[]): ApplyResult<ChessState> {
++  let after = play(s, m);
++  const key = posKey(after);
++  const seen = { ...s.seen, [key]: (s.seen[key] ?? 0) + 1 };
++  const text = describe(s, m, after);
++  after = { ...after, seen, last: { from: m.from, to: m.to, text }, log: [...s.log, `${COLOR_NAMES[s.side]}: ${text}`].slice(-300) };
++  const who = names[s.seats[s.side]];
++  const events = [`${who}: ${text}`];
++  const moves = legalMoves(after);
++  let result: ChessState['result'] = null;
++  if (!moves.length) result = inCheck(after) ? { winner: s.side, reason: 'كش مات' } : { winner: null, reason: 'تعادل بالجمود (ما عنده نقلة وهو مو مكشوف)' };
++  else if (insufficient(after.board)) result = { winner: null, reason: 'تعادل: القطع ما تكفي للكش مات' };
++  else if (after.half >= 100) result = { winner: null, reason: 'تعادل: ٥٠ نقلة بدون أخذ ولا حركة جندي' };
++  else if (seen[key] >= 3) result = { winner: null, reason: 'تعادل: تكرر نفس الوضع ٣ مرات' };
++  if (result) {
++    after = { ...after, phase: 'over', result };
++    events.push(result.winner === null ? `انتهت المباراة، ${result.reason}` : `انتهت المباراة، ${result.reason}، فاز ${names[s.seats[result.winner]]}`);
++  }
++  return { state: after, events };
++}
++
++// ───── الروبوت ─────
++const VALUE: Record<string, number> = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 0 };
++// جداول المواقع (من جهة الأبيض، الصف 1 أولاً): تشجع السيطرة على الوسط وتطوير القطع
++const PST: Record<string, number[]> = {
++  P: [0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, -20, -20, 10, 10, 5, 5, -5, -10, 0, 0, -10, -5, 5, 0, 0, 0, 20, 20, 0, 0, 0, 5, 5, 10, 25, 25, 10, 5, 5, 10, 10, 20, 30, 30, 20, 10, 10, 50, 50, 50, 50, 50, 50, 50, 50, 0, 0, 0, 0, 0, 0, 0, 0],
++  N: [-50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 5, 5, 0, -20, -40, -30, 5, 10, 15, 15, 10, 5, -30, -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 10, 15, 15, 10, 0, -30, -40, -20, 0, 0, 0, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50],
++  B: [-20, -10, -10, -10, -10, -10, -10, -20, -10, 5, 0, 0, 0, 0, 5, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 0, 10, 10, 10, 10, 0, -10, -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 0, 0, 0, 0, 0, 0, -10, -20, -10, -10, -10, -10, -10, -10, -20],
++  R: [0, 0, 0, 5, 5, 0, 0, 0, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 5, 10, 10, 10, 10, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0],
++  Q: [-20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 5, 0, 0, 0, 0, -10, -10, 5, 5, 5, 5, 5, 0, -10, 0, 0, 5, 5, 5, 5, 0, -5, -5, 0, 5, 5, 5, 5, 0, -5, -10, 0, 5, 5, 5, 5, 0, -10, -10, 0, 0, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20],
++  K: [20, 30, 10, 0, 0, 10, 30, 20, 20, 20, 0, 0, 0, 0, 20, 20, -10, -20, -20, -20, -20, -20, -20, -10, -20, -30, -30, -40, -40, -30, -30, -20, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30],
++};
++/** تقييم الوضع من جهة اللي عليه الدور */
++function evaluate(s: ChessState): number {
++  let v = 0;
++  for (let sq = 0; sq < 64; sq++) {
++    const p = s.board[sq];
++    if (!p) continue;
++    const w = colorOf(p) === 0;
++    const idx = w ? sq : (7 - Math.floor(sq / 8)) * 8 + (sq % 8);
++    const val = VALUE[typeOf(p)] + PST[typeOf(p)][idx];
++    v += w ? val : -val;
++  }
++  return s.side === 0 ? v : -v;
++}
++const capValue = (s: ChessState, m: ChessMove) => (m.ep ? 100 : s.board[m.to] ? VALUE[s.board[m.to]![1]] : 0) + (m.promo ? 800 : 0);
++const ordered = (s: ChessState, ms: ChessMove[]) => ms.map((m) => [m, capValue(s, m) * 10 - VALUE[s.board[m.from]![1]] / 100] as const).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
++
++/** بعد العمق: يكمل الأخذ بس (عشان ما يوقف وسط تبادل) */
++function quiesce(s: ChessState, alpha: number, beta: number, depth: number): number {
++  const stand = evaluate(s);
++  if (stand >= beta || depth <= 0) return stand;
++  if (stand > alpha) alpha = stand;
++  for (const m of ordered(s, legalMoves(s).filter((x) => capValue(s, x) > 0))) {
++    const v = -quiesce(play(s, m), -beta, -alpha, depth - 1);
++    if (v >= beta) return v;
++    if (v > alpha) alpha = v;
++  }
++  return alpha;
++}
++function search(s: ChessState, depth: number, alpha: number, beta: number, qd: number): number {
++  const ms = legalMoves(s);
++  if (!ms.length) return inCheck(s) ? -100000 - depth : 0;
++  if (depth === 0) return qd > 0 ? quiesce(s, alpha, beta, qd) : evaluate(s);
++  for (const m of ordered(s, ms)) {
++    const v = -search(play(s, m), depth - 1, -beta, -alpha, qd);
++    if (v >= beta) return v;
++    if (v > alpha) alpha = v;
++  }
++  return alpha;
++}
++export function botMove(s: ChessState, rng: Rng = Math.random): ChessMove | null {
++  const ms = legalMoves(s);
++  if (!ms.length) return null;
++  if (s.level <= 1) {
++    // سهل: عشوائي، ومرات ياخذ لو فيه أخذ
++    const caps = ms.filter((m) => capValue(s, m) > 0);
++    const pool = caps.length && rng() < 0.5 ? caps : ms;
++    return pool[Math.floor(rng() * pool.length)];
++  }
++  const depth = s.level === 2 ? 2 : 3;
++  const qd = s.level === 2 ? 2 : 4;
++  let best: ChessMove[] = [], bestV = -Infinity;
++  for (const m of ordered(s, ms)) {
++    const v = -search(play(s, m), depth - 1, -Infinity, Infinity, qd);
++    if (v > bestV + 1) { bestV = v; best = [m]; } else if (Math.abs(v - bestV) <= 1) best.push(m);
++  }
++  return best[Math.floor(rng() * best.length)];
++}
++
++// ───── الواجهة ─────
++function ui(s: ChessState, mySeat: number | null, names: string[]): CardsUi {
++  const color = mySeat === null ? null : s.seats.indexOf(mySeat) as 0 | 1 | -1;
++  const mine = color === 0 || color === 1 ? color : null;
++  const myTurn = s.phase === 'playing' && mine === s.side;
++  const moves = myTurn ? legalMoves(s).map((m) => ({ from: m.from, to: m.to, ...(m.promo ? { promo: m.promo } : {}), id: moveId(m) })) : [];
++  const turnName = names[s.seats[s.side]];
++  const status = s.phase === 'over'
++    ? (s.result!.winner === null ? s.result!.reason : `${s.result!.reason}، فاز ${names[s.seats[s.result!.winner]]}`)
++    : `${myTurn ? 'دورك' : `دور ${turnName}`} (${COLOR_NAMES[s.side]})${inCheck(s) ? '، كش' : ''}`;
++  // القطع المأخوذة: الناقص من كل لون عن البداية
++  const start: Record<string, number> = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
++  const taken: [string[], string[]] = [[], []];
++  for (const c of [0, 1] as const) {
++    const have: Record<string, number> = {};
++    for (const p of s.board) if (p && colorOf(p) === c) have[p[1]] = (have[p[1]] ?? 0) + 1;
++    for (const t of ['Q', 'R', 'B', 'N', 'P']) for (let k = have[t] ?? 0; k < start[t]; k++) taken[c].push(t);
++  }
++  const pieceList = (c: 0 | 1) => {
++    const out: string[] = [];
++    for (const t of ['K', 'Q', 'R', 'B', 'N', 'P']) {
++      const sqs = s.board.map((p, i) => (p === `${c === 0 ? 'w' : 'b'}${t}` ? sqName(i) : null)).filter(Boolean);
++      if (sqs.length) out.push(`${PIECE_NAMES[t]} ${sqs.join(' و')}`);
++    }
++    return out.join('، ');
++  };
++  const chess: ChessUi = { board: s.board, color: mine, moves, last: s.last ? { from: s.last.from, to: s.last.to } : null, check: s.phase === 'playing' && inCheck(s) ? kingSq(s.board, s.side) : null, side: s.side, taken };
++  return {
++    game: 'chess',
++    myTurn,
++    prompt: myTurn ? `دورك${inCheck(s) ? '، ملكك مكشوف' : ''}` : '',
++    status,
++    scores: s.seats.map((x, i) => ({ name: `${names[x]} (${COLOR_NAMES[i]})`, value: taken[1 - i].reduce((a, t) => a + ({ P: 1, N: 3, B: 3, R: 5, Q: 9 } as Record<string, number>)[t], 0) })),
++    seats: s.seats.map((x, i) => ({ seat: x, name: names[x], count: s.board.filter((p) => p && colorOf(p) === i).length, note: COLOR_NAMES[i], turn: s.phase === 'playing' && s.side === i })),
++    center: [], piles: [], hand: [], select: false,
++    buttons: s.phase === 'playing' && mine !== null ? [{ id: 'resign', label: 'استسلام' }] : [],
++    reads: {
++      up: s.last ? `آخر نقلة: ${s.last.text}` : 'ما فيه نقلات بعد',
++      down: status,
++      left: `قطع ${COLOR_NAMES[0]}: ${pieceList(0)}`,
++      right: `قطع ${COLOR_NAMES[1]}: ${pieceList(1)}`,
++    },
++    chess,
++  };
++}
++
++function parseMove(s: ChessState, id: string): ChessMove {
++  const m = /^m:([a-h][1-8])([a-h][1-8])([qrbn])?$/.exec(id);
++  if (!m) return fail('حركة غير معروفة');
++  const from = parseSq(m[1]), to = parseSq(m[2]), promo = m[3]?.toUpperCase();
++  const found = legalMoves(s).find((x) => x.from === from && x.to === to && (x.promo ?? undefined) === (promo ?? (x.promo ? 'Q' : undefined)));
++  if (!found) return fail('النقلة غير مسموحة');
++  return found!;
++}
++
++export const chessEngine: CardEngine<ChessState> = {
++  kind: 'chess',
++  counts: [2],
++  newGame(_rng, seats, names, opts) {
++    const s = newChess(seats, Number(opts?.level ?? 2));
++    return { state: s, events: [`بدأ الشطرنج: ${names[seats[0]]} بالأبيض، و${names[seats[1]]} بالأسود. يبدأ الأبيض`] };
++  },
++  apply(s, seat, a: CardAction, _rng, names) {
++    if (s.phase !== 'playing') fail('المباراة انتهت');
++    const color = s.seats.indexOf(seat);
++    if (color < 0) fail('مو لاعب');
++    if (a.op === 'button' && a.id === 'resign') {
++      const winner = (1 - color) as 0 | 1;
++      const after: ChessState = { ...s, phase: 'over', result: { winner, reason: `${names[seat]} استسلم` } };
++      return { state: after, events: [`${names[seat]} استسلم، فاز ${names[s.seats[winner]]}`] };
++    }
++    if (color !== s.side) fail('ليس دورك');
++    if (a.op !== 'button') fail('حركة غير معروفة');
++    return doMove(s, parseMove(s, (a as { id: string }).id), names);
++  },
++  bot(s, seat, rng) {
++    if (s.phase !== 'playing' || s.seats[s.side] !== seat) return null;
++    const m = botMove(s, rng);
++    return m ? { op: 'button', id: moveId(m) } : null;
++  },
++  turn: (s) => (s.phase === 'playing' ? s.seats[s.side] : null),
++  autoDelay: () => null,
++  auto: (s) => ({ state: s, events: [] }),
++  over: (s) => s.phase === 'over',
++  ui,
++  summary: (s, names) => (s.phase === 'over'
++    ? (s.result!.winner === null ? 'تعادل' : `فاز ${names[s.seats[s.result!.winner]]}`)
++    : `النقلة ${s.moveNo}، دور ${COLOR_NAMES[s.side]}`),
++};
+diff --git a/shared/cards/index.ts b/shared/cards/index.ts
+index ed90024..6ed61d5 100644
+--- a/shared/cards/index.ts
++++ b/shared/cards/index.ts
+@@ -5,16 +5,18 @@ import { shayebEngine } from './shayeb';
+ import { tarneebEngine } from './tarneeb';
+ import { trixEngine } from './trix';
+ import { konkanEngine } from './konkan';
++import { chessEngine } from './chess';
+ 
+ export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
+   tarneeb: tarneebEngine as CardEngine<unknown>,
+   trix: trixEngine as CardEngine<unknown>,
+   konkan: konkanEngine as CardEngine<unknown>,
+   shayeb: shayebEngine as CardEngine<unknown>,
++  chess: chessEngine as CardEngine<unknown>,
+ };
+ export const CARD_KINDS = Object.keys(CARD_ENGINES) as CardGameKind[];
+ export const isCardKind = (k: string): k is CardGameKind => k in CARD_ENGINES;
+-export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب' };
++export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب', chess: 'شطرنج' };
+ 
+ /** بصمة الحالة: تتغير مع أي حركة (لمؤقت الدور وموعد الروبوت) */
+ export function cardsSig(state: unknown): string {
+diff --git a/shared/cards/sfx.ts b/shared/cards/sfx.ts
+index 422eb4b..6636a07 100644
+--- a/shared/cards/sfx.ts
++++ b/shared/cards/sfx.ts
+@@ -7,6 +7,7 @@ import type { TarneebState } from './tarneeb';
+ import type { TrixState } from './trix';
+ import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
+ import type { ShayebState } from './shayeb';
++import type { ChessState } from './chess';
+ 
+ /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
+ export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
+@@ -90,6 +91,18 @@ function shayeb(b: ShayebState | null, a: ShayebState): { keys: string[]; win?:
+   return { keys };
+ }
+ 
++function chess(b: ChessState | null, a: ChessState): { keys: string[]; win?: number[] } {
++  const keys: string[] = [];
++  if (!b) keys.push('c-shuffle');
++  if (b && a.last && a.last !== b.last) {
++    const cap = b.board[a.last.to] !== null || a.last.text.includes('ياخذ');
++    keys.push(a.last.text.startsWith('تبييت') ? 'c-row' : cap ? 'c-collect' : 'c-card');
++    if (a.last.text.includes('كش')) keys.push('c-trump@0.2');
++  }
++  if (b && a.phase === 'over' && b.phase !== 'over' && a.result) return { keys, win: a.result.winner === null ? [] : [a.seats[a.result.winner]] };
++  return { keys };
++}
++
+ /** أصوات الحركة (before = null: بداية اللعبة) */
+ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act: CardAction | null, seat: number, prev?: CardsFx): CardsFx | undefined {
+   let r: { keys: string[]; win?: number[] };
+@@ -98,6 +111,7 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
+     case 'trix': r = trix(before as TrixState | null, after as TrixState, act); break;
+     case 'konkan': r = konkan(before as KonkanState | null, after as KonkanState, act, seat); break;
+     case 'shayeb': r = shayeb(before as ShayebState | null, after as ShayebState); break;
++    case 'chess': r = chess(before as ChessState | null, after as ChessState); break;
+     default: return prev;
+   }
+   if (!r.keys.length && !r.win) return prev;
+diff --git a/shared/cards/types.ts b/shared/cards/types.ts
+index 503a016..4028de8 100644
+--- a/shared/cards/types.ts
++++ b/shared/cards/types.ts
+@@ -3,7 +3,7 @@
+ // حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
+ import type { Card, Rank, Rng, Suit } from './deck';
+ 
+-export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb';
++export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess';
+ 
+ /** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
+ export type CardAction =
+@@ -66,6 +66,23 @@ export interface CardsUi {
+   buttons: { id: string; label: string; primary?: boolean; needsSelection?: boolean }[];
+   /** إيماءات القراءة السريعة (سحب بإصبعين) */
+   reads: { up: string; down: string; left: string; right: string };
++  /** الشطرنج: اللوحة والحركات المسموحة */
++  chess?: ChessUi;
++}
++
++/** الشطرنج: ٦٤ مربع (الصف ٠ = الصف 1 جهة الأبيض)، القطعة «wK» = ملك أبيض */
++export interface ChessUi {
++  board: (string | null)[];
++  /** لونك: 0 أبيض، 1 أسود (اللوحة مقلوبة)، null مشاهد */
++  color: 0 | 1 | null;
++  /** حركاتك المسموحة الحين: من، إلى، ترقية، ومعرّف الزر */
++  moves: { from: number; to: number; promo?: string; id: string }[];
++  last: { from: number; to: number } | null;
++  /** مربع الملك المكشوف */
++  check: number | null;
++  side: 0 | 1;
++  /** القطع المأخوذة من [الأبيض، الأسود] */
++  taken: [string[], string[]];
+ }
+ 
+ export interface ApplyResult<S> { state: S; events: string[] }
+diff --git a/shared/games.ts b/shared/games.ts
+index f257f90..9dd9fac 100644
+--- a/shared/games.ts
++++ b/shared/games.ts
+@@ -22,7 +22,7 @@ import type { CardGameKind } from './cards/types';
+ 
+ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
+ /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
+-export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
++export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb', 'chess'];
+ /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
+ /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
+ export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
+@@ -37,7 +37,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
+ /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
+ export const VARIANTS: Record<GameKind, GameVariant[]> = {
+   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
+-  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'],
++  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], chess: ['classic'],
+ };
+ 
+ /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
+@@ -61,7 +61,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events:
+   const kind = kindOf(t);
+   if (isCardKind(kind)) {
+     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
+-    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget });
++    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel });
+     return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
+   }
+   if (kindOf(t) === 'domino') {
+diff --git a/shared/table.ts b/shared/table.ts
+index 494ba62..37c50ae 100644
+--- a/shared/table.ts
++++ b/shared/table.ts
+@@ -99,6 +99,8 @@ export interface TableData {
+   tarneebTarget?: number;
+   /** نهاية مباراة الكونكان (يكتبها المالك، الافتراضي 501) */
+   konkanTarget?: number;
++  /** الشطرنج: مستوى الروبوت (1 سهل، 2 متوسط، 3 صعب) */
++  chessLevel?: number;
+   dominoTeams?: boolean;
+   domino?: DominoState | null;
+   jackaroo?: JackarooState | null;
+@@ -232,7 +234,7 @@ export function withoutVoice(t: TableData, uid: string): TableData {
+ }
+ 
+ /** عدد المقاعد: الكنكان والشايب حتى 7 لاعبين، والباقي 4 */
+-export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : 4);
++export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : kind === 'chess' ? 2 : 4);
+ export const emptySeats = (kind?: GameKind | null): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
+ 
+ export function newTable(
+@@ -585,8 +587,10 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant):
+ }
+ 
+ /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
+-export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
++export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number; level?: number }): TableData {
+   const kind = t.kind ?? 'baloot';
++  // الشطرنج: مستوى الروبوت
++  if (kind === 'chess' && typeof o.level === 'number' && Number.isFinite(o.level)) return { ...t, chessLevel: Math.min(3, Math.max(1, Math.round(o.level))) };
+   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+   if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
+@@ -614,12 +618,13 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
+ }
+ 
+ /** الخيارات الحالية للعرض في صفحة المقاعد */
+-export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
++export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number; level: number } {
+   const kind = t.kind ?? 'baloot';
+   return {
+     teams: kind === 'ludo' || kind === 'konkan' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
+     complex: t.variant === 'complex' || t.variant === 'cteams',
+     target: kind === 'tarneeb' ? t.tarneebTarget ?? 31 : kind === 'konkan' ? t.konkanTarget ?? 501 : t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
++    level: t.chessLevel ?? 2,
+   };
+ }
+ 
+@@ -1085,7 +1090,7 @@ export interface TableView {
+   kind: GameKind;
+   variant: GameVariant;
+   /** خيارات اللعبة (لصفحة المقاعد): فرق، كمبلكس، هدف الدومينو */
+-  options: { teams: boolean; complex: boolean; target: number };
++  options: { teams: boolean; complex: boolean; target: number; level: number };
+   /** اسم مالك الطاولة (يتحدث مع تغيّر المالك) */
+   ownerName: string;
+   /** خيارات مباراة البلوت الشغالة */
+diff --git a/worker/src/table-room.ts b/worker/src/table-room.ts
+index a66a5a6..b0d05d7 100644
+--- a/worker/src/table-room.ts
++++ b/worker/src/table-room.ts
+@@ -48,7 +48,7 @@ type ClientMessage =
+   | { type: 'stop' }
+   /** المالك يغيّر لعبة الطاولة (ينتقل الكل للعبة الجديدة) */
+   | { type: 'changeGame'; kind: string; variant?: string }
+-  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number }
++  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number; level?: number }
+   | { type: 'kick'; uid: string }
+   | { type: 'ban'; uid: string }
+   | { type: 'voiceBlock'; uid: string; blocked: boolean }
+@@ -1100,7 +1100,7 @@ export class TableRoom extends DurableObject<Env> {
+         // خيارات اللعبة من صفحة المقاعد (المالك، وقبل ما تبدأ اللعبة)
+         if (!isOwner) throw new Error('not-owner');
+         if (t.game || otherActive(t)) throw new Error('game-running');
+-        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined });
++        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
+         if (next === t) break;
+         await this.save(next);
+         this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant, next.kind === 'domino' ? gameOptions(next).target : undefined)}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
+-- 
+2.43.0
+

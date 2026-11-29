@@ -3,7 +3,7 @@
 // حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
 import type { Card, Rank, Rng, Suit } from './deck';
 
-export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess';
+export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb';
 
 /** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
 export type CardAction =
@@ -66,23 +66,6 @@ export interface CardsUi {
   buttons: { id: string; label: string; primary?: boolean; needsSelection?: boolean }[];
   /** إيماءات القراءة السريعة (سحب بإصبعين) */
   reads: { up: string; down: string; left: string; right: string };
-  /** الشطرنج: اللوحة والحركات المسموحة */
-  chess?: ChessUi;
-}
-
-/** الشطرنج: ٦٤ مربع (الصف ٠ = الصف 1 جهة الأبيض)، القطعة «wK» = ملك أبيض */
-export interface ChessUi {
-  board: (string | null)[];
-  /** لونك: 0 أبيض، 1 أسود (اللوحة مقلوبة)، null مشاهد */
-  color: 0 | 1 | null;
-  /** حركاتك المسموحة الحين: من، إلى، ترقية، ومعرّف الزر */
-  moves: { from: number; to: number; promo?: string; id: string }[];
-  last: { from: number; to: number } | null;
-  /** مربع الملك المكشوف */
-  check: number | null;
-  side: 0 | 1;
-  /** القطع المأخوذة من [الأبيض، الأسود] */
-  taken: [string[], string[]];
 }
 
 export interface ApplyResult<S> { state: S; events: string[] }
