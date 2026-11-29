@@ -294,4 +294,20 @@ describe('فرش سرتين', () => {
     const keys = mine.flatMap((p) => (p.cards ?? []).map((c) => c.rank + c.suit));
     expect(new Set(keys).size).toBe(6);
   });
+
+  it('المشروع الغلط ما يدخل في المقارنة: الأول يفرش لو أقوى من مشروع الثاني الصحيح بس', () => {
+    // الأول (٠) سرا أعلاها شايب، الثاني (١) سرا أعلاها ٩، الثالث (٢) أعلن مية وما عنده، الرابع (٣) ما أعلن
+    const base = hokm(['AC KC QC 7S JD 10D', '7D 8D 9D 8S 7H 8H', 'QH JH 9H 9S AC 7C', 'AS 10S QS 8C 9C 10C'], { manualProjects: true });
+    let s = base;
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      s = { ...s, turn: seat };
+      if (seat !== 3) s = applyAction(s, { type: 'declareKind', seat, kind: seat === 2 ? 'hundred' : 'sira' });
+      s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] });
+    }
+    expect(s.trickNo).toBe(1);
+    s = { ...s, turn: 0 };
+    // مية الثالث الغلط ما تمنع، والأول أقوى من سرا الثاني: يفرش
+    expect(canShowProject(s, 0)).toBe(true);
+    expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
+  });
 });

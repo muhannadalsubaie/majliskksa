@@ -733,7 +733,7 @@ function applyDeclareKind(s: GameState, seat: Seat, kind: ProjectKind): GameStat
 /**
  * القيد مع الإعلان اليدوي: الفريق صاحب المشروع الأقوى (من المشاريع المعلنة). الأقوى بالنوع،
  * وعند تساوي النوع بأعلى ورقة في المشروع، وعند التساوي التام الأسبق في اللعب.
- * المقارنة بأوراقه الفعلية (لو أعلن نوع ما عنده، ينحسب بأضعف ورقة).
+ * المقارنة بأوراقه الفعلية، والمشروع الغلط (أعلن نوع ما عنده) ما يدخل في المقارنة.
  */
 export function qaidWinningTeam(s: GameState): Team | null {
   const mode = s.contract?.mode ?? 'hokm';
@@ -744,17 +744,22 @@ export function qaidWinningTeam(s: GameState): Team | null {
     // أقوى مشروع عنده من النوع اللي أعلنه: لو معه سرتين (وحدة من البنت ووحدة من الشايب) تنقارن اللي من الشايب.
     // (كانت تاخذ أول وحدة تلقاها، فتطلع سرا البنت وتتعادل مع سرا الخصم، فيفوز الأسبق في اللعب غلط)
     const mine = findProjects(s.initialHands[d.seat], mode).filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
-    const p: Project = mine[0] ?? { kind: d.kind, cards: [], topRank: '7' };
+    // المشروع الغلط (أعلن شي ما عنده) ما يدخل في المقارنة
+    if (!mine[0]) continue;
+    const p: Project = mine[0];
     const cmp = best ? compareProjects(p, best.p) : 1;
     if (cmp > 0 || (cmp === 0 && best && order(d.seat) < order(best.seat))) best = { seat: d.seat, p };
   }
   return best ? teamOf(best.seat) : null;
 }
 
-/** الإعلان اليدوي: أقوى مشروع عند اللاعب من النوع اللي أعلنه (بأوراقه الفعلية) */
-function qaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Project {
+/** الإعلان اليدوي: أقوى مشروع عند اللاعب من النوع اللي أعلنه (بأوراقه الفعلية). أعلن شي ما عنده = null */
+function realQaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Project | null {
   const mine = findProjects(s.initialHands[d.seat], s.contract?.mode ?? 'hokm').filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
-  return mine[0] ?? { kind: d.kind, cards: [], topRank: '7' };
+  return mine[0] ?? null;
+}
+function qaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Project {
+  return realQaidProject(s, d) ?? { kind: d.kind, cards: [], topRank: '7' };
 }
 
 /**
@@ -769,7 +774,10 @@ function qaidBlocked(s: GameState, d: { seat: Seat; kind: ProjectKind }): boolea
     if (teamOf(o.seat) === teamOf(d.seat)) return false;
     const live = o.shown ? o.ok === true : !(s.qaidForfeit ?? []).includes(o.seat);
     if (!live) return false;
-    const cmp = compareProjects(qaidProject(s, o), mine);
+    // المشروع الغلط (أعلن شي ما عنده) ما يدخل في المقارنة: المقارنة بين المشاريع الصحيحة بس
+    const theirs = realQaidProject(s, o);
+    if (!theirs) return false;
+    const cmp = compareProjects(theirs, mine);
     return cmp > 0 || (cmp === 0 && order(o.seat) < order(d.seat));
   });
 }
