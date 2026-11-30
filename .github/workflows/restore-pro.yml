@@ -1,0 +1,33 @@
+# إرجاع الباقة الاحترافية لمستخدمين بأسمائهم: Actions ← Restore pro ← Run workflow
+name: Restore pro
+
+on:
+  workflow_dispatch:
+    inputs:
+      usernames:
+        description: أسماء المستخدمين مفصولة بفاصلة
+        required: true
+      days:
+        description: كم يوم (من الحين، أو بعد نهاية هديتهم لو لسا شغالة)
+        default: '30'
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix worker
+      - name: Restore
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DAYS: ${{ inputs.days }}
+          NAMES: ${{ inputs.usernames }}
+        shell: bash -eo pipefail {0}
+        run: npx -y tsx@4.19.2 scripts/restore-pro.ts "$NAMES" | tee -a $GITHUB_STEP_SUMMARY
