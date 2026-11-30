@@ -2,6 +2,7 @@ import { sendPush } from './push';
 import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n';
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '../../shared/username';
+import { hasBadWord } from '../../shared/badwords';
 import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
@@ -298,6 +299,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       // اسم الطاولة: للمشترك بس (فاضي = بدون اسم)
       const title = cleanTableTitle(body.title);
       if (title === undefined) return json({ error: 'bad-title' }, 400);
+      if (title && hasBadWord(title)) return json({ error: 'bad-title-word' }, 400);
       if (title && !devAuth && !isPro((await db.get('users', user.uid))?.proUntil)) return json({ error: 'pro-only' }, 403);
       if (!devAuth) {
         try { await db.adjustCoins(user.uid, -COINS.createTable); } catch (e) { return json({ error: (e as Error).message }, 402); }
