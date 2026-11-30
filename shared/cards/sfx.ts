@@ -7,6 +7,7 @@ import type { TarneebState } from './tarneeb';
 import type { TrixState } from './trix';
 import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
 import type { ShayebState } from './shayeb';
+import type { ComputerState } from './computer';
 
 /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
 export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
@@ -90,6 +91,16 @@ function shayeb(b: ShayebState | null, a: ShayebState): { keys: string[]; win?: 
   return { keys };
 }
 
+/** الكمبيوتر: سحب، وحط ورقة (أو سلسلة)، والفوز */
+function computer(b: ComputerState | null, a: ComputerState, act: CardAction | null): { keys: string[]; win?: number[] } {
+  if (!b) return { keys: ['c-shuffle'] };
+  const keys: string[] = [];
+  if (act?.op === 'button' && act.id === 'draw') keys.push('c-draw');
+  else if (a.placed > b.placed) keys.push(a.placed - b.placed > 1 ? 'c-row' : 'c-card');
+  if (a.phase === 'over' && b.phase !== 'over') return { keys, win: a.won ? [a.seat] : [] };
+  return { keys };
+}
+
 /** أصوات الحركة (before = null: بداية اللعبة) */
 export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act: CardAction | null, seat: number, prev?: CardsFx): CardsFx | undefined {
   let r: { keys: string[]; win?: number[] };
@@ -98,6 +109,7 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     case 'trix': r = trix(before as TrixState | null, after as TrixState, act); break;
     case 'konkan': r = konkan(before as KonkanState | null, after as KonkanState, act, seat); break;
     case 'shayeb': r = shayeb(before as ShayebState | null, after as ShayebState); break;
+    case 'computer': r = computer(before as ComputerState | null, after as ComputerState, act); break;
     default: return prev;
   }
   if (!r.keys.length && !r.win) return prev;

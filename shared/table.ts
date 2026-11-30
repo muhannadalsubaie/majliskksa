@@ -234,7 +234,7 @@ export function withoutVoice(t: TableData, uid: string): TableData {
 }
 
 /** عدد المقاعد: الكنكان والشايب حتى 7 لاعبين، والباقي 4 */
-export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : 4);
+export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : kind === 'computer' ? 1 : 4);
 export const emptySeats = (kind?: GameKind | null): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
 
 export function newTable(

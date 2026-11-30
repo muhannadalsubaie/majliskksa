@@ -3,7 +3,7 @@
 // حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
 import type { Card, Rank, Rng, Suit } from './deck';
 
-export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb';
+export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'computer';
 
 /** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
 export type CardAction =
@@ -36,6 +36,8 @@ export interface CardsBoard {
   progress?: { value: number; need: number; text: string };
   /** الشايب: أوراق اللي تسحب منه (مقلوبة): تضغط وحدة منها، والحركة draw:رقمها */
   draw?: { seat: number; name: string; count: number };
+  /** الكمبيوتر: شبكة الأوراق (صف لكل نوع، عمود لكل رقم). null = مقلوبة، target = مكان الورقة اللي بيدك */
+  grid?: { cols: string[]; rows: { suit: Suit; title: string; cells: (CardFace | null)[] }[]; target: { row: number; col: number } | null };
   /** كل اللوحة بجملة وحدة لقارئ الشاشة */
   read: string;
 }
