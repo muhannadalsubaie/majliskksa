@@ -10,7 +10,9 @@ const ANYWHERE = [
   'خنيث', 'مخنث', 'فاجره', 'مومس', 'نيكه',
   // إنجليزي
   'fuck', 'fuk', 'fck', 'shit', 'bitch', 'cunt', 'pussy', 'porn', 'sexy', 'nigger', 'nigga', 'slut', 'whore', 'asshole', 'bastard',
-  'penis', 'vagina', 'boobs', 'dildo', 'hitler', 'blowjob', 'horny', 'milf',
+  'penis', 'vagina', 'boobs', 'dildo', 'hitler', 'blowjob', 'horny', 'milf', 'fock', 'phuck', 'fuq', 'dumbass', 'motherf',
+  // شتائم
+  'ابنالحرام', 'ولدالحرام', 'بنتالحرام', 'ابنالزنا', 'ابنالشرموط', 'يلعنابو', 'كلبابن',
   // عربي بحروف إنجليزية
   'kosomak', 'kosommak', 'kusumak', 'sharmoot', 'sharmut', 'qahba', 'kahba', 'gahba', 'manyok', 'manyak', 'metnak', 'teez', 'zebi'
 ];
@@ -18,7 +20,10 @@ const ANYWHERE = [
 /** كلمات قصيرة تنرفض بس لو كانت كلمة كاملة (لأنها تجي داخل أسماء عادية: كسرى، زبيدي، خولة، classic) */
 const WHOLE = [
   'كس', 'زب', 'زبي', 'زبك', 'زبه', 'كسك', 'زاني', 'زانيه', 'سكس', 'zbi', 'نيك', 'خول', 'عرص', 'شاذ', 'اير', 'منيوكه', 'كلب', 'خنزير',
-  'sex', 'dick', 'cock', 'tits', 'ass', 'rape', 'nazi', 'kos', 'koss', 'kus', 'tiz', 'zeb', 'nik', 'ayre',
+  'sex', 'dick', 'cock', 'tits', 'rape', 'nazi',
+  // شتائم (كلمة كاملة: «يا حمار»، «الحيوان»)
+  'حمار', 'حماره', 'حيوان', 'تيس', 'جحش', 'حقير', 'حقيره', 'وسخ', 'وسخه', 'زباله', 'ملعون', 'سافل', 'سافله', 'نذل', 'منحط', 'واطي', 'خسيس',
+  'idiot', 'moron', 'stupid', 'retard', 'stfu', 'wtf', 'jerk', 'scum', 'kos', 'koss', 'kus', 'tiz', 'zeb', 'nik', 'ayre',
 ];
 
 /** توحيد الكتابة: حروف صغيرة، بدون تشكيل، الهمزات ألف، التاء المربوطة هاء، الأرقام البديلة حروف، والحرف المكرر واحد */
@@ -55,11 +60,23 @@ export function maskBadWords(text: string): string {
   const star = (w: string) => '*'.repeat([...w].length);
   // الكلمات في الأماكن الزوجية، والفواصل بينها في الفردية
   for (let i = 0; i < parts.length; i += 2) if (parts[i] && isBadToken(parts[i])) parts[i] = star(parts[i]);
-  // حروف مفرّقة: سلسلة كلمات من حرف واحد
+  // كلمة مقطّعة برموز بدون مسافة «fu-ck» «ك.س» «ش_ر_م_و_ط»: الأجزاء المتلاصقة تنفحص مع بعض
+  for (let i = 0; i < parts.length; i += 2) {
+    let j = i;
+    while (j + 2 < parts.length && !/\s/.test(parts[j + 1])) j += 2;
+    if (j > i && isBadToken(parts.slice(i, j + 1).filter((_, k) => k % 2 === 0).join(''))) for (let k = i; k <= j; k += 2) parts[k] = star(parts[k]);
+    i = j;
+  }
+  // شتيمة من كلمتين «ابن الحرام» «يلعن ابو»: كل كلمتين ورا بعض تنفحص مع بعض
+  for (let i = 0; i + 2 < parts.length; i += 2) {
+    const pair = norm(parts[i] + parts[i + 2]);
+    if (ANY.some((x) => pair.includes(x))) { parts[i] = star(parts[i]); parts[i + 2] = star(parts[i + 2]); }
+  }
+  // حروف مفرّقة بمسافات «f u c k» «ز ب»: سلسلة كلمات من حرف واحد
   for (let i = 0; i < parts.length; i += 2) {
     let j = i;
     while (j < parts.length && [...parts[j]].length === 1) j += 2;
-    if (j - i >= 6 && isBadToken(parts.slice(i, j).filter((_, k) => k % 2 === 0).join(''))) for (let k = i; k < j; k += 2) parts[k] = '*';
+    if (j - i >= 4 && isBadToken(parts.slice(i, j).filter((_, k) => k % 2 === 0).join(''))) for (let k = i; k < j; k += 2) parts[k] = '*';
     if (j > i) i = j - 2;
   }
   return parts.join('');

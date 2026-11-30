@@ -31,3 +31,16 @@ describe('فلترة الدردشة', () => {
     expect(maskBadWords('كس امك')).toBe('** امك');
   });
 });
+
+describe('الشتم والتحايل', () => {
+  it('يمسك المفرّق والمكرر والمقطّع برموز والشتائم', async () => {
+    const { maskBadWords, hasBadWord } = await import('./badwords');
+    for (const c of ['ش.ر.م.و.ط', 'ش ر م و ط', 'f*u*c*k', 'F U C K', 'fu-ck', 'ششششرموط', 'k0s', 'sh!t', 'b!tch', 'f@ck', 'يا حمار', 'يا حيوان', 'you idiot', 'stfu', 'ك.س', 'ز ب', 'كـــس', 'ابن الحرام']) {
+      expect(hasBadWord(c), c).toBe(true);
+      expect(maskBadWords(c), c).not.toBe(c);
+    }
+    for (const c of ['as you wish', 'that was classic', 'الحيوانات حلوة', 'حمام السباحة', 'وش الأخبار']) {
+      expect(maskBadWords(c), c).toBe(c);
+    }
+  });
+});
