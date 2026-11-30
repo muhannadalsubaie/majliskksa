@@ -252,8 +252,11 @@ export const konkanTeamName = (s: KonkanState, names: string[], t: number) => `�
 function endRound(s: KonkanState, winner: number, hand: boolean): KonkanState {
   const mult = hand ? 2 : 1;
   const points: Record<number, number> = {};
+  // فرق: اللي خلّص تنحسب له نقاطه بس، وشريكه ما ينحسب عليه شي (صفر) مهما بقي في يده
+  const partner = s.teams ? konkanPartner(s, winner) : null;
   for (const x of s.seats) {
     if (x === winner) points[x] = hand ? -60 : -30;
+    else if (x === partner) points[x] = 0;
     else points[x] = mult * (s.opened[x] ? s.hands[x].reduce((a, c) => a + penaltyValue(c), 0) : 100);
   }
   const scores = Object.fromEntries(s.seats.map((x) => [x, s.scores[x] + points[x]]));

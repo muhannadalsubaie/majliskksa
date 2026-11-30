@@ -303,6 +303,20 @@ describe('الكنكان فرق', () => {
     const done = { ...s, scores: { 0: 200, 1: 100, 2: 310, 3: 50 } };
     expect(konkanTeamTotals(done)).toEqual([510, 150]);
   });
+
+  it('لما يخلّص لاعب: تنحسب نقاطه بس، وشريكه صفر', async () => {
+    const { konkanEngine: e } = await import('./konkan');
+    const names = ['أ', 'ب', 'ج', 'د'];
+    const s0 = e.newGame(seededRng(1), [0, 1, 2, 3], names, { teams: true }).state as import('./konkan').KonkanState;
+    // اللاعب 0 معه ورقة وحدة ويرميها ويخلّص؛ الكل فاتح
+    const last = s0.hands[0][0];
+    const s = { ...s0, turn: 0, step: 'act' as const, took: null, pending: [], opened: { 0: true, 1: true, 2: true, 3: true }, hands: { ...s0.hands, 0: [last] } };
+    const r = e.apply(s, 0, { op: 'button', id: 'discard', cards: [last.id] }, seededRng(1), names).state as import('./konkan').KonkanState;
+    expect(r.lastRound!.points[0]).toBe(-30);
+    expect(r.lastRound!.points[2]).toBe(0);
+    expect(r.lastRound!.points[1]).toBeGreaterThan(0);
+    expect(r.lastRound!.points[3]).toBeGreaterThan(0);
+  });
 });
 
 describe('الكنكان: نهاية المباراة يكتبها المالك', () => {
