@@ -39,5 +39,28 @@ export function hasBadWord(raw: string): boolean {
   const words = raw.split(/[^\p{L}\p{N}@$!]+/u).filter(Boolean).map(norm);
   const joined = words.join('');
   if (ANY.some((w) => joined.includes(w))) return true;
-  return words.some((w) => WHOLES.has(w)) || WHOLES.has(joined);
+  return words.some((w) => stems(w).some((x) => WHOLES.has(x))) || WHOLES.has(joined);
+}
+
+/** الكلمة لحالها، وبدون «ال» و«و» و«يا» في أولها (الكس، والزب) */
+const stems = (n: string) => [n, n.replace(/^(وال|بال|يال|ال|و|يا)/, '')];
+const isBadToken = (w: string) => { const n = norm(w); return stems(n).some((x) => WHOLES.has(x)) || ANY.some((x) => n.includes(x)); };
+
+/**
+ * الدردشة: الكلمة البذيئة تنستبدل بنجوم (والباقي يوصل عادي).
+ * والحروف المفرّقة «f u c k» أو «ش ر م و ط» تنمسك كمجموعة
+ */
+export function maskBadWords(text: string): string {
+  const parts = text.split(/([^\p{L}\p{N}@$!]+)/u);
+  const star = (w: string) => '*'.repeat([...w].length);
+  // الكلمات في الأماكن الزوجية، والفواصل بينها في الفردية
+  for (let i = 0; i < parts.length; i += 2) if (parts[i] && isBadToken(parts[i])) parts[i] = star(parts[i]);
+  // حروف مفرّقة: سلسلة كلمات من حرف واحد
+  for (let i = 0; i < parts.length; i += 2) {
+    let j = i;
+    while (j < parts.length && [...parts[j]].length === 1) j += 2;
+    if (j - i >= 6 && isBadToken(parts.slice(i, j).filter((_, k) => k % 2 === 0).join(''))) for (let k = i; k < j; k += 2) parts[k] = '*';
+    if (j > i) i = j - 2;
+  }
+  return parts.join('');
 }

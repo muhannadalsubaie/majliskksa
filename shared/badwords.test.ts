@@ -18,3 +18,16 @@ describe('فلترة الأسماء البذيئة', () => {
     expect(validateUsername('ياسر')).toBe(null);
   });
 });
+
+describe('فلترة الدردشة', () => {
+  it('تستبدل البذيء بنجوم وتخلي الباقي', async () => {
+    const { maskBadWords } = await import('./badwords');
+    expect(maskBadWords('يا شرموط العب زين')).toBe('يا ***** العب زين');
+    expect(maskBadWords('what the fuck man')).toBe('what the **** man');
+    expect(maskBadWords('f u c k you')).toBe('* * * * you');
+    expect(maskBadWords('كسرى لعب الكس')).toBe('كسرى لعب ****');
+    expect(maskBadWords('والله ياخوي البلوت حلو')).toBe('والله ياخوي البلوت حلو');
+    expect(maskBadWords('السلام عليكم، كيف الحال؟')).toBe('السلام عليكم، كيف الحال؟');
+    expect(maskBadWords('كس امك')).toBe('** امك');
+  });
+});

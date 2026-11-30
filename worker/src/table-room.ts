@@ -1,4 +1,5 @@
 import { isPro } from '../../shared/pro';
+import { maskBadWords } from '../../shared/badwords';
 import { usernameKey } from '../../shared/username';
 import { DurableObject } from 'cloudflare:workers';
 import type { Card, Rank, Seat, Suit } from '../../shared/baloot/cards';
@@ -794,7 +795,8 @@ export class TableRoom extends DurableObject<Env> {
   private chat(ws: WebSocket, t: TableData, uid: string, raw: unknown): string | null {
     if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة مطفأة عندك';
     if (!inTable(t, uid)) return 'لست في هذه الطاولة';
-    const text = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+    // الكلمات البذيئة تنستبدل بنجوم
+    const text = maskBadWords(String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX));
     if (!text) return null;
     const now = Date.now();
     if (now - (this.lastChat.get(uid) ?? 0) < CHAT_GAP_MS) return 'انتظر لحظة قبل الرسالة الجاية';
