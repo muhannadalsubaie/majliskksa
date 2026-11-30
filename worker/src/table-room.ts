@@ -1,11 +1,12 @@
 import { DEV_USERNAMES, isPro } from '../../shared/pro';
+import { qaidSnapshot } from '../../shared/baloot/qaidReport';
 import { REPORT_REASONS, pushRecent, reportText, verifyReport, type RecentLine } from '../../shared/report';
 import { maskBadWords } from '../../shared/badwords';
 import { usernameKey } from '../../shared/username';
 import { DurableObject } from 'cloudflare:workers';
 import type { Card, Rank, Seat, Suit } from '../../shared/baloot/cards';
 import { RANKS, SUITS } from '../../shared/baloot/cards';
-import { type Action, type Bid, IllegalAction, QAID_NAMES, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
+import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
@@ -894,7 +895,9 @@ export class TableRoom extends DurableObject<Env> {
         // تسجيلة خاطئة: تنحفظ في ذاكرة الطاولة (للتحقق لو أحد بلّغ عليه)
         const qr = r.table.game?.qaidResult;
         if (action.type === 'qaid' && qr && qr.by === seat && !qr.correct) {
-          this.recent = pushRecent(this.recent, { at: Date.now(), uid, kind: 'wrongQaid', match: this.matchNo, text: `سجّل على ${r.table.seats[qr.target]?.username ?? 'لاعب'} (${QAID_NAMES[qr.kind] ?? qr.kind}) — طلع خاطئ` });
+          const now = Date.now();
+          this.recent = pushRecent(this.recent, { at: now, uid, kind: 'wrongQaid', match: this.matchNo,
+            text: qaidSnapshot(t.game, r.table.game!, t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`), seat, qr.target, qr.kind, now) });
         }
         await this.save(r.table);
         this.broadcast(r.events, undefined, r.voices);

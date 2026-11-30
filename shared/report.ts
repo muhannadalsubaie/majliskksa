@@ -44,7 +44,8 @@ export function verifyReport(reason: string, targetUid: string, recent: RecentLi
   if (reason === 'falseQaid') {
     // التسجيلات الخاطئة في المباراة الحالية بس (مو مقيدة بربع ساعة)
     const wrong = recent.filter((l) => l.uid === targetUid && l.kind === 'wrongQaid' && l.match === match);
-    return wrong.length >= WRONG_QAID_MIN ? wrong.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
+    // كل تسجيلة بتفاصيلها كاملة (الوقت فيها)
+    return wrong.length >= WRONG_QAID_MIN ? wrong.map((l) => l.text) : null;
   }
   return [];
 }
@@ -62,6 +63,6 @@ export function reportText(r: {
     `السبب: ${label}`,
     ...(r.note ? [`ملاحظة المبلِّغ: ${r.note}`] : []),
     `اللعبة: ${r.game} — الطاولة ${r.tableId.slice(0, 8)} — الساعة ${hhmm(r.at)} بتوقيت السعودية`,
-    ...(r.evidence.length ? ['', r.reason === 'insult' ? `الدليل (رسائله في الدردشة، ${r.evidence.length}):` : `الدليل (تسجيلاته الخاطئة، ${r.evidence.length}):`, ...r.evidence] : []),
+    ...(r.evidence.length ? ['', r.reason === 'insult' ? `الدليل (رسائله في الدردشة، ${r.evidence.length}):` : `الدليل (تسجيلاته الخاطئة في نفس المباراة، ${r.evidence.length}):`, ...(r.reason === 'falseQaid' ? r.evidence.flatMap((e) => ['', e]) : r.evidence)] : []),
   ].join('\n').slice(0, 19000);
 }
