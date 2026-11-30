@@ -69,6 +69,8 @@ type ClientMessage =
 /** الدردشة الكتابية: حد طول الرسالة، وأقل مدة بين رسالتين لنفس الشخص */
 const CHAT_MAX = 200;
 const CHAT_GAP_MS = 2000;
+/** البلاغات تنحفظ في الدعم باسم هذا (مو باسم المبلِّغ): توصل للمطور، وما تطلع في تذاكر المبلِّغ */
+const REPORTS_UID = 'reports';
 
 /**
  * عشوائية آمنة لخلط الورق والتوزيع: من مولّد التشفير في النظام (crypto.getRandomValues)،
@@ -190,6 +192,8 @@ export class TableRoom extends DurableObject<Env> {
   }
   /** آخر بلاغ من كل مبلِّغ على كل لاعب (ما يتكرر قبل ١٠ دقايق)، وكم بلاغ أرسل بالساعة */
   private lastReport = new Map<string, number>();
+  /** رقم المباراة الحالية (يزيد مع كل بداية مباراة): التسجيلات الخاطئة تنحسب لكل مباراة لحالها */
+  private matchNo = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -745,7 +749,7 @@ export class TableRoom extends DurableObject<Env> {
     }
     if (msg.type === 'report') {
       const r = await this.report(t, uid, msg);
-      ws.send(JSON.stringify(r.error ? { type: 'error', message: r.error } : { type: 'events', events: ['وصل بلاغك للدعم، شكراً لك'] }));
+      ws.send(JSON.stringify(r.error ? { type: 'error', message: r.error } : { type: 'events', events: ['تم إرسال بلاغك'] }));
       return;
     }
     // رقم الحركة (mid): التطبيق يعيد إرسال الحركة لو انقطع النت قبل ما يوصله الرد.
@@ -822,23 +826,23 @@ export class TableRoom extends DurableObject<Env> {
     if (reason === 'other' && note.length < 3) return { error: 'اكتب وش صار في الملاحظة' };
     const now = Date.now();
     const key = `${uid}>${target}>${reason}`;
-    if (now - (this.lastReport.get(key) ?? 0) < 10 * 60_000) return { error: 'بلّغت عليه قبل شوي، والبلاغ وصل للدعم' };
+    // تكرار نفس البلاغ قبل ١٠ دقايق: نفس الرد (ما يوصل الدعم مرتين)
+    if (now - (this.lastReport.get(key) ?? 0) < 10 * 60_000) return {};
     const hourKey = `${uid}#${Math.floor(now / 3600_000)}`;
     const count = this.lastReport.get(hourKey) ?? 0;
     if (count >= 5) return { error: 'أرسلت بلاغات كثيرة، جرّب بعد شوي' };
     this.lastReport.set(hourKey, count + 1);
-    const evidence = verifyReport(reason, target, this.recent, now);
+    const evidence = verifyReport(reason, target, this.recent, now, this.matchNo);
     this.gl(`${this.seatTag(uid)} بلّغ على ${this.seatTag(target)} (${reason}) — ${evidence ? 'تحقق' : 'ما تحقق'}`);
-    if (!evidence) {
-      return { error: reason === 'insult' ? `ما لقينا قذف أو شتم من ${targetName} في آخر ربع ساعة، فالبلاغ ما انرسل` : `ما لقينا قيد خاطئ من ${targetName} في آخر ربع ساعة، فالبلاغ ما انرسل` };
-    }
+    // ما تحقق: ما يوصل الدعم، والمبلِّغ يجيه نفس الرد (ما نقول له تحقق أو لا)
+    if (!evidence) return {};
     const seat = seatOf(t, target);
     const text = reportText({
       reporter: memberName(t, uid) ?? 'لاعب', target: targetName, reason, note,
       game: GAME_NAMES[kindOf(t)] ?? kindOf(t), tableId: t.id, seat: seat === null ? 'مشاهد' : `المقعد ${seat + 1}`, at: now, evidence,
     });
     try {
-      await this.env.HUBS.get(this.env.HUBS.idFromName('__support__')).supportCreate({ uid, username: memberName(t, uid) ?? '', kind: 'complaint', text }, []);
+      await this.env.HUBS.get(this.env.HUBS.idFromName('__support__')).supportCreate({ uid: REPORTS_UID, username: memberName(t, uid) ?? '', kind: 'complaint', text }, []);
     } catch { return { error: 'تعذّر إرسال البلاغ، حاول مرة ثانية' }; }
     this.lastReport.set(key, now);
     // تنبيه للمطور على طول (لو كان فاتح التطبيق): البلاغ في الدعم
@@ -890,7 +894,7 @@ export class TableRoom extends DurableObject<Env> {
         // تسجيلة خاطئة: تنحفظ في ذاكرة الطاولة (للتحقق لو أحد بلّغ عليه)
         const qr = r.table.game?.qaidResult;
         if (action.type === 'qaid' && qr && qr.by === seat && !qr.correct) {
-          this.rec('wrongQaid', `سجّل على ${r.table.seats[qr.target]?.username ?? 'لاعب'} (${QAID_NAMES[qr.kind] ?? qr.kind}) — طلع خاطئ`, uid);
+          this.recent = pushRecent(this.recent, { at: Date.now(), uid, kind: 'wrongQaid', match: this.matchNo, text: `سجّل على ${r.table.seats[qr.target]?.username ?? 'لاعب'} (${QAID_NAMES[qr.kind] ?? qr.kind}) — طلع خاطئ` });
         }
         await this.save(r.table);
         this.broadcast(r.events, undefined, r.voices);
@@ -958,6 +962,7 @@ export class TableRoom extends DurableObject<Env> {
         const sawaOff = allPro && msg.sawa === false;
         // السحب التلقائي للورقة الأخيرة: مفعّل افتراضياً، ويتقفل بس لو كل اللاعبين مشتركين
         const autoLastOff = allPro && msg.autoLast === false;
+        this.matchNo++;
         const started = startAny({ ...t, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);

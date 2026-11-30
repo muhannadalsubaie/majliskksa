@@ -12,15 +12,22 @@ describe('البلاغ عن لاعب', () => {
     { at: 1000, uid: 'u2', kind: 'chat', text: 'يا شرموط' },
     { at: 2000, uid: 'u2', kind: 'chat', text: 'العب زين' },
     { at: 2500, uid: 'u1', kind: 'chat', text: 'يا كلب' },
-    { at: 3000, uid: 'u2', kind: 'wrongQaid', text: 'سجّل على ياسر (قطع) — طلع خاطئ' },
+    { at: 3000, uid: 'u2', kind: 'wrongQaid', text: 'سجّل على ياسر (قطع) — طلع خاطئ', match: 1 },
+    { at: 3500, uid: 'u2', kind: 'wrongQaid', text: 'سجّل على ياسر (قطع) — طلع خاطئ', match: 1 },
+    { at: 3600, uid: 'u1', kind: 'wrongQaid', text: 'سجّل على سيف (قطع) — طلع خاطئ', match: 1 },
+    { at: 3700, uid: 'u1', kind: 'wrongQaid', text: 'سجّل على سيف (قطع) — طلع خاطئ', match: 0 },
   ];
   it('الشتم يتحقق من رسائل المبلَّغ عنه البذيئة بس', () => {
     expect(verifyReport('insult', 'u2', recent, 5000)).toEqual(['03:00 يا شرموط']);
     expect(verifyReport('insult', 'u3', recent, 5000)).toBe(null);
   });
   it('القيد الخاطئ يتحقق من تسجيلاته الخاطئة', () => {
-    expect(verifyReport('falseQaid', 'u2', recent, 5000)?.length).toBe(1);
-    expect(verifyReport('falseQaid', 'u1', recent, 5000)).toBe(null);
+    // تسجيلتين خاطئتين في نفس المباراة: يتحقق
+    expect(verifyReport('falseQaid', 'u2', recent, 5000, 1)?.length).toBe(2);
+    // وحدة في هالمباراة ووحدة في مباراة قبلها: ما يتحقق
+    expect(verifyReport('falseQaid', 'u1', recent, 5000, 1)).toBe(null);
+    // مباراة جديدة: ما ينحسب اللي قبلها
+    expect(verifyReport('falseQaid', 'u2', recent, 5000, 2)).toBe(null);
   });
   it('أخرى ما تتحقق وتروح بدون دليل', () => {
     expect(verifyReport('other', 'u3', recent, 5000)).toEqual([]);

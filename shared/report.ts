@@ -10,7 +10,10 @@ export const REPORT_REASONS: { id: string; label: string; baloot?: boolean }[] =
 ];
 
 /** شي في ذاكرة الطاولة (ما ينحفظ): رسالة دردشة بنصها الأصلي، أو قيد خاطئ */
-export interface RecentLine { at: number; uid: string; kind: 'chat' | 'wrongQaid'; text: string }
+export interface RecentLine { at: number; uid: string; kind: 'chat' | 'wrongQaid'; text: string; /** رقم المباراة (للتسجيلات الخاطئة) */ match?: number }
+
+/** القيد الخاطئ يتحقق لما يكون للاعب تسجيلتين خاطئتين أو أكثر في نفس المباراة */
+export const WRONG_QAID_MIN = 2;
 
 /** الذاكرة تشيل آخر ١٥ دقيقة بس (وبحد ٤٠٠) */
 export const RECENT_MS = 15 * 60_000;
@@ -20,7 +23,8 @@ export function pushRecent(list: RecentLine[], line: RecentLine, now = line.at):
   list.push(line);
   const from = now - RECENT_MS;
   let cut = 0;
-  while (cut < list.length && (list[cut].at < from || list.length - cut > RECENT_MAX)) cut++;
+  // التسجيلات الخاطئة تبقى لين تخلص المباراة (الدردشة ربع ساعة بس)
+  while (cut < list.length && ((list[cut].at < from && list[cut].kind !== 'wrongQaid') || list.length - cut > RECENT_MAX)) cut++;
   return cut ? list.slice(cut) : list;
 }
 
@@ -31,15 +35,16 @@ const hhmm = (at: number) => new Date(at + 3 * 3600_000).toISOString().slice(11,
  * قذف أو شتم = رسائل فيها كلام بذيء من المبلَّغ عنه؛ قيد خاطئ = تسجيلات خاطئة منه؛ أخرى = ما يتحقق (تروح بملاحظة المبلِّغ).
  * يرجع الدليل، أو null لو ما تحقق
  */
-export function verifyReport(reason: string, targetUid: string, recent: RecentLine[], now: number): string[] | null {
+export function verifyReport(reason: string, targetUid: string, recent: RecentLine[], now: number, match = 0): string[] | null {
   const mine = recent.filter((l) => l.uid === targetUid && now - l.at <= RECENT_MS);
   if (reason === 'insult') {
     const bad = mine.filter((l) => l.kind === 'chat' && hasBadWord(l.text));
     return bad.length ? bad.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
   }
   if (reason === 'falseQaid') {
-    const wrong = mine.filter((l) => l.kind === 'wrongQaid');
-    return wrong.length ? wrong.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
+    // التسجيلات الخاطئة في المباراة الحالية بس (مو مقيدة بربع ساعة)
+    const wrong = recent.filter((l) => l.uid === targetUid && l.kind === 'wrongQaid' && l.match === match);
+    return wrong.length >= WRONG_QAID_MIN ? wrong.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
   }
   return [];
 }
