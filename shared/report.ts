@@ -28,6 +28,7 @@ export function pushRecent(list: RecentLine[], line: RecentLine, now = line.at):
   return cut ? list.slice(cut) : list;
 }
 
+const ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 const hhmm = (at: number) => new Date(at + 3 * 3600_000).toISOString().slice(11, 16);
 
 /**
@@ -63,6 +64,6 @@ export function reportText(r: {
     `السبب: ${label}`,
     ...(r.note ? [`ملاحظة المبلِّغ: ${r.note}`] : []),
     `اللعبة: ${r.game} — الطاولة ${r.tableId.slice(0, 8)} — الساعة ${hhmm(r.at)} بتوقيت السعودية`,
-    ...(r.evidence.length ? ['', r.reason === 'insult' ? `الدليل (رسائله في الدردشة، ${r.evidence.length}):` : `الدليل (تسجيلاته الخاطئة في نفس المباراة، ${r.evidence.length}):`, ...(r.reason === 'falseQaid' ? r.evidence.flatMap((e) => ['', e]) : r.evidence)] : []),
+    ...(r.evidence.length ? ['', r.reason === 'insult' ? `الدليل (رسائله في الدردشة، ${r.evidence.length}):` : `الدليل (تسجيلاته الخاطئة في نفس المباراة، ${r.evidence.length}):`, ...(r.reason === 'falseQaid' ? r.evidence.flatMap((e, i) => ['', `— القيد ${ORDINALS[i] ?? i + 1} —`, e]) : r.evidence)] : []),
   ].join('\n').slice(0, 19000);
 }
