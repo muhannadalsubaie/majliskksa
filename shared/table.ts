@@ -68,6 +68,8 @@ export interface TableData {
    */
   /** الطاولة الثابتة: مخفية عن القائمة، وتطلع بس لصاحبها واللي يختارهم من أصدقائه (viewers) */
   pinned?: { owner: string; ownerName: string; pass: string; viewers?: string[] };
+  /** اسم الطاولة اللي كتبه المشترك وقت الإنشاء (يظهر للناس بدل اسم المالك) */
+  title?: string;
   /** القيد والقطع: اللعب حر، والغلط يمسكه الخصم بـ«تسجيلة» */
   qaid?: boolean;
   /** زر «سوا» مقفل في هالمباراة (خيار المالك قبل البداية) */
@@ -1088,6 +1090,8 @@ export interface TableView {
   options: { teams: boolean; complex: boolean; target: number };
   /** اسم مالك الطاولة (يتحدث مع تغيّر المالك) */
   ownerName: string;
+  /** اسم الطاولة (للمشترك)، فاضي = بدون اسم */
+  title: string;
   /** خيارات مباراة البلوت الشغالة */
   manualProjects: boolean;
   qaid: boolean;
@@ -1217,6 +1221,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     variant: t.variant ?? 'classic',
     options: gameOptions(t),
     ownerName: memberName(t, t.ownerUid) ?? '',
+    title: t.title ?? '',
     domino: t.domino ? dominoViewFor(t.domino, mySeat) : null,
     jackaroo: t.jackaroo ? jackarooViewFor(t.jackaroo, mySeat) : null,
     ludo: t.ludo ?? null,

@@ -36,3 +36,16 @@ describe('usernameKey — look-alike names collide', () => {
     expect(usernameKey('احمد')).not.toBe(usernameKey('محمد'));
   });
 });
+
+describe('اسم الطاولة', () => {
+  it('ينظّف ويرفض غير الصالح', async () => {
+    const { cleanTableTitle } = await import('./username');
+    expect(cleanTableTitle('  مجلس   الشباب  ')).toBe('مجلس الشباب');
+    expect(cleanTableTitle('')).toBe(null);
+    expect(cleanTableTitle(undefined)).toBe(null);
+    expect(cleanTableTitle('أ')).toBe(undefined);
+    expect(cleanTableTitle('x'.repeat(25))).toBe(undefined);
+    expect(cleanTableTitle('<script>')).toBe(undefined);
+    expect(cleanTableTitle('Diwan 7!')).toBe('Diwan 7!');
+  });
+});

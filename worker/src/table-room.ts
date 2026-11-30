@@ -370,6 +370,8 @@ export class TableRoom extends DurableObject<Env> {
         // الطاولة الثابتة: تطلع في القائمة بقفل، والدخول بكلمة مرور
         locked: !!t.pinned,
         ...(t.pinned ? { ownerName: t.pinned.ownerName } : {}),
+        // اسم الطاولة (للمشترك): يظهر في القائمة بدل اسم المالك
+        title: t.title ?? '',
         players: t.seats.filter(Boolean).length,
         people: peopleCount(t),
         // قائمة الموجودين (ضغطة مطولة على الطاولة في قائمة الانضمام): اللاعبين بالترتيب ثم المشاهدين
@@ -393,12 +395,12 @@ export class TableRoom extends DurableObject<Env> {
 
   // ───── استدعاءات من الخادم الرئيسي (RPC) ─────
 
-  async create(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string): Promise<void> {
-    return this.serial(() => this.createInner(id, owner, isPrivate, kind, variant, password), 'create');
+  async create(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string, title?: string): Promise<void> {
+    return this.serial(() => this.createInner(id, owner, isPrivate, kind, variant, password, title), 'create');
   }
 
-  private async createInner(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string): Promise<void> {
-    const t0 = newTable(id, owner, isPrivate, Date.now(), kind, variant);
+  private async createInner(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string, title?: string): Promise<void> {
+    const t0 = { ...newTable(id, owner, isPrivate, Date.now(), kind, variant), ...(title ? { title } : {}) };
     // الطاولة الثابتة بكلمة مرور (الخادم الرئيسي تأكد إن صاحبها مشترك)
     const t: TableData = password ? { ...t0, pinned: { owner: owner.uid, ownerName: owner.username, pass: await pinnedPass(id, password) } } : t0;
     await this.save(t);

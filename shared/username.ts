@@ -46,3 +46,15 @@ export function usernameKey(raw: string): string {
     .replace(/ئ/g, 'ي')
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
 }
+
+/** اسم الطاولة (للمشترك): حروف عربية وإنجليزية وأرقام ومسافات وبعض الرموز البسيطة، من 2 إلى 24 حرف */
+export const TABLE_TITLE_MAX = 24;
+const TITLE_ALLOWED = /^[ء-غف-يa-zA-Z0-9٠-٩_ \-.!؟?&'()]+$/;
+/** يرجع الاسم المنظّف، أو null لو فاضي (بدون اسم)، أو undefined لو غير صالح */
+export function cleanTableTitle(raw: unknown): string | null | undefined {
+  if (typeof raw !== 'string') return null;
+  const t = raw.replace(/[ً-ٰٟـ]/g, '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  if ([...t].length < 2 || [...t].length > TABLE_TITLE_MAX || !TITLE_ALLOWED.test(t)) return undefined;
+  return t;
+}
