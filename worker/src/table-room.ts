@@ -1,4 +1,4 @@
-import { DEV_USERNAMES, isPro } from '../../shared/pro';
+import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
 import { REPORT_REASONS, pushRecent, reportText, verifyReport, type RecentLine } from '../../shared/report';
 import { maskBadWords } from '../../shared/badwords';
@@ -848,7 +848,7 @@ export class TableRoom extends DurableObject<Env> {
     this.lastReport.set(key, now);
     // تنبيه للمطور على طول (لو كان فاتح التطبيق): البلاغ في الدعم
     void (async () => {
-      for (const n of DEV_USERNAMES) {
+      for (const n of [...DEV_USERNAMES, ...SUPPORT_USERNAMES]) {
         const devUid = String((await this.db().get('usernames', usernameKey(n)).catch(() => null))?.uid ?? '');
         if (devUid) await this.env.HUBS.get(this.env.HUBS.idFromName(devUid)).notify(`🚩 بلاغ ${reason === 'other' ? '' : 'متحقق منه '}على ${targetName} (${REPORT_REASONS.find((x) => x.id === reason)?.label}) — في الدعم`).catch(() => {});
       }

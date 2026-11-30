@@ -11,7 +11,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
-import { DEV_USERNAMES, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { DEV_USERNAMES, SUPPORT_USERNAMES, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -363,6 +363,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
         // حساب المطوّر: بالإيميل، أو باسم المستخدم الرسمي (يستقبل تذاكر الدعم)
         const dev = unlimited || (!!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
         await db.update('users', user.uid, { dev });
+        // فريق الدعم: يطلع لهم صندوق التذاكر في التطبيق
+        const support = dev || (!!name && SUPPORT_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
+        await db.update('users', user.uid, { support });
         const access = PRO_OPEN || (!!name && PRO_TESTERS.some((u) => usernameKey(u) === usernameKey(name)));
         await db.update('users', user.uid, { proAccess: access });
         // المجرّبين: شهر تجربة مجاني يتفعل تلقائياً مرة وحدة (السجل يُنشأ ذرّياً فما يتكرر)
@@ -552,6 +555,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (devAuth || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return true;
       const name = await usernameOf(user.uid).catch(() => '');
       return !!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
+    };
+    /** فريق الدعم: المطور، أو واحد من SUPPORT_USERNAMES (التذاكر بس، مو باقي صلاحيات المطور) */
+    const isSupport = async () => {
+      if (await isDev()) return true;
+      const name = await usernameOf(user.uid).catch(() => '');
+      return !!name && SUPPORT_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
     };
     const db = () => new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
     /** معرّف اللاعب من اسم المستخدم (عبر جدول الأسماء الفريدة) */
@@ -817,7 +826,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // تذاكري (أو كل التذاكر للمطور مع all: true)
     if (pathname === '/support/list' && request.method === 'POST') {
       const b = await body();
-      const dev = await isDev();
+      const dev = await isSupport();
       const all = b.all === true && dev;
       // قائمة المطور: التذاكر المغلقة تنشال منها (صاحبها يشوفها «مغلقة» في تذاكره)
       const tickets = (await support().supportList(all ? undefined : user.uid)).filter((t) => !all || t.status !== 'closed');
@@ -827,7 +836,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const supImg = pathname.match(/^\/support\/image\/([a-z0-9]{4,20})\/([0-3])$/);
     if (supImg) {
       const t = await support().supportGet(supImg[1]);
-      if (!t || (t.uid !== user.uid && !(await isDev()))) return json({ error: 'not-found' }, 404);
+      if (!t || (t.uid !== user.uid && !(await isSupport()))) return json({ error: 'not-found' }, 404);
       const img = await support().supportImage(supImg[1], Number(supImg[2]));
       if (!img) return json({ error: 'not-found' }, 404);
       const bytes = new Uint8Array(img);
@@ -840,7 +849,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!text) return json({ error: 'empty' }, 400);
       const t = await support().supportGet(id);
       if (!t) return json({ error: 'not-found' }, 404);
-      const dev = await isDev();
+      const dev = await isSupport();
       if (!dev && t.uid !== user.uid) return json({ error: 'not-found' }, 404);
       const from = dev && t.uid !== user.uid ? 'dev' : 'user';
       const updated = await support().supportReply(id, from, text);
@@ -859,7 +868,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (pathname === '/support/close' && request.method === 'POST') {
       const b = await body();
       const t = await support().supportGet(String(b.id ?? ''));
-      if (!t || (t.uid !== user.uid && !(await isDev()))) return json({ error: 'not-found' }, 404);
+      if (!t || (t.uid !== user.uid && !(await isSupport()))) return json({ error: 'not-found' }, 404);
       await support().supportClose(t.id);
       return json({ ok: true });
     }
