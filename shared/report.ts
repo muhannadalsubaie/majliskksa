@@ -1,21 +1,18 @@
-// البلاغ عن لاعب من داخل الطاولة: السبب، وسجل اللي صار في الطاولة قبل البلاغ، ويوصل للدعم كتذكرة.
+// البلاغ عن لاعب من داخل الطاولة (أي لاعب أو مشاهد): السيرفر يتحقق منه بنفسه من ذاكرة الطاولة،
+// ولو تحقق يوصل للدعم على طول ومعه الدليل بس (بدون سجل الطاولة).
 import { hasBadWord } from './badwords';
 
 /** أسباب البلاغ (نفس الترتيب في التطبيقين). baloot = تطلع في البلوت بس */
 export const REPORT_REASONS: { id: string; label: string; baloot?: boolean }[] = [
-  { id: 'qadhf', label: 'قذف' },
-  { id: 'insult', label: 'شتم وسب' },
-  { id: 'obscene', label: 'كلام بذيء' },
-  { id: 'sabotage', label: 'تخريب اللعب' },
-  { id: 'falseQaid', label: 'قيد خطأ متعمد', baloot: true },
-  { id: 'cheat', label: 'غش أو تواطؤ' },
-  { id: 'other', label: 'سبب آخر' },
+  { id: 'insult', label: 'قذف أو شتم' },
+  { id: 'falseQaid', label: 'قيد خاطئ متعمد', baloot: true },
+  { id: 'other', label: 'أخرى' },
 ];
 
-/** سطر في سجل الطاولة القريب: دردشة أو حركة أو إعلان */
-export interface RecentLine { at: number; uid?: string; kind: 'chat' | 'move' | 'event'; text: string }
+/** شي في ذاكرة الطاولة (ما ينحفظ): رسالة دردشة بنصها الأصلي، أو قيد خاطئ */
+export interface RecentLine { at: number; uid: string; kind: 'chat' | 'wrongQaid'; text: string }
 
-/** السجل يحفظ آخر ١٥ دقيقة (وبحد ٤٠٠ سطر) */
+/** الذاكرة تشيل آخر ١٥ دقيقة بس (وبحد ٤٠٠) */
 export const RECENT_MS = 15 * 60_000;
 export const RECENT_MAX = 400;
 
@@ -27,29 +24,39 @@ export function pushRecent(list: RecentLine[], line: RecentLine, now = line.at):
   return cut ? list.slice(cut) : list;
 }
 
-const hhmmss = (at: number) => new Date(at + 3 * 3600_000).toISOString().slice(11, 19);
+const hhmm = (at: number) => new Date(at + 3 * 3600_000).toISOString().slice(11, 16);
 
-/** نص التذكرة: مين بلّغ على مين وليش، ثم كلام المبلَّغ عنه، ثم سجل الطاولة كامل (بتوقيت السعودية) */
+/**
+ * التحقق من البلاغ: الدليل من ذاكرة الطاولة (آخر ربع ساعة).
+ * قذف أو شتم = رسائل فيها كلام بذيء من المبلَّغ عنه؛ قيد خاطئ = تسجيلات خاطئة منه؛ أخرى = ما يتحقق (تروح بملاحظة المبلِّغ).
+ * يرجع الدليل، أو null لو ما تحقق
+ */
+export function verifyReport(reason: string, targetUid: string, recent: RecentLine[], now: number): string[] | null {
+  const mine = recent.filter((l) => l.uid === targetUid && now - l.at <= RECENT_MS);
+  if (reason === 'insult') {
+    const bad = mine.filter((l) => l.kind === 'chat' && hasBadWord(l.text));
+    return bad.length ? bad.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
+  }
+  if (reason === 'falseQaid') {
+    const wrong = mine.filter((l) => l.kind === 'wrongQaid');
+    return wrong.length ? wrong.map((l) => `${hhmm(l.at)} ${l.text}`) : null;
+  }
+  return [];
+}
+
+/** نص التذكرة: مين بلّغ على مين وليش، والدليل اللي لقاه السيرفر */
 export function reportText(r: {
-  reporter: string; target: string; targetUid: string; reason: string; note: string;
-  game: string; tableId: string; seat: string; at: number; recent: RecentLine[];
+  reporter: string; target: string; reason: string; note: string; game: string; tableId: string; seat: string; at: number; evidence: string[];
 }): string {
-  const label = REPORT_REASONS.find((x) => x.id === r.reason)?.label ?? 'سبب آخر';
-  const mine = r.recent.filter((l) => l.uid === r.targetUid && l.kind === 'chat');
-  const bad = mine.filter((l) => hasBadWord(l.text));
-  const out = [
-    `🚩 بلاغ عن لاعب`,
+  const label = REPORT_REASONS.find((x) => x.id === r.reason)?.label ?? 'أخرى';
+  const verified = r.reason !== 'other';
+  return [
+    `🚩 بلاغ عن لاعب${verified ? ' — تحقق منه السيرفر ✅' : ' — سبب آخر (ما يتحقق منه السيرفر)'}`,
     `المبلِّغ: ${r.reporter}`,
     `المبلَّغ عنه: ${r.target} (${r.seat})`,
     `السبب: ${label}`,
     ...(r.note ? [`ملاحظة المبلِّغ: ${r.note}`] : []),
-    `اللعبة: ${r.game} — الطاولة ${r.tableId.slice(0, 8)} — الوقت ${hhmmss(r.at)} بتوقيت السعودية`,
-    '',
-    `كلام ${r.target} في الدردشة (${mine.length} رسالة${bad.length ? `، منها ${bad.length} فيها كلام بذيء ⚠️` : ''}):`,
-    ...(mine.length ? mine.map((l) => `${hhmmss(l.at)} ${hasBadWord(l.text) ? '⚠️ ' : ''}${l.text}`) : ['— ما كتب شي —']),
-    '',
-    `سجل الطاولة (آخر ${Math.round(RECENT_MS / 60_000)} دقيقة: الدردشة والحركات والإعلانات، وسطور ${r.target} عليها ◀):`,
-    ...r.recent.map((l) => `${hhmmss(l.at)} ${l.uid === r.targetUid ? '◀ ' : ''}${l.kind === 'chat' && hasBadWord(l.text) ? '⚠️ ' : ''}${l.text}`),
-  ];
-  return out.join('\n').slice(0, 19000);
+    `اللعبة: ${r.game} — الطاولة ${r.tableId.slice(0, 8)} — الساعة ${hhmm(r.at)} بتوقيت السعودية`,
+    ...(r.evidence.length ? ['', r.reason === 'insult' ? `الدليل (رسائله في الدردشة، ${r.evidence.length}):` : `الدليل (تسجيلاته الخاطئة، ${r.evidence.length}):`, ...r.evidence] : []),
+  ].join('\n').slice(0, 19000);
 }
