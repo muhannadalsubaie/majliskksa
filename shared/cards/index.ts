@@ -5,18 +5,16 @@ import { shayebEngine } from './shayeb';
 import { tarneebEngine } from './tarneeb';
 import { trixEngine } from './trix';
 import { konkanEngine } from './konkan';
-import { computerEngine } from './computer';
 
 export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
   tarneeb: tarneebEngine as CardEngine<unknown>,
   trix: trixEngine as CardEngine<unknown>,
   konkan: konkanEngine as CardEngine<unknown>,
   shayeb: shayebEngine as CardEngine<unknown>,
-  computer: computerEngine as CardEngine<unknown>,
 };
 export const CARD_KINDS = Object.keys(CARD_ENGINES) as CardGameKind[];
 export const isCardKind = (k: string): k is CardGameKind => k in CARD_ENGINES;
-export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب', computer: 'الساعة' };
+export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب' };
 
 /** بصمة الحالة: تتغير مع أي حركة (لمؤقت الدور وموعد الروبوت) */
 export function cardsSig(state: unknown): string {

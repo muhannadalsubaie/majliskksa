@@ -22,7 +22,7 @@ import type { CardGameKind } from './cards/types';
 
 export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
-export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb', 'computer'];
+export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
@@ -37,7 +37,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
-  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], computer: ['classic'],
+  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
