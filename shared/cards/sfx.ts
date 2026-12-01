@@ -91,7 +91,7 @@ function shayeb(b: ShayebState | null, a: ShayebState): { keys: string[]; win?: 
   return { keys };
 }
 
-/** الكمبيوتر: سحب، وحط ورقة (أو سلسلة)، والفوز */
+/** الساعة: سحب، وحط ورقة (أو سلسلة)، والفوز */
 function computer(b: ComputerState | null, a: ComputerState, act: CardAction | null): { keys: string[]; win?: number[] } {
   if (!b) return { keys: ['c-shuffle'] };
   const keys: string[] = [];

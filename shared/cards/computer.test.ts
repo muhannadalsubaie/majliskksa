@@ -9,7 +9,7 @@ const play = (s: ComputerState) => {
   return x;
 };
 
-describe('الكمبيوتر', () => {
+describe('الساعة', () => {
   it('التوزيع: ٢٨ مقلوبة في ٤ صفوف و٧ أعمدة، و٤ للسحب، والأوراق من ٧ للأكة', () => {
     const s = newComputer(seededRng(3), 0);
     expect(s.grid.length).toBe(4);
@@ -48,7 +48,7 @@ describe('الكمبيوتر', () => {
   });
 });
 
-describe('الكمبيوتر على الطاولة', () => {
+describe('الساعة على الطاولة', () => {
   it('طاولة بمقعد واحد تبدأ بلاعب واحد', async () => {
     const { newTable, startAny, canStart, viewFor } = await import('../table');
     const t = newTable('t', { uid: 'u0', username: 'محمد' }, false, 0, 'computer');

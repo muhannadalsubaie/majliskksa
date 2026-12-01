@@ -1,4 +1,4 @@
-// الكمبيوتر: لعبة ورق للاعب واحد بـ٣٢ ورقة (أوراق البلوت). ٢٨ ورقة مقلوبة في ٤ صفوف (لكل نوع صف)
+// الساعة: لعبة ورق للاعب واحد بـ٣٢ ورقة (أوراق البلوت). ٢٨ ورقة مقلوبة في ٤ صفوف (لكل نوع صف)
 // و٧ أعمدة (من السبعة للشايب)، والأربع الباقية للسحب بالترتيب. تسحب ورقة وتحطها في مكانها (صف نوعها
 // وعمود رقمها) وتاخذ الورقة المقلوبة اللي كانت هناك وتكمّل فيها. الأكة ما لها مكان: إذا طلعت تنقطع
 // السلسلة وتسحب اللي بعدها. تفوز لو انترتبت الـ٢٨ كلها.
@@ -103,7 +103,7 @@ function ui(s: ComputerState, mySeat: number | null, names: string[]): CardsUi {
     seats: [{ seat: s.seat, name: names[s.seat], count: s.stock.length, note: s.phase === 'over' ? (s.won ? 'فاز' : 'خسر') : '', turn: playing }],
     center: [],
     board: {
-      title: 'الكمبيوتر',
+      title: 'الساعة',
       sub: 'كل صف لنوع، وكل عمود لرقم من السبعة للشايب. الأكة ما لها مكان',
       tone: 'green',
       counter: `للسحب ${s.stock.length}`,
@@ -148,7 +148,7 @@ export const computerEngine: CardEngine<ComputerState> = {
   kind: 'computer',
   counts: [1],
   newGame(rng, seats) {
-    return { state: newComputer(rng, seats[0]), events: ['بدأت الكمبيوتر: ٢٨ ورقة مقلوبة في ٤ صفوف و٧ أعمدة، و٤ للسحب. اسحب ورقة وحطها في مكانها'] };
+    return { state: newComputer(rng, seats[0]), events: ['بدأت الساعة: ٢٨ ورقة مقلوبة في ٤ صفوف و٧ أعمدة، و٤ للسحب. اسحب ورقة وحطها في مكانها'] };
   },
   apply(s, seat, a: CardAction) {
     let after: ComputerState;
