@@ -11,7 +11,7 @@
 //  • الجوكر: واحد بس في كل تنزيل جديد (سرا أو مجموعة). اللي فاتح يقدر في دوره يبدّل جوكر نازل في الأرض
 //    بالورقة اللي يعوّضها (في السرا الورقة نفسها، وفي المجموعة أي نوع ناقص من نفس الرقم)، وياخذ الجوكر —
 //    بس لازم ينزّله في نفس الدور في تنزيل جديد، وإلا ما يقدر يرمي لين يرجّعه مكانه.
-//    والجوكر ما ينرمى في الأرض أبداً (فما أحد ياخذه من الأرض).
+//    والجوكر ما ينرمى في الأرض أبداً (فما أحد ياخذه من الأرض)، وما تفوز والجوكر آخر ورقة في يدك.
 import { type Card, type Rng, cardName, makeDeck, rankIndex, RANKS, shuffle, sortHand } from './deck';
 import { type ApplyResult, type CardAction, type CardEngine, type CardsBoard, type CardsUi, face, fail } from './types';
 
@@ -50,6 +50,16 @@ export interface KonkanState {
 export const OPEN_MIN = 51;
 const isJoker = (c: Card) => c.r === 'JK';
 const jokerCount = (cards: Card[]) => cards.filter(isJoker).length;
+/** ما يخلي يده جوكرية بس (والجوكر ما يصير آخر ورقة): بعد ما يشيل هالأوراق، يبقى معه ورقة غير جوكر أو ما يبقى شي إلا لو كان الجوكر آخر حركة */
+function lastCardRule(hand: Card[], ids: number[]): string | null {
+  const rest = hand.filter((c) => !ids.includes(c.id));
+  const moved = hand.filter((c) => ids.includes(c.id));
+  // يخلّص بالجوكر: آخر اللي نزّله جوكر بس
+  if (!rest.length && moved.every(isJoker)) return 'ما تقدر تخلّص والجوكر آخر ورقة في يدك';
+  // يبقى معه جوكرية بس: ما يقدر يخلّص بعدها (الجوكر ما ينرمى)، فنمنعها
+  if (rest.length && rest.every(isJoker)) return 'ما تقدر تخلي الجوكر آخر ورقة في يدك، خلّ معك ورقة غيره';
+  return null;
+}
 const nextOf = (s: KonkanState, x: number) => s.seats[(s.seats.indexOf(x) + 1) % s.seats.length];
 
 /** قيمة الورقة في يدك آخر الجولة */
@@ -193,6 +203,8 @@ export function meld(s: KonkanState, seat: number, ids: number[]): KonkanState {
   if (s.step !== 'act') fail('اسحب أول');
   const cards = takeFromHand(s, seat, ids);
   if (jokerCount(cards) > 1) fail('جوكر واحد بس في كل تنزيل');
+  const last = lastCardRule(s.hands[seat], ids);
+  if (last) fail(last);
   const info = meldInfo(cards);
   if (!info) fail('هذي الأوراق ما تكوّن مجموعة ولا سرا');
   const m: Meld = { id: s.nextMeldId, owner: seat, kind: info!.kind, cards };
@@ -219,6 +231,8 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   const cards = takeFromHand(s, seat, ids);
   // الجوكر اللي أخذه بالتبديل: ينزل في تنزيل جديد بس (ما ينلصق)
   if (s.swapped && ids.includes(s.swapped.joker)) fail('الجوكر اللي أخذته لازم تسوي فيه تنزيل جديد، أو رجّعه مكانه');
+  const last = lastCardRule(s.hands[seat], ids);
+  if (last) fail(last);
   // جوكر واحد بس في كل تنزيل (التنزيلات القديمة اللي فيها جوكرين تبقى، بس ما ينضاف لها جوكر)
   if (jokerCount(cards) && jokerCount(m!.cards) + jokerCount(cards) > 1) fail('هالتنزيل فيه جوكر، جوكر واحد بس في كل تنزيل');
   const all = [...m!.cards, ...cards];
@@ -321,7 +335,7 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   // ورقة الأرض لازم تنزل في هالدور: لو رجعت ليدك (تراجعت عن التنزيل) يرجع الإلزام، ما ترمي غيرها لين تنزلها
   if (s.took !== null && s.hands[seat].some((c) => c.id === s.took)) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
   // الجوكر ما ينرمى في الأرض (إلا لو ما بقى في يده غير جوكرية، عشان ما يعلق)
-  if (isJoker(card!) && s.hands[seat].some((c) => !isJoker(c))) fail('ما تقدر ترمي الجوكر');
+  if (isJoker(card!) && (s.hands[seat].some((c) => !isJoker(c)) || s.hands[seat].length === 1)) fail('ما تقدر ترمي الجوكر');
   // الجوكر اللي أخذه بالتبديل لازم ينزل في نفس الدور
   if (s.swapped && s.hands[seat].some((c) => c.id === s.swapped!.joker)) fail('لازم تنزّل الجوكر اللي أخذته، أو رجّعه مكانه');
   const rest = s.hands[seat].filter((c) => c.id !== id);
@@ -406,8 +420,9 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   const hand = s.hands[seat];
   const melds = findMelds(hand);
   const total = melds.reduce((a, m) => a + (meldInfo(m)?.value ?? 0), 0);
-  if (melds.length && !s.undid && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
-    return { op: 'button', id: 'meld', cards: melds[0].map((c) => c.id) };
+  const okMeld = melds.find((g) => !lastCardRule(hand, g.map((c) => c.id)));
+  if (okMeld && !s.undid && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
+    return { op: 'button', id: 'meld', cards: okMeld.map((c) => c.id) };
   }
   // نزّل في هالدور وما وصل 51 (وما خلّص ورقه): يرجع التنزيل
   if (!s.opened[seat] && s.pending.length && pendingValue(s) < OPEN_MIN && hand.length > 1) return { op: 'button', id: 'undo' };
@@ -415,6 +430,7 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   if (canLayoff(s, seat)) {
     for (const c of hand) for (const m of s.melds) {
       if (isJoker(c) && (jokerCount(m.cards) > 0 || s.swapped?.joker === c.id)) continue;
+      if (lastCardRule(hand, [c.id])) continue;
       const info = meldInfo([...m.cards, c]);
       if (info && info.kind === m.kind && hand.length > 1) return { op: 'button', id: `pile:meld:${m.id}`, cards: [c.id] };
     }

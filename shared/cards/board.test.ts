@@ -427,4 +427,18 @@ describe('الكنكان: الجوكر', () => {
     expect(() => e.apply(u, p, { op: 'button', id: 'draw:pile' }, seededRng(1), names)).toThrow('الجوكر من الأرض');
     expect(e.ui(u, p, names).buttons.some((b) => b.id === 'draw:pile')).toBe(false);
   });
+  it('ما تفوز والجوكر آخر ورقة في يدك', async () => {
+    const { e, s, p, names } = await setup();
+    // يده: جوكر وورقة: ما يلصق الورقة ويخلي الجوكر لحاله
+    const t = { ...s, hands: { ...s.hands, [p]: [mk(9401, 'Q', 'C'), J(9402)] } };
+    expect(() => e.apply(t, p, { op: 'button', id: 'pile:meld:103', cards: [9401] }, seededRng(1), names)).toThrow('آخر ورقة');
+    // ولا يخلّص بلصق الجوكر آخر شي
+    const u = { ...s, hands: { ...s.hands, [p]: [J(9403)] } };
+    expect(() => e.apply(u, p, { op: 'button', id: 'pile:meld:103', cards: [9403] }, seededRng(1), names)).toThrow('آخر ورقة');
+    expect(() => e.apply(u, p, { op: 'button', id: 'discard', cards: [9403] }, seededRng(1), names)).toThrow('ما تقدر ترمي الجوكر');
+    // يلصق الجوكر ويرمي الورقة الأخيرة (غير جوكر): يخلّص عادي
+    let w = e.apply(t, p, { op: 'button', id: 'pile:meld:103', cards: [9402] }, seededRng(1), names).state;
+    w = e.apply(w, p, { op: 'button', id: 'discard', cards: [9401] }, seededRng(1), names).state;
+    expect(w.lastRound?.winner).toBe(p);
+  });
 });
