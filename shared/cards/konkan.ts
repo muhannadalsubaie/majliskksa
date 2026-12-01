@@ -8,6 +8,9 @@
 //  • اللي يخلّص ورقه يفوز بالجولة: عليه -30 (و«هند» -60 والباقين نقاطهم دبل).
 //    الباقين: مجموع ورقهم (الإكة 11، الصور 10، الجوكر 25، والباقي برقمه)، واللي ما نزّل أبداً 100.
 //  • المباراة تخلص لما أحد يوصل 501 نقطة أو أكثر: الأقل نقاط يفوز.
+//  • الجوكر: واحد بس في كل تنزيل جديد (سرا أو مجموعة). اللي فاتح يقدر في دوره يبدّل جوكر نازل في الأرض
+//    بالورقة اللي يعوّضها (في السرا الورقة نفسها، وفي المجموعة أي نوع ناقص من نفس الرقم)، وياخذ الجوكر —
+//    بس لازم ينزّله في نفس الدور (تنزيل جديد أو لصق على تنزيل ما فيه جوكر)، وإلا ما يقدر يرمي لين يرجّعه مكانه.
 import { type Card, type Rng, cardName, makeDeck, rankIndex, RANKS, shuffle, sortHand } from './deck';
 import { type ApplyResult, type CardAction, type CardEngine, type CardsBoard, type CardsUi, face, fail } from './types';
 
@@ -39,9 +42,13 @@ export interface KonkanState {
   target: number;
   /** فرق (٤ لاعبين): كل شريكين قدام بعض (seats[i] وseats[i+2])، نقاطهم تنجمع والأقل يفوز */
   teams?: boolean;
+  /** جوكر أخذه بالتبديل في هالدور: لازم ينزل قبل ما يرمي (أو يرجعه مكانه وترجع ورقته) */
+  swapped?: { joker: number; meld: number; card: number } | null;
 }
 
 export const OPEN_MIN = 51;
+const isJoker = (c: Card) => c.r === 'JK';
+const jokerCount = (cards: Card[]) => cards.filter(isJoker).length;
 const nextOf = (s: KonkanState, x: number) => s.seats[(s.seats.indexOf(x) + 1) % s.seats.length];
 
 /** قيمة الورقة في يدك آخر الجولة */
@@ -90,11 +97,20 @@ export function meldInfo(cards: Card[]): { kind: 'set' | 'run'; value: number } 
  * والمجموعة مرتبة بالنوع. (كانت تطلع بترتيب ما حددها اللاعب، مثلاً 10 شايب بنت 9 جوكر أكة)
  */
 export function orderMeld(cards: Card[]): Card[] {
+  return orderMeldPos(cards)?.map((x) => x.card) ?? (() => {
+    const jokers = cards.filter((c) => c.r === 'JK');
+    const nat = cards.filter((c) => c.r !== 'JK');
+    return [...nat].sort((a, b) => 'SHDC'.indexOf(a.s) - 'SHDC'.indexOf(b.s)).concat(jokers);
+  })();
+}
+
+/** السرا مرتبة ومع كل ورقة مكانها (1 الإكة تحت … 14 الإكة فوق)، والجوكر بمكان الورقة اللي يعوّضها. null للمجموعة */
+export function orderMeldPos(cards: Card[]): { card: Card; p: number }[] | null {
   const info = meldInfo(cards);
+  if (!info || info.kind === 'set') return null;
   const jokers = cards.filter((c) => c.r === 'JK');
   const nat = cards.filter((c) => c.r !== 'JK');
-  if (!info || info.kind === 'set') return [...nat].sort((a, b) => 'SHDC'.indexOf(a.s) - 'SHDC'.indexOf(b.s)).concat(jokers);
-  let best: { value: number; order: Card[] } | null = null;
+  let best: { value: number; order: { card: Card; p: number }[] } | null = null;
   for (const aceLow of [false, true]) {
     const pos = (c: Card) => (c.r === 'A' && aceLow ? 1 : posOf(c));
     const sorted = [...nat].sort((a, b) => pos(a) - pos(b));
@@ -108,16 +124,16 @@ export function orderMeld(cards: Card[]): Card[] {
     while (extra > 0 && lo > 1 + (aceLow ? 0 : 1)) { lo--; extra--; }
     if (extra > 0) continue;
     const js = [...jokers];
-    const order: Card[] = [];
+    const order: { card: Card; p: number }[] = [];
     let value = 0;
     for (let p = lo; p <= hi; p++) {
       const n = sorted.find((c) => pos(c) === p);
-      order.push(n ?? js.shift()!);
+      order.push({ card: n ?? js.shift()!, p });
       value += posValue(p);
     }
     if (!best || value > best.value) best = { value, order };
   }
-  return best ? best.order : cards;
+  return best ? best.order : null;
 }
 
 function deal(rng: Rng, seats: number[], dealer: number, scores: Record<number, number>, round: number, target: number): KonkanState {
@@ -174,6 +190,7 @@ export function meld(s: KonkanState, seat: number, ids: number[]): KonkanState {
   if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
   if (s.step !== 'act') fail('اسحب أول');
   const cards = takeFromHand(s, seat, ids);
+  if (jokerCount(cards) > 1) fail('جوكر واحد بس في كل تنزيل');
   const info = meldInfo(cards);
   if (!info) fail('هذي الأوراق ما تكوّن مجموعة ولا سرا');
   const m: Meld = { id: s.nextMeldId, owner: seat, kind: info!.kind, cards };
@@ -198,6 +215,8 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   if (!m) fail('اختر تنزيل');
   if (!canLayoff(s, seat) && !s.pending.includes(meldId)) fail(`لازم تفتح أول بـ${OPEN_MIN} أو أكثر`);
   const cards = takeFromHand(s, seat, ids);
+  // جوكر واحد بس في كل تنزيل (التنزيلات القديمة اللي فيها جوكرين تبقى، بس ما ينضاف لها جوكر)
+  if (jokerCount(cards) && jokerCount(m!.cards) + jokerCount(cards) > 1) fail('هالتنزيل فيه جوكر، جوكر واحد بس في كل تنزيل');
   const all = [...m!.cards, ...cards];
   const info = meldInfo(all);
   if (!info || info.kind !== m!.kind) fail('الأوراق ما تركب على هالتنزيل');
@@ -228,6 +247,68 @@ export function undo(s: KonkanState, seat: number): KonkanState {
   return { ...s, undid: true, melds: s.melds.filter((m) => !s.pending.includes(m.id)), pending: [], hands: { ...s.hands, [seat]: [...s.hands[seat], ...back] } };
 }
 
+/** يقدر يبدّل هالورقة بجوكر هالتنزيل؟ (التنزيل يبقى صحيح بنفس نوعه لو حطينا الورقة مكان الجوكر) */
+export function swapFits(m: Meld, joker: Card, card: Card): boolean {
+  if (isJoker(card)) return false;
+  const info = meldInfo(m.cards.map((c) => (c.id === joker.id ? card : c)));
+  return !!info && info.kind === m.kind;
+}
+
+/** أول جوكر نازل يتبدل بهالورقة (اللي ما بدّله في هالدور) */
+function findSwap(s: KonkanState, card: Card, meldId?: number): { m: Meld; joker: Card } | null {
+  for (const m of s.melds) {
+    if (meldId !== undefined && m.id !== meldId) continue;
+    for (const j of m.cards.filter(isJoker)) if (swapFits(m, j, card)) return { m, joker: j };
+  }
+  return null;
+}
+
+/** تبديل الجوكر: اللي فاتح، في دوره، يحط الورقة الحقيقية مكان الجوكر وياخذه (لازم ينزّله في نفس الدور) */
+export function swapJoker(s: KonkanState, seat: number, cardId: number, meldId?: number): KonkanState {
+  if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
+  if (s.step !== 'act') fail('اسحب أول');
+  if (!canLayoff(s, seat)) fail(`لازم تكون فاتح (${OPEN_MIN} أو أكثر) عشان تبدّل الجوكر`);
+  if (s.swapped && s.hands[seat].some((c) => c.id === s.swapped!.joker)) fail('نزّل الجوكر اللي أخذته أول');
+  const card = s.hands[seat].find((c) => c.id === cardId);
+  if (!card) fail('حدد ورقة من يدك');
+  const f = findSwap(s, card!, meldId);
+  if (!f) fail(`${cardName(card!)} ما تعوّض أي جوكر نازل`);
+  const { m, joker } = f!;
+  return {
+    ...s,
+    melds: s.melds.map((x) => (x.id === m.id ? { ...x, cards: x.cards.map((c) => (c.id === joker.id ? card! : c)) } : x)),
+    hands: { ...s.hands, [seat]: [...s.hands[seat].filter((c) => c.id !== card!.id), joker] },
+    swapped: { joker: joker.id, meld: m.id, card: card!.id },
+  };
+}
+
+/** ما قدر ينزّل الجوكر اللي أخذه: يرجع مكانه في التنزيل، وورقته ترجع ليده */
+export function returnJoker(s: KonkanState, seat: number): KonkanState {
+  if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
+  const sw = s.swapped;
+  const joker = sw ? s.hands[seat].find((c) => c.id === sw.joker) : null;
+  if (!sw || !joker) fail('ما عندك جوكر ترجعه');
+  const m = s.melds.find((x) => x.id === sw!.meld);
+  const card = m?.cards.find((c) => c.id === sw!.card);
+  if (!m || !card) fail('الورقة ما عادت في التنزيل');
+  return {
+    ...s,
+    melds: s.melds.map((x) => (x.id === m!.id ? { ...x, cards: x.cards.map((c) => (c.id === card!.id ? joker! : c)) } : x)),
+    hands: { ...s.hands, [seat]: [...s.hands[seat].filter((c) => c.id !== joker!.id), card!] },
+    swapped: null,
+  };
+}
+
+/** الجوكر في التنزيل بدل أي ورقة (للقراءة): في السرا الورقة نفسها، وفي المجموعة الرقم */
+function jokerLabel(m: Meld, j: Card): string {
+  const nat = m.cards.filter((c) => !isJoker(c));
+  if (!nat.length) return 'جوكر';
+  if (m.kind === 'set') return `جوكر بدل ${cardName({ r: nat[0].r, s: 'X' }).trim()}`;
+  const p = orderMeldPos(m.cards)?.find((x) => x.card.id === j.id)?.p;
+  if (!p) return 'جوكر';
+  return `جوكر بدل ${cardName({ r: p === 1 || p === 14 ? 'A' : RANKS[p - 2], s: nat[0].s })}`;
+}
+
 export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
   if (s.step !== 'act') fail('اسحب أول');
@@ -235,13 +316,15 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (!card) fail('الورقة ليست معك');
   // ورقة الأرض لازم تنزل في هالدور: لو رجعت ليدك (تراجعت عن التنزيل) يرجع الإلزام، ما ترمي غيرها لين تنزلها
   if (s.took !== null && s.hands[seat].some((c) => c.id === s.took)) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
+  // الجوكر اللي أخذه بالتبديل لازم ينزل في نفس الدور
+  if (s.swapped && s.hands[seat].some((c) => c.id === s.swapped!.joker)) fail('لازم تنزّل الجوكر اللي أخذته، أو رجّعه مكانه');
   const rest = s.hands[seat].filter((c) => c.id !== id);
   const allAtOnce = !s.opened[seat] && rest.length === 0;
   if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < OPEN_MIN) fail(`تنزيلك ${pendingValue(s)}، لازم ${OPEN_MIN} أو أكثر (أو تراجع)`);
   const opened = s.pending.length ? { ...s.opened, [seat]: true } : s.opened;
   const t: KonkanState = { ...s, hands: { ...s.hands, [seat]: rest }, pile: [...s.pile, card!], opened, pending: [], took: null };
   if (!rest.length) return endRound(t, seat, allAtOnce);
-  return { ...t, turn: nextOf(t, seat), step: 'draw', undid: false };
+  return { ...t, turn: nextOf(t, seat), step: 'draw', undid: false, swapped: null };
 }
 
 /** فرق: شريك اللاعب (اللي قدامه) */
@@ -322,11 +405,23 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   }
   // نزّل في هالدور وما وصل 51 (وما خلّص ورقه): يرجع التنزيل
   if (!s.opened[seat] && s.pending.length && pendingValue(s) < OPEN_MIN && hand.length > 1) return { op: 'button', id: 'undo' };
-  // يلصق ورقة على تنزيل لو يقدر
+  // يلصق ورقة على تنزيل لو يقدر (الجوكر بس على تنزيل ما فيه جوكر)
   if (canLayoff(s, seat)) {
     for (const c of hand) for (const m of s.melds) {
+      if (isJoker(c) && jokerCount(m.cards) > 0) continue;
       const info = meldInfo([...m.cards, c]);
       if (info && info.kind === m.kind && hand.length > 1) return { op: 'button', id: `pile:meld:${m.id}`, cards: [c.id] };
+    }
+  }
+  // أخذ جوكر بالتبديل وما قدر ينزّله: يرجعه مكانه
+  if (s.swapped && hand.some((c) => c.id === s.swapped!.joker)) return { op: 'button', id: 'returnJoker' };
+  // تبديل الجوكر: لو عنده ورقة تعوّض جوكر نازل، وفيه تنزيل ثاني (ما فيه جوكر) يلصق عليه الجوكر بعدها
+  if (canLayoff(s, seat) && !s.swapped && hand.length > 2) {
+    for (const c of hand) {
+      const f = findSwap(s, c);
+      if (f && s.melds.some((m) => m.id !== f.m.id && !jokerCount(m.cards) && meldInfo([...m.cards, f.joker])?.kind === m.kind)) {
+        return { op: 'button', id: 'swap', cards: [c.id] };
+      }
     }
   }
   // يرمي أكبر ورقة ما تنفعه (غير الجوكر)
@@ -337,7 +432,10 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
 
 // ───── العرض وقارئ الشاشة ─────
 
-const meldText = (m: Meld) => `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${orderMeld(m.cards).map(cardName).join('، ')}`;
+const meldText = (m: Meld) => {
+  const order = orderMeld(m.cards);
+  return `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${order.map((c) => (isJoker(c) ? jokerLabel(m, c) : cardName(c))).join('، ')}`;
+};
 
 /** الطاولة: كومة السحب وكومة الأرض، وشريط الفتح (قبل ما تنزل الـ51) */
 function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
@@ -371,6 +469,10 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     if (s.pending.length && pendingValue(s) < OPEN_MIN) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
     // أخذ من الأرض وما نزّلها: يقدر يرجعها ويسحب من جديد
     if (s.took !== null && s.hands[me]?.some((c) => c.id === s.took)) buttons.push({ id: 'return', label: 'رجّع ورقة الأرض' });
+    // تبديل الجوكر: فاتح، وعنده ورقة تعوّض جوكر نازل
+    const holding = s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker);
+    if (!holding && canLayoff(s, me) && s.hands[me]?.some((c) => findSwap(s, c))) buttons.push({ id: 'swap', label: 'بدّل الجوكر', needsSelection: true });
+    if (holding) buttons.push({ id: 'returnJoker', label: 'رجّع الجوكر' });
   }
   const status = s.phase === 'over' ? `انتهت، فاز ${s.teams ? konkanTeamName(s, names, s.seats.indexOf(s.winner ?? s.seats[0]) % 2) : names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
   const note = (x: number) => (s.opened[x] ? 'نازل' : '');
@@ -379,7 +481,8 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
   return {
     game: 'konkan',
     myTurn,
-    prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب ورقة${top ? ` أو خذ ${cardName(top)} من الأرض` : ''}` : 'دورك، ارمِ ورقة',
+    prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب ورقة${top ? ` أو خذ ${cardName(top)} من الأرض` : ''}`
+      : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: نزّله في تنزيل جديد أو الصقه، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
     status,
     // فرق: نتيجة لكل فريق (مجموع الشريكين)
     scores: s.teams ? [0, 1].map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
@@ -413,6 +516,8 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
     else if (a.id.startsWith('pile:meld:')) out.push(`${n} لصق ${(a.cards ?? []).map((id) => cardName(before.hands[seat].find((c) => c.id === id)!)).join('، ')}`);
     else if (a.id === 'undo') out.push(`${n} رجّع تنزيله`);
     else if (a.id === 'return') out.push(`${n} رجّع ${cardName(after.pile[after.pile.length - 1])} للأرض`);
+    else if (a.id === 'swap' && after.swapped) out.push(`${n} بدّل الجوكر بـ${cardName(before.hands[seat].find((c) => c.id === after.swapped!.card)!)}`);
+    else if (a.id === 'returnJoker') out.push(`${n} رجّع الجوكر مكانه`);
     else if (a.id === 'discard') {
       if (!before.opened[seat] && after.opened[seat]) out.push(`${n} فتح بـ${pendingValue(before)}`);
       out.push(`${n} رمى ${cardName(after.pile[after.pile.length - 1])}`);
@@ -457,6 +562,8 @@ export const konkanEngine: CardEngine<KonkanState> = {
     else if (id.startsWith('pile:meld:')) after = layoff(s, seat, Number(id.slice(10)), ids);
     else if (id === 'undo') after = undo(s, seat);
     else if (id === 'return') after = returnTaken(s, seat);
+    else if (id === 'swap') { if (ids.length !== 1) fail('حدد ورقة وحدة تبدّل فيها الجوكر'); after = swapJoker(s, seat, ids[0]); }
+    else if (id === 'returnJoker') after = returnJoker(s, seat);
     else if (id === 'discard') { if (ids.length !== 1) fail('حدد ورقة وحدة ترميها'); after = discard(s, seat, ids[0]); }
     else return fail('حركة غير معروفة');
     return { state: after!, events: events(s, after!, seat, a, names) };

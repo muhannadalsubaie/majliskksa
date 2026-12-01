@@ -352,3 +352,68 @@ describe('الكنكان: ٥١ أو أكثر ما يتراجع', () => {
     expect(() => e.apply(a, p, { op: 'button', id: 'undo' }, seededRng(1), names)).toThrow('ما تقدر تتراجع');
   });
 });
+
+describe('الكنكان: الجوكر', () => {
+  const mk = (id: number, r: string, s: string) => ({ id, r, s }) as import('./deck').Card;
+  const J = (id: number) => mk(id, 'JK', 'X');
+  async function setup(opened = true) {
+    const { konkanEngine: e } = await import('./konkan');
+    const names = ['أ', 'ب'];
+    let s = e.newGame(seededRng(5), [0, 1], names).state;
+    const p = s.turn;
+    if (s.step === 'draw') s = e.apply(s, p, { op: 'button', id: 'draw:stock' }, seededRng(1), names).state;
+    // في الأرض: سرا ٥♥ جوكر ٧♥ (للخصم)، ومجموعة شياب ♠♦ وجوكر، ومجموعة بنات بدون جوكر
+    const other = s.seats.find((x) => x !== p)!;
+    s = {
+      ...s, opened: { ...s.opened, [p]: opened },
+      melds: [
+        { id: 101, owner: other, kind: 'run' as const, cards: [mk(9001, '5', 'H'), J(9002), mk(9003, '7', 'H')] },
+        { id: 102, owner: other, kind: 'set' as const, cards: [mk(9011, 'K', 'S'), mk(9012, 'K', 'D'), J(9013)] },
+        { id: 103, owner: other, kind: 'set' as const, cards: [mk(9021, 'Q', 'S'), mk(9022, 'Q', 'D'), mk(9023, 'Q', 'H')] },
+      ],
+      hands: { ...s.hands, [p]: [mk(9101, '6', 'H'), mk(9102, 'K', 'H'), mk(9103, '2', 'C'), mk(9104, '9', 'S')] },
+    };
+    return { e, s, p, names };
+  }
+  it('يبدّل في السرا بالورقة نفسها، وفي المجموعة بالنوع الناقص', async () => {
+    const { e, s, p, names } = await setup();
+    const a = e.apply(s, p, { op: 'button', id: 'swap', cards: [9101] }, seededRng(1), names);
+    expect(a.state.melds.find((m) => m.id === 101)!.cards.some((c) => c.id === 9101)).toBe(true);
+    expect(a.state.hands[p].some((c) => c.id === 9002)).toBe(true);
+    expect(a.events.join(' ')).toContain('بدّل الجوكر بـ6 هاص');
+    const b = e.apply(s, p, { op: 'button', id: 'swap', cards: [9102] }, seededRng(1), names).state;
+    expect(b.hands[p].some((c) => c.id === 9013)).toBe(true);
+    // ورقة ما تعوّض أي جوكر
+    expect(() => e.apply(s, p, { op: 'button', id: 'swap', cards: [9103] }, seededRng(1), names)).toThrow('ما تعوّض');
+  });
+  it('لازم يكون فاتح', async () => {
+    const { e, s, p, names } = await setup(false);
+    expect(() => e.apply(s, p, { op: 'button', id: 'swap', cards: [9101] }, seededRng(1), names)).toThrow('فاتح');
+  });
+  it('لازم ينزّل الجوكر في نفس الدور، أو يرجعه مكانه', async () => {
+    const { e, s, p, names } = await setup();
+    let a = e.apply(s, p, { op: 'button', id: 'swap', cards: [9101] }, seededRng(1), names).state;
+    expect(() => e.apply(a, p, { op: 'button', id: 'discard', cards: [9104] }, seededRng(1), names)).toThrow('الجوكر');
+    expect(e.ui(a, p, names).buttons.some((b) => b.id === 'returnJoker')).toBe(true);
+    // يرجعه: الجوكر مكانه وورقته ليده
+    const r = e.apply(a, p, { op: 'button', id: 'returnJoker' }, seededRng(1), names).state;
+    expect(r.melds.find((m) => m.id === 101)!.cards.some((c) => c.id === 9002)).toBe(true);
+    expect(r.hands[p].some((c) => c.id === 9101)).toBe(true);
+    // أو يلصقه على مجموعة البنات (ما فيها جوكر) ويرمي عادي
+    a = e.apply(a, p, { op: 'button', id: 'pile:meld:103', cards: [9002] }, seededRng(1), names).state;
+    expect(() => e.apply(a, p, { op: 'button', id: 'discard', cards: [9104] }, seededRng(1), names)).not.toThrow();
+  });
+  it('جوكر واحد بس في كل تنزيل', async () => {
+    const { e, s, p, names } = await setup();
+    const t = { ...s, hands: { ...s.hands, [p]: [...s.hands[p], J(9201), J(9202), mk(9203, '3', 'C')] } };
+    expect(() => e.apply(t, p, { op: 'button', id: 'meld', cards: [9201, 9202, 9203] }, seededRng(1), names)).toThrow('جوكر واحد');
+    // ما يلصق جوكر على تنزيل فيه جوكر
+    expect(() => e.apply(t, p, { op: 'button', id: 'pile:meld:101', cards: [9201] }, seededRng(1), names)).toThrow('جوكر واحد');
+  });
+  it('قارئ الشاشة يقول الجوكر بدل وش', async () => {
+    const { e, s, p, names } = await setup();
+    const txt = e.ui(s, p, names).piles.map((x) => x.text).join(' | ');
+    expect(txt).toContain('جوكر بدل 6 هاص');
+    expect(txt).toContain('جوكر بدل شايب');
+  });
+});
