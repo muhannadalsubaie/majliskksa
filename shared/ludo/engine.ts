@@ -120,7 +120,14 @@ export function controlledOwner(s: LudoState, seat: number): number {
   return seat;
 }
 
-export const nextSeat = (s: LudoState, seat: number) => s.seats[(s.seats.indexOf(seat) + 1) % s.seats.length];
+/** اللي بعده في الدور: في الفردي نتخطى اللي خلّص أحجاره (يكمل الباقين على المراكز) */
+export const nextSeat = (s: LudoState, seat: number) => {
+  for (let k = 1; k <= s.seats.length; k++) {
+    const x = s.seats[(s.seats.indexOf(seat) + k) % s.seats.length];
+    if (s.rules.teams || !s.finishedOrder.includes(x)) return x;
+  }
+  return seat;
+};
 
 /** هل يمكن تحريك هذا الحجر بهذه الرمية؟ */
 export function canMove(s: LudoState, owner: number, index: number, roll: number): boolean {
@@ -223,7 +230,13 @@ export function applyLudo(s: LudoState, a: LudoAction, rng: Rng): LudoState {
   const bonus = s.bonus === true || captured.length > 0 || finished;
   const rest = [...pool]; rest.splice(rest.indexOf(roll), 1);
   const record = (extraTurn: boolean): MoveRecord => ({ seat: a.seat, roll, token: { owner, index: a.token }, from, to, captured, finished, threeSixes: false, extraTurn });
-  if (winner !== null) return { ...after, phase: 'over', dice: null, pool: [], winner, lastMove: record(false) };
+  if (winner !== null) {
+    // الفردي: آخر واحد باقي ياخذ آخر مركز
+    const order = s.rules.teams ? finishedOrder : [...finishedOrder, ...s.seats.filter((x) => !finishedOrder.includes(x))];
+    return { ...after, finishedOrder: order, phase: 'over', dice: null, pool: [], winner, lastMove: record(false) };
+  }
+  // الفردي: خلّص أحجاره (وباقي غيره يلعبون): ينتقل الدور للي بعده، ما يرمي مرة ثانية
+  if (!s.rules.teams && finishedOrder.includes(owner) && !s.finishedOrder.includes(owner)) return endTurn(after, false, record(false));
   // باقي أرقام وتقدر تتحرك فيها: يكمل يختار
   const cont: LudoState = { ...after, phase: 'move', pool: rest, dice: rest[0] ?? null, bonus };
   if (rest.length && moveOptions(cont, a.seat).length) return { ...cont, lastMove: record(false) };
@@ -236,7 +249,8 @@ function winnerOf(s: LudoState): number | null {
     for (const team of [0, 1]) if (allHome(s, team) && allHome(s, team + 2)) return team;
     return null;
   }
-  return s.finishedOrder[0] ?? null;
+  // الفردي: ما تخلص المباراة لين يبقى لاعب واحد (لاعبين: أول واحد يخلّص، ثلاثة: أول اثنين، أربعة: أول ثلاثة)
+  return s.finishedOrder.length >= s.seats.length - 1 ? s.finishedOrder[0] ?? null : null;
 }
 
 /** كم بقي للحجر حتى الوسط */

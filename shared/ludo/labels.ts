@@ -143,8 +143,18 @@ export function moveAnnouncement(s: LudoState, _names: string[], _me: number, wi
   for (const c of r.captured) out.push(who('أكلت', '%n أكل') + ` ⟦tok|${c.owner}|${c.index}⟧، ورجع للبيت`);
   // "منطقة أمان" بس على خانات الأمان المرسومة في اللوحة
   if (!r.finished && r.to !== null && onTrack(r.to) && SAFE.has(absPos(owner, r.to))) out.push('في منطقة أمان');
+  const place = (i: number) => ['الأول', 'الثاني', 'الثالث', 'الرابع'][i] ?? `${i + 1}`;
   if (s.phase === 'over' && s.winner !== null) {
-    out.push(s.rules.teams ? `⟦team|${s.winner}⟧` : `⟦v|${s.winner}|فزت!|فاز %n⟧`);
+    if (s.rules.teams) out.push(`⟦team|${s.winner}⟧`);
+    else {
+      out.push(`⟦v|${s.winner}|فزت! المركز الأول|فاز %n، المركز الأول⟧`);
+      // باقي المراكز بالترتيب
+      if (s.seats.length > 2) out.push(s.finishedOrder.slice(1).map((x, i) => `${place(i + 1)}: ${_names[x] ?? ''}`).join('، '));
+    }
+  } else if (!s.rules.teams && r.finished && s.finishedOrder.includes(owner) && s.finishedOrder[s.finishedOrder.length - 1] === owner && s.tokens[owner].every((p) => p === FINISH)) {
+    // خلّص أحجاره والمباراة مكملة: مركزه، والباقين يكملون
+    const i = s.finishedOrder.indexOf(owner);
+    out.push(`⟦v|${owner}|خلّصت أحجارك، المركز ${place(i)}! الباقين يكملون|%n خلّص أحجاره، المركز ${place(i)}، والباقين يكملون⟧`);
   } else if (r.extraTurn) out.push(who('ترمي مرة أخرى', '%n يرمي مرة أخرى'));
   return out;
 }
