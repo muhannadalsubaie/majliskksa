@@ -330,3 +330,25 @@ describe('الكنكان: نهاية المباراة يكتبها المالك'
     expect((startAny(t, () => 0.3).table.cards!.state as { target: number }).target).toBe(301);
   });
 });
+
+describe('الكنكان: ٥١ أو أكثر ما يتراجع', () => {
+  it('تنزيل أقل من ٥١ يتراجع، و٥١ أو أكثر لا (ولا يطلع زر التراجع)', async () => {
+    const { konkanEngine: e } = await import('./konkan');
+    const names = ['أ', 'ب'];
+    let s = e.newGame(seededRng(5), [0, 1], names).state;
+    const p = s.turn;
+    if (s.step === 'draw') s = e.apply(s, p, { op: 'button', id: 'draw:stock' }, seededRng(1), names).state;
+    // يد مصنوعة: ثلاث مجموعات (شايب، بنت، ولد) = ٣٠ + ٣٠ + ٣٠ = ٩٠
+    const set = (r: string, k: number) => ['S', 'H', 'D'].map((x, i) => ({ id: 8000 + k * 10 + i, r, s: x })) as typeof s.hands[0];
+    const k = set('K', 0), q = set('Q', 1), j = set('J', 2);
+    s = { ...s, hands: { ...s.hands, [p]: [...k, ...q, ...j, ...s.hands[p].slice(0, 3)] } };
+    // ٣٠ بس: يتراجع عادي
+    let a = e.apply(s, p, { op: 'button', id: 'meld', cards: k.map((c) => c.id) }, seededRng(1), names).state;
+    expect(e.ui(a, p, names).buttons.some((b) => b.id === 'undo')).toBe(true);
+    expect(() => e.apply(a, p, { op: 'button', id: 'undo' }, seededRng(1), names)).not.toThrow();
+    // ٦٠: خلاص فتح
+    a = e.apply(a, p, { op: 'button', id: 'meld', cards: q.map((c) => c.id) }, seededRng(1), names).state;
+    expect(e.ui(a, p, names).buttons.some((b) => b.id === 'undo')).toBe(false);
+    expect(() => e.apply(a, p, { op: 'button', id: 'undo' }, seededRng(1), names)).toThrow('ما تقدر تتراجع');
+  });
+});

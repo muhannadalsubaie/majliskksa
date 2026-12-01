@@ -222,6 +222,8 @@ export function returnTaken(s: KonkanState, seat: number): KonkanState {
 /** يرجع تنزيلات هالدور ليده (قبل ما يفتح) */
 export function undo(s: KonkanState, seat: number): KonkanState {
   if (s.turn !== seat || !s.pending.length) fail('ما فيه شي ترجعه');
+  // نزّل ٥١ أو أكثر: خلاص فتح، ما يقدر يتراجع
+  if (pendingValue(s) >= OPEN_MIN) fail(`نزّلت ${pendingValue(s)}، ما تقدر تتراجع بعد ما توصل ${OPEN_MIN}`);
   const back = s.melds.filter((m) => s.pending.includes(m.id)).flatMap((m) => m.cards);
   return { ...s, undid: true, melds: s.melds.filter((m) => !s.pending.includes(m.id)), pending: [], hands: { ...s.hands, [seat]: [...s.hands[seat], ...back] } };
 }
@@ -365,7 +367,8 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
   if (myTurn && s.step === 'act') {
     buttons.push({ id: 'meld', label: 'نزّل المحدد', primary: true, needsSelection: true });
     buttons.push({ id: 'discard', label: 'ارمِ المحدد', needsSelection: true });
-    if (s.pending.length) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
+    // التراجع قبل ما يوصل ٥١ بس: بعدها خلاص فتح
+    if (s.pending.length && pendingValue(s) < OPEN_MIN) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
     // أخذ من الأرض وما نزّلها: يقدر يرجعها ويسحب من جديد
     if (s.took !== null && s.hands[me]?.some((c) => c.id === s.took)) buttons.push({ id: 'return', label: 'رجّع ورقة الأرض' });
   }
