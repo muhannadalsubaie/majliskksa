@@ -362,7 +362,9 @@ export function setVoiceBlocked(t: TableData, uid: string, blocked: boolean): Ta
   return { ...t, voice, voiceBlocked: blocked ? [...list, uid] : list };
 }
 
-export const isVoiceBlocked = (t: TableData, uid: string) => Boolean(t.voiceBlocked?.includes(uid));
+/** مكتوم في المحادثة الصوتية (مالك الطاولة ما ينكتم أبداً: لو صار مالك وهو مكتوم ينفك كتمه) */
+export const isVoiceBlocked = (t: TableData, uid: string) => uid !== t.ownerUid && Boolean(t.voiceBlocked?.includes(uid));
+export const voiceBlockedOf = (t: TableData) => (t.voiceBlocked ?? []).filter((u) => u !== t.ownerUid);
 
 /** يغادر مستخدم. أثناء اللعب يحل مكانه روبوت. يرجع هل حلّ روبوت مكانه. */
 export function leave(t0: TableData, uid: string, rng: () => number = Math.random): { table: TableData; botReplaced: boolean; newOwner?: string } {
@@ -1215,7 +1217,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     history: t.history ?? [],
     spectators: t.spectators.map((m) => ({ uid: m.uid, username: m.username })),
     voice: Object.entries(t.voice ?? {}).map(([u, v]) => ({ uid: u, username: memberName(t, u) ?? '', sessionId: v.sessionId, muted: v.muted, mic: v.mic !== false, blocked: isVoiceBlocked(t, u) })),
-    voiceBlocked: t.voiceBlocked ?? [],
+    voiceBlocked: voiceBlockedOf(t),
     game,
     kind: t.kind ?? 'baloot',
     variant: t.variant ?? 'classic',

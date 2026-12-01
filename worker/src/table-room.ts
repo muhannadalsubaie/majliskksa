@@ -11,7 +11,7 @@ import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
-  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame,
+  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
 import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
@@ -633,7 +633,7 @@ export class TableRoom extends DurableObject<Env> {
   /** غرفة الصوت تسأل: هل هو عضو، وش اسمه، ومين مكتوم (قراءة فقط، ما تمر بطابور اللعب) */
   async voiceInfo(uid: string): Promise<VoiceInfo> {
     const t = await this.load();
-    return { name: t ? memberName(t, uid) : null, blocked: t?.voiceBlocked ?? [] };
+    return { name: t ? memberName(t, uid) : null, blocked: t ? voiceBlockedOf(t) : [] };
   }
 
   /** غرفة الصوت تغيّرت قائمتها: نحفظها لحالها ونرسلها (ما نلمس حالة اللعب) */
@@ -1120,7 +1120,8 @@ export class TableRoom extends DurableObject<Env> {
         if (typeof msg.uid !== 'string' || msg.uid === t.ownerUid || msg.uid.startsWith('bot-')) throw new Error('bad-request');
         const name = memberName(t, msg.uid);
         if (!name) throw new Error('not-a-member');
-        const next = { ...t, ownerUid: msg.uid };
+        // المالك الجديد لو كان مكتوم: ينفك كتمه (المالك يتحكم بصوته)
+        const next = { ...t, ownerUid: msg.uid, voiceBlocked: (t.voiceBlocked ?? []).filter((u) => u !== msg.uid) };
         await this.save(next);
         this.broadcast([`أصبح ${name} مالك الطاولة`]);
         await this.publish(next);
