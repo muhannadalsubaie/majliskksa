@@ -371,7 +371,7 @@ describe('الكنكان: الجوكر', () => {
         { id: 102, owner: other, kind: 'set' as const, cards: [mk(9011, 'K', 'S'), mk(9012, 'K', 'D'), J(9013)] },
         { id: 103, owner: other, kind: 'set' as const, cards: [mk(9021, 'Q', 'S'), mk(9022, 'Q', 'D'), mk(9023, 'Q', 'H')] },
       ],
-      hands: { ...s.hands, [p]: [mk(9101, '6', 'H'), mk(9102, 'K', 'H'), mk(9103, '2', 'C'), mk(9104, '9', 'S')] },
+      hands: { ...s.hands, [p]: [mk(9101, '6', 'H'), mk(9102, 'K', 'H'), mk(9103, '2', 'C'), mk(9104, '9', 'S'), mk(9105, '3', 'C')] },
     };
     return { e, s, p, names };
   }
@@ -399,8 +399,10 @@ describe('الكنكان: الجوكر', () => {
     const r = e.apply(a, p, { op: 'button', id: 'returnJoker' }, seededRng(1), names).state;
     expect(r.melds.find((m) => m.id === 101)!.cards.some((c) => c.id === 9002)).toBe(true);
     expect(r.hands[p].some((c) => c.id === 9101)).toBe(true);
-    // أو يلصقه على مجموعة البنات (ما فيها جوكر) ويرمي عادي
-    a = e.apply(a, p, { op: 'button', id: 'pile:meld:103', cards: [9002] }, seededRng(1), names).state;
+    // ما يلصقه على تنزيل موجود: لازم تنزيل جديد
+    expect(() => e.apply(a, p, { op: 'button', id: 'pile:meld:103', cards: [9002] }, seededRng(1), names)).toThrow('تنزيل جديد');
+    // تنزيل جديد فيه الجوكر (2 شريا، 3 شريا، جوكر) ويرمي عادي
+    a = e.apply(a, p, { op: 'button', id: 'meld', cards: [9103, 9105, 9002] }, seededRng(1), names).state;
     expect(() => e.apply(a, p, { op: 'button', id: 'discard', cards: [9104] }, seededRng(1), names)).not.toThrow();
   });
   it('جوكر واحد بس في كل تنزيل', async () => {
@@ -415,5 +417,14 @@ describe('الكنكان: الجوكر', () => {
     const txt = e.ui(s, p, names).piles.map((x) => x.text).join(' | ');
     expect(txt).toContain('جوكر بدل 6 هاص');
     expect(txt).toContain('جوكر بدل شايب');
+  });
+  it('الجوكر ما ينرمى، وما ينآخذ من الأرض', async () => {
+    const { e, s, p, names } = await setup();
+    const t = { ...s, hands: { ...s.hands, [p]: [...s.hands[p], J(9301)] } };
+    expect(() => e.apply(t, p, { op: 'button', id: 'discard', cards: [9301] }, seededRng(1), names)).toThrow('ما تقدر ترمي الجوكر');
+    // جوكر قديم في الأرض (من قبل القاعدة): ما ينآخذ ولا يطلع زره
+    const u = { ...s, step: 'draw' as const, pile: [...s.pile, J(9302)] };
+    expect(() => e.apply(u, p, { op: 'button', id: 'draw:pile' }, seededRng(1), names)).toThrow('الجوكر من الأرض');
+    expect(e.ui(u, p, names).buttons.some((b) => b.id === 'draw:pile')).toBe(false);
   });
 });

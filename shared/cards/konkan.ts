@@ -10,7 +10,8 @@
 //  • المباراة تخلص لما أحد يوصل 501 نقطة أو أكثر: الأقل نقاط يفوز.
 //  • الجوكر: واحد بس في كل تنزيل جديد (سرا أو مجموعة). اللي فاتح يقدر في دوره يبدّل جوكر نازل في الأرض
 //    بالورقة اللي يعوّضها (في السرا الورقة نفسها، وفي المجموعة أي نوع ناقص من نفس الرقم)، وياخذ الجوكر —
-//    بس لازم ينزّله في نفس الدور (تنزيل جديد أو لصق على تنزيل ما فيه جوكر)، وإلا ما يقدر يرمي لين يرجّعه مكانه.
+//    بس لازم ينزّله في نفس الدور في تنزيل جديد، وإلا ما يقدر يرمي لين يرجّعه مكانه.
+//    والجوكر ما ينرمى في الأرض أبداً (فما أحد ياخذه من الأرض).
 import { type Card, type Rng, cardName, makeDeck, rankIndex, RANKS, shuffle, sortHand } from './deck';
 import { type ApplyResult, type CardAction, type CardEngine, type CardsBoard, type CardsUi, face, fail } from './types';
 
@@ -173,6 +174,7 @@ export function draw(s: KonkanState, seat: number, from: 'stock' | 'pile', rng: 
   if (from === 'pile') {
     const top = s.pile[s.pile.length - 1];
     if (!top) fail('الأرض فاضية');
+    if (isJoker(top)) fail('ما تقدر تاخذ الجوكر من الأرض');
     return { ...s, pile: s.pile.slice(0, -1), hands: { ...s.hands, [seat]: [...s.hands[seat], top] }, step: 'act', took: top.id };
   }
   let stock = s.stock;
@@ -215,6 +217,8 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   if (!m) fail('اختر تنزيل');
   if (!canLayoff(s, seat) && !s.pending.includes(meldId)) fail(`لازم تفتح أول بـ${OPEN_MIN} أو أكثر`);
   const cards = takeFromHand(s, seat, ids);
+  // الجوكر اللي أخذه بالتبديل: ينزل في تنزيل جديد بس (ما ينلصق)
+  if (s.swapped && ids.includes(s.swapped.joker)) fail('الجوكر اللي أخذته لازم تسوي فيه تنزيل جديد، أو رجّعه مكانه');
   // جوكر واحد بس في كل تنزيل (التنزيلات القديمة اللي فيها جوكرين تبقى، بس ما ينضاف لها جوكر)
   if (jokerCount(cards) && jokerCount(m!.cards) + jokerCount(cards) > 1) fail('هالتنزيل فيه جوكر، جوكر واحد بس في كل تنزيل');
   const all = [...m!.cards, ...cards];
@@ -316,6 +320,8 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (!card) fail('الورقة ليست معك');
   // ورقة الأرض لازم تنزل في هالدور: لو رجعت ليدك (تراجعت عن التنزيل) يرجع الإلزام، ما ترمي غيرها لين تنزلها
   if (s.took !== null && s.hands[seat].some((c) => c.id === s.took)) fail('لازم تنزّل الورقة اللي أخذتها من الأرض، أو رجّعها للأرض واسحب');
+  // الجوكر ما ينرمى في الأرض (إلا لو ما بقى في يده غير جوكرية، عشان ما يعلق)
+  if (isJoker(card!) && s.hands[seat].some((c) => !isJoker(c))) fail('ما تقدر ترمي الجوكر');
   // الجوكر اللي أخذه بالتبديل لازم ينزل في نفس الدور
   if (s.swapped && s.hands[seat].some((c) => c.id === s.swapped!.joker)) fail('لازم تنزّل الجوكر اللي أخذته، أو رجّعه مكانه');
   const rest = s.hands[seat].filter((c) => c.id !== id);
@@ -408,7 +414,7 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   // يلصق ورقة على تنزيل لو يقدر (الجوكر بس على تنزيل ما فيه جوكر)
   if (canLayoff(s, seat)) {
     for (const c of hand) for (const m of s.melds) {
-      if (isJoker(c) && jokerCount(m.cards) > 0) continue;
+      if (isJoker(c) && (jokerCount(m.cards) > 0 || s.swapped?.joker === c.id)) continue;
       const info = meldInfo([...m.cards, c]);
       if (info && info.kind === m.kind && hand.length > 1) return { op: 'button', id: `pile:meld:${m.id}`, cards: [c.id] };
     }
@@ -419,7 +425,8 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   if (canLayoff(s, seat) && !s.swapped && hand.length > 2) {
     for (const c of hand) {
       const f = findSwap(s, c);
-      if (f && s.melds.some((m) => m.id !== f.m.id && !jokerCount(m.cards) && meldInfo([...m.cards, f.joker])?.kind === m.kind)) {
+      // بعد التبديل يقدر يسوي تنزيل جديد فيه الجوكر
+      if (f && findMelds([...hand.filter((x) => x.id !== c.id), f.joker]).some((g) => g.some((x) => x.id === f.joker.id))) {
         return { op: 'button', id: 'swap', cards: [c.id] };
       }
     }
@@ -442,7 +449,7 @@ function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
   const top = s.pile[s.pile.length - 1];
   const canDraw = s.phase === 'playing' && s.turn === me && s.step === 'draw';
   const stock = { count: s.stock.length, can: canDraw, text: `السحب: ${s.stock.length} ورقة${canDraw ? '، اضغط تسحب' : ''}` };
-  const discard = { card: top ? face(top) : null, count: s.pile.length, can: canDraw && !!top, text: top ? `الأرض: ${cardName(top)}${canDraw ? '، اضغط تاخذها' : ''}` : 'الأرض فاضية' };
+  const discard = { card: top ? face(top) : null, count: s.pile.length, can: canDraw && !!top && !isJoker(top), text: top ? `الأرض: ${cardName(top)}${canDraw ? '، اضغط تاخذها' : ''}` : 'الأرض فاضية' };
   const b: CardsBoard = { title: '', sub: `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`, tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
   if (me >= 0 && s.phase === 'playing' && !s.opened[me]) {
     const v = pendingValue(s.turn === me ? s : { ...s, pending: [] });
@@ -460,7 +467,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
   const buttons: CardsUi['buttons'] = [];
   if (myTurn && s.step === 'draw') {
     buttons.push({ id: 'draw:stock', label: 'اسحب ورقة', primary: true });
-    if (top) buttons.push({ id: 'draw:pile', label: `خذ ${cardName(top)}`, primary: true });
+    if (top && !isJoker(top)) buttons.push({ id: 'draw:pile', label: `خذ ${cardName(top)}`, primary: true });
   }
   if (myTurn && s.step === 'act') {
     buttons.push({ id: 'meld', label: 'نزّل المحدد', primary: true, needsSelection: true });
@@ -482,7 +489,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     game: 'konkan',
     myTurn,
     prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب ورقة${top ? ` أو خذ ${cardName(top)} من الأرض` : ''}`
-      : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: نزّله في تنزيل جديد أو الصقه، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
+      : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: سوّ فيه تنزيل جديد، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
     status,
     // فرق: نتيجة لكل فريق (مجموع الشريكين)
     scores: s.teams ? [0, 1].map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
