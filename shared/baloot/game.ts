@@ -722,11 +722,18 @@ export function declarableKinds(s: GameState, seat: Seat): ProjectKind[] {
   if (!kindDeclare(s) || s.phase !== 'playing' || s.trickNo !== 0 || s.lastHand || s.turn !== seat || s.trick.some((p) => p.seat === seat)) return [];
   const kinds: ProjectKind[] = ['sira', 'fifty', 'hundred'];
   if (s.contract?.mode === 'sun') kinds.push('fourHundred');
-  return kinds;
+  // كل نوع يتعلن بعدد اللي في يده منه (ومرة وحدة لو ما عنده منه)، عشان التكرار ما يضاعف النقاط
+  return kinds.filter((k) => declaredCount(s, seat, k) < Math.max(1, realCount(s, seat, k)));
 }
 
+/** كم مشروع من هالنوع فعلاً في يد اللاعب الأصلية */
+const realCount = (s: GameState, seat: Seat, kind: ProjectKind) =>
+  findProjects(s.initialHands[seat], s.contract!.mode).filter((x) => x.kind === kind).length;
+const declaredCount = (s: GameState, seat: Seat, kind: ProjectKind) =>
+  (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.kind === kind).length;
+
 function applyDeclareKind(s: GameState, seat: Seat, kind: ProjectKind): GameState {
-  if (!declarableKinds(s, seat).includes(kind)) fail('ما تقدر تعلن مشروع الحين');
+  if (!declarableKinds(s, seat).includes(kind)) fail(declaredCount(s, seat, kind) ? 'أعلنت هالمشروع' : 'ما تقدر تعلن مشروع الحين');
   return { ...s, qaidProjects: [...(s.qaidProjects ?? []), { seat, kind }] };
 }
 
@@ -910,9 +917,15 @@ function teamProjectAbnat(s: GameState, team: Team): number {
   let sum = 0;
   for (const d of s.declared) if (teamOf(d.seat) === team) sum += d.projects.reduce((a, p) => a + projectValue(p.kind, mode), 0);
   if (kindDeclare(s) && s.trickNo <= 1) {
+    // كل إعلان يقابله مشروع حقيقي مختلف: ما يُحتسب من نوع أكثر من اللي في اليد
+    const credited = new Map<string, number>();
     for (const p of s.qaidProjects ?? []) {
       if (p.shown || teamOf(p.seat) !== team) continue;
-      if (findProjects(s.initialHands[p.seat], mode).some((x) => x.kind === p.kind)) sum += projectValue(p.kind, mode);
+      const key = `${p.seat}:${p.kind}`;
+      const n = credited.get(key) ?? 0;
+      if (n >= realCount(s, p.seat, p.kind)) continue;
+      credited.set(key, n + 1);
+      sum += projectValue(p.kind, mode);
     }
   }
   return sum;

@@ -74,6 +74,29 @@ describe('القيد والقطع', () => {
     expect(s.qaidResult!.correct).toBe(true);
   });
 
+  it('تكرار إعلان نفس المشروع يترفض، والقيد ما يحسب أكثر من المشاريع اللي في اليد', () => {
+    const hands = ['AH KH QH 7C 8D 7D 9D 10D', '7H 8H AC 8C 9C JD QD KD', '9H 10H 10C JC AD JS QS KS', 'JH 7S KC QC AS 8S 9S 10S'];
+    const once = applyAction(hokm(hands, { manualProjects: true }), { type: 'declareKind', seat: 0, kind: 'sira' });
+    expect(declarableKinds(once, 0)).not.toContain('sira');
+    expect(() => applyAction(once, { type: 'declareKind', seat: 0, kind: 'sira' })).toThrow('أعلنت هالمشروع');
+    // حالة مخزّنة فيها إعلانات مكررة (قبل الإصلاح): القيد يحسب سرا وحدة بس
+    const flood = { ...once, qaidProjects: Array.from({ length: 30 }, () => ({ seat: 0 as Seat, kind: 'sira' as const })) };
+    const qaid = (st: GameState) => {
+      let x = play(st, 0, '7C');
+      x = play(x, 1, '7H'); // معه كلفس ولعب هاص: قاطع
+      return applyAction(x, { type: 'qaid', seat: 0, target: 1, kind: 'revoke' });
+    };
+    expect(qaid(flood).lastHand!.points).toEqual(qaid(once).lastHand!.points);
+  });
+
+  it('اللي عنده سرتين يقدر يعلن الثنتين', () => {
+    const s0 = hokm(['AH KH QH 7C 8C 9C 7D 8D', '7H 8H AC 10C JC QD KD AD', '9H 10H KC QC 9D JS QS KS', 'JH 7S JD 10D AS 8S 9S 10S'], { manualProjects: true });
+    let s = applyAction(s0, { type: 'declareKind', seat: 0, kind: 'sira' });
+    expect(declarableKinds(s, 0)).toContain('sira');
+    s = applyAction(s, { type: 'declareKind', seat: 0, kind: 'sira' });
+    expect(declarableKinds(s, 0)).not.toContain('sira');
+  });
+
   it('فرش صح ينحسب المشروع', () => {
     const s0 = hokm(['AH KH QH 7C', '7H 8H AC 8C', '9H 10H 10C JC', 'JH 7S KC QC'], { manualProjects: true });
     let s = applyAction(s0, { type: 'declareKind', seat: 0, kind: 'sira' });
