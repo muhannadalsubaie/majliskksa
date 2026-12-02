@@ -19,3 +19,12 @@ describe('الباقة الاحترافية', () => {
     expect(proUntilOf(undefined, undefined)).toBe(0);
   });
 });
+
+describe('الأسماء المحجوزة', () => {
+  it('أسماء المطور والدعم محجوزة بكل كتاباتها، والأسماء العادية لا', async () => {
+    const { isReservedUsername, SUPPORT_USERNAMES } = await import('./pro');
+    const { usernameKey } = await import('./username');
+    for (const n of ['المطور', ...SUPPORT_USERNAMES, 'خالـد', 'محمّد']) expect(isReservedUsername(n, usernameKey)).toBe(true);
+    for (const n of ['خالد2', 'محمدالعتيبي', 'abdulaziz', 'لاعب']) expect(isReservedUsername(n, usernameKey)).toBe(false);
+  });
+});

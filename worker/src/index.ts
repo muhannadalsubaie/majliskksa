@@ -11,7 +11,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
-import { DEV_USERNAMES, SUPPORT_USERNAMES, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -99,7 +99,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ available: false, error: invalid });
-      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw))) return json({ available: false, error: 'taken' });
+      if (isReservedUsername(raw, usernameKey)) return json({ available: false, error: 'taken' });
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       const existing = await db.get('usernames', usernameKey(raw));
       return json({ available: !existing, error: existing ? 'taken' : undefined });
@@ -457,8 +457,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ error: invalid }, 400);
-      // اسم «المطور» محجوز: ما ياخذه إلا حساب المطور (الإيميل الموثّق)، عشان صلاحيات الدعم مربوطة فيه
-      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw)) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
+      // أسماء المطور والدعم محجوزة (تعطي صلاحيات): ما ياخذها إلا حساب مطوّر
+      if (isReservedUsername(raw, usernameKey) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
       const username = cleanUsername(raw);
       const key = usernameKey(raw);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
@@ -502,8 +502,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ error: invalid }, 400);
-      // اسم «المطور» محجوز: ما ياخذه إلا حساب المطور (الإيميل الموثّق)، عشان صلاحيات الدعم مربوطة فيه
-      if (DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(raw)) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
+      // أسماء المطور والدعم محجوزة (تعطي صلاحيات): ما ياخذها إلا حساب مطوّر
+      if (isReservedUsername(raw, usernameKey) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
       const username = cleanUsername(raw);
       if (username === current) return json({ error: 'same' }, 400);
       const oldKey = usernameKey(current), newKey = usernameKey(raw);

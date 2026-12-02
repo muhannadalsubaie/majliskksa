@@ -33,3 +33,10 @@ export const DEV_USERNAMES: string[] = ['المطور'];
 
 /** فريق الدعم (مع المطور): يشوفون كل التذاكر ويردون عليها ويقفلونها، والرد يوصل للمستخدم باسم «الدعم» */
 export const SUPPORT_USERNAMES: string[] = ['البرجوازي', 'خالد', 'محمد', 'ياسر', 'يوسف'];
+
+/**
+ * أسماء محجوزة: تعطي صلاحيات (المطور والدعم)، فما يسجّلها أو يتحول لها إلا حساب مطوّر.
+ * اللي ماخذها من قبل يبقى عليها، ولو غيّر اسمه أو حذف حسابه ما ياخذها أحد بعده.
+ */
+export const RESERVED_USERNAMES: string[] = [...DEV_USERNAMES, ...SUPPORT_USERNAMES];
+export const isReservedUsername = (name: string, key: (n: string) => string) => RESERVED_USERNAMES.some((u) => key(u) === key(name));
