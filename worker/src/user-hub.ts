@@ -458,18 +458,60 @@ export class UserHub extends DurableObject<Env> {
 
   // ───── تذاكر الدعم (في مركز واحد باسم __support__) ─────
   /** تذكرة جديدة: الصور تنحفظ لحالها (كل صورة مفتاح) */
+  // ───── تذاكر الدعم (كلها في مركز «__support__») ─────
+  // فهرس لكل لاعب (u:{uid} → أرقام تذاكره) عشان عدّ تذاكره أو حذفها ما يحمّل تذاكر الكل،
+  // وفهرس للمغلقة بتاريخ إغلاقها (c:{وقت}:{رقم}) عشان تنحذف القديمة بدون تحميل الكل
+
+  /** مرة وحدة: نبني الفهارس للتذاكر المحفوظة قبلها */
+  private async supportIndexReady(): Promise<void> {
+    if (await this.ctx.storage.get<boolean>('supIdx:v1')) return;
+    const all = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()];
+    const byUid: Record<string, string[]> = {};
+    const put: Record<string, unknown> = { 'supIdx:v1': true };
+    for (const t of all) {
+      (byUid[t.uid] ??= []).push(t.id);
+      if (t.status === 'closed') put[closedKey(t.closedAt ?? t.at, t.id)] = t.id;
+    }
+    for (const [uid, ids] of Object.entries(byUid)) put[`u:${uid}`] = ids;
+    for (let i = 0, e = Object.entries(put); i < e.length; i += 100) await this.ctx.storage.put(Object.fromEntries(e.slice(i, i + 100)));
+  }
+
+  private async ticketsOf(uid: string): Promise<SupportTicket[]> {
+    await this.supportIndexReady();
+    const ids = (await this.ctx.storage.get<string[]>(`u:${uid}`)) ?? [];
+    if (!ids.length) return [];
+    return [...(await this.ctx.storage.get<SupportTicket>(ids.map((id) => `t:${id}`))).values()];
+  }
+
+  /** يحذف التذاكر المغلقة من أكثر من ٣٠ يوم (وصورها)، دفعة صغيرة كل مرة */
+  private async pruneClosedTickets(): Promise<void> {
+    await this.supportIndexReady();
+    const cutoff = Date.now() - SUPPORT_CLOSED_KEEP_MS;
+    const old = await this.ctx.storage.list<string>({ prefix: 'c:', end: closedKey(cutoff, ''), limit: 50 });
+    for (const [key, id] of old) {
+      const t = await this.supportGet(id);
+      await this.ctx.storage.delete([key, `t:${id}`, ...Array.from({ length: t?.images ?? 0 }, (_, i) => `img:${id}:${i}`)]);
+      if (t) {
+        const ids = ((await this.ctx.storage.get<string[]>(`u:${t.uid}`)) ?? []).filter((x) => x !== id);
+        if (ids.length) await this.ctx.storage.put(`u:${t.uid}`, ids); else await this.ctx.storage.delete(`u:${t.uid}`);
+      }
+    }
+  }
+
   async supportCreate(t: { uid: string; username: string; kind: 'complaint' | 'question'; text: string }, images: ArrayBuffer[]): Promise<string> {
+    await this.pruneClosedTickets();
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const ticket: SupportTicket = { id, ...t, images: images.length, at: Date.now(), status: 'open', messages: [{ from: 'user', text: t.text, at: Date.now() }] };
-    const put: Record<string, unknown> = { [`t:${id}`]: ticket };
+    const put: Record<string, unknown> = { [`t:${id}`]: ticket, [`u:${t.uid}`]: [...((await this.ctx.storage.get<string[]>(`u:${t.uid}`)) ?? []), id] };
     images.forEach((img, i) => { put[`img:${id}:${i}`] = img; });
     await this.ctx.storage.put(put);
     return id;
   }
 
   async supportList(uid?: string): Promise<SupportTicket[]> {
-    const all = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()];
-    return all.filter((t) => !uid || t.uid === uid).sort((a, b) => b.at - a.at).slice(0, 200);
+    if (!uid) await this.pruneClosedTickets();
+    const all = uid ? await this.ticketsOf(uid) : [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()];
+    return all.sort((a, b) => b.at - a.at).slice(0, 200);
   }
 
   async supportGet(id: string): Promise<SupportTicket | null> {
@@ -480,33 +522,48 @@ export class UserHub extends DurableObject<Env> {
     return (await this.ctx.storage.get<ArrayBuffer>(`img:${id}:${i}`)) ?? null;
   }
 
-  /** رد على التذكرة: من المطور (تصير «تم الرد») أو من صاحبها (ترجع «مفتوحة») */
-  async supportReply(id: string, from: 'user' | 'dev', text: string): Promise<SupportTicket | null> {
+  /**
+   * رد على التذكرة: من المطور (تصير «تم الرد») أو من صاحبها (ترجع «مفتوحة»).
+   * صاحب التذكرة: حد ٥٠ رسالة للتذكرة، و٢٠ رد بالساعة على كل تذاكره (الدعم بلا حد)
+   */
+  async supportReply(id: string, from: 'user' | 'dev', text: string): Promise<SupportTicket | 'ticket-full' | 'too-many-replies' | null> {
     const t = await this.supportGet(id);
     if (!t) return null;
+    if (from === 'user') {
+      if (t.messages.length >= SUPPORT_MAX_MESSAGES) return 'ticket-full';
+      const hourAgo = Date.now() - 60 * 60_000;
+      const recent = (await this.ticketsOf(t.uid)).reduce((n, x) => n + x.messages.filter((m) => m.from === 'user' && m.at > hourAgo).length, 0);
+      if (recent >= SUPPORT_MAX_REPLIES_PER_HOUR) return 'too-many-replies';
+    }
+    if (t.status === 'closed') await this.ctx.storage.delete(closedKey(t.closedAt ?? t.at, t.id));
     t.messages.push({ from, text, at: Date.now() });
     t.status = from === 'dev' ? 'answered' : 'open';
+    delete t.closedAt;
     await this.ctx.storage.put(`t:${id}`, t);
     return t;
   }
 
   /** حذف الحساب: تذاكره وصورها تنحذف كلها */
   async supportDeleteByUid(uid: string): Promise<void> {
-    const mine = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()].filter((t) => t.uid === uid);
-    for (const t of mine) {
-      await this.ctx.storage.delete([`t:${t.id}`, ...Array.from({ length: t.images ?? 0 }, (_, i) => `img:${t.id}:${i}`)]);
+    for (const t of await this.ticketsOf(uid)) {
+      await this.ctx.storage.delete([`t:${t.id}`, closedKey(t.closedAt ?? t.at, t.id), ...Array.from({ length: t.images ?? 0 }, (_, i) => `img:${t.id}:${i}`)]);
     }
+    await this.ctx.storage.delete(`u:${uid}`);
   }
 
   /** حد للتذاكر: كم تذكرة مفتوحة عنده، وكم أرسل آخر ٢٤ ساعة */
   async supportCounts(uid: string): Promise<{ open: number; today: number }> {
-    const mine = [...(await this.ctx.storage.list<SupportTicket>({ prefix: 't:' })).values()].filter((t) => t.uid === uid);
+    const mine = await this.ticketsOf(uid);
     return { open: mine.filter((t) => t.status !== 'closed').length, today: mine.filter((t) => t.at > Date.now() - 24 * 60 * 60_000).length };
   }
 
   async supportClose(id: string): Promise<void> {
+    await this.supportIndexReady();
     const t = await this.supportGet(id);
-    if (t) { t.status = 'closed'; await this.ctx.storage.put(`t:${id}`, t); }
+    if (!t || t.status === 'closed') return;
+    t.status = 'closed';
+    t.closedAt = Date.now();
+    await this.ctx.storage.put({ [`t:${id}`]: t, [closedKey(t.closedAt, id)]: id });
   }
 
   async setNote(note: string): Promise<void> { await this.ctx.storage.put('note', note.slice(0, 400)); }
@@ -610,5 +667,14 @@ export interface SupportTicket {
   images: number;
   at: number;
   status: 'open' | 'answered' | 'closed';
+  /** وقت الإغلاق (التذاكر المغلقة من أكثر من ٣٠ يوم تنحذف) */
+  closedAt?: number;
   messages: { from: 'user' | 'dev'; text: string; at: number }[];
 }
+
+/** حدود تذاكر الدعم */
+export const SUPPORT_MAX_MESSAGES = 50;
+export const SUPPORT_MAX_REPLIES_PER_HOUR = 20;
+export const SUPPORT_REPLY_MAX_CHARS = 2000;
+const SUPPORT_CLOSED_KEEP_MS = 30 * 24 * 3600_000;
+const closedKey = (at: number, id: string) => `c:${String(at).padStart(15, '0')}:${id}`;

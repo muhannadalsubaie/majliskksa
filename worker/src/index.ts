@@ -18,6 +18,7 @@ const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
 
 export { TableRoom } from './table-room';
 export { UserHub } from './user-hub';
+import { SUPPORT_REPLY_MAX_CHARS } from './user-hub';
 export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
 
@@ -843,7 +844,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // رد: المطور يرد على أي تذكرة (ويوصل لصاحبها تنبيه وإشعار)، وصاحب التذكرة يرد على تذكرته
     if (pathname === '/support/reply' && request.method === 'POST') {
       const b = await body();
-      const id = String(b.id ?? ''); const text = String(b.text ?? '').trim().slice(0, 20000);
+      const id = String(b.id ?? ''); const text = String(b.text ?? '').trim().slice(0, SUPPORT_REPLY_MAX_CHARS);
       if (!text) return json({ error: 'empty' }, 400);
       const t = await support().supportGet(id);
       if (!t) return json({ error: 'not-found' }, 404);
@@ -851,6 +852,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!dev && t.uid !== user.uid) return json({ error: 'not-found' }, 404);
       const from = dev && t.uid !== user.uid ? 'dev' : 'user';
       const updated = await support().supportReply(id, from, text);
+      // التذكرة امتلأت أو ردود كثيرة: صاحبها يفتح تذكرة جديدة أو ينتظر
+      if (updated === 'ticket-full' || updated === 'too-many-replies') return json({ error: updated }, 429);
       if (from === 'dev') {
         const note = `وصلك رد من الدعم على ${t.kind === 'complaint' ? 'شكواك' : 'استفسارك'}`;
         await hub(t.uid).notify(note).catch(() => {});
