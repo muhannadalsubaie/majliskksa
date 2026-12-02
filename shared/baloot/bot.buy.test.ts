@@ -57,3 +57,23 @@ describe('الافتتاح إذا شريكك اشترى الحكم', () => {
     expect(c.suit).toBe('S');
   });
 });
+
+describe('الافتتاح إذا الخصم اشترى الحكم', () => {
+  const setup = async (hand: Card[]) => {
+    const { dealHand } = await import('./game');
+    const s0 = dealHand(3, [0, 0], () => 0.3);
+    return { ...s0, phase: 'playing' as const, turn: 0 as const, trick: [], trickNo: 2,
+      contract: { mode: 'hokm' as const, trump: 'S' as const, buyer: 1 as const },
+      hands: [hand, s0.hands[1], s0.hands[2], s0.hands[3]] } as typeof s0;
+  };
+  it('ما يبدأ بالحكم حتى لو معه منه كثير', async () => {
+    const { choosePlayExpert } = await import('./bot');
+    for (const hand of [h('JS 9S AS 10S 7H'), h('JS 9S AS KS QS 8D')]) {
+      expect(choosePlayExpert(await setup(hand), 0).suit).not.toBe('S');
+    }
+  });
+  it('إلا إذا ما بقى معه إلا حكم', async () => {
+    const { choosePlayExpert } = await import('./bot');
+    expect(choosePlayExpert(await setup(h('JS 9S 7S')), 0).suit).toBe('S');
+  });
+});
