@@ -32,8 +32,10 @@ export async function verifyGoogle(env: Env, productId: string, purchaseToken: s
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PACKAGE}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`play-${res.status} (${playOk(env) ? 'play' : 'firebase'} ${accountDomain(playAccount(env))}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
-  const p = (await res.json()) as { purchaseState?: number; orderId?: string; obfuscatedExternalAccountId?: string };
+  const p = (await res.json()) as { purchaseState?: number; orderId?: string; obfuscatedExternalAccountId?: string; productId?: string };
   if (p.purchaseState !== 0) throw new Error('not-purchased'); // 0 = مدفوع، 1 = ملغى، 2 = معلّق
+  // الباقة اللي انشرت فعلاً (من رد Google) لازم تطابق اللي قالها التطبيق، وإلا يقدر يشتري الأرخص ويطلب عملات الأغلى
+  if (p.productId && p.productId !== productId) throw new Error(`product-mismatch ${p.productId}≠${productId}`);
   return { id: `play:${p.orderId ?? purchaseToken.slice(0, 80)}`, productId, coins: packCoins(productId), accountToken: p.obfuscatedExternalAccountId ?? '' };
 }
 
