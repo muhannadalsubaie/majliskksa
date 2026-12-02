@@ -422,7 +422,7 @@ export function sameMove(a: MoveSpec, b: MoveSpec): boolean {
       return a.parts.length === p.length && a.parts.every((x, i) => sameRef(x.marble, p[i].marble) && x.steps === p[i].steps);
     }
     case 'skipNext': return true;
-    case 'kingRun': return sameRef(a.marble, (b as typeof a).marble);
+    case 'kingRun': return sameRef(a.marble, (b as typeof a).marble) && a.steps === (b as typeof a).steps;
     case 'discardNext': return a.index === (b as typeof a).index;
   }
 }
@@ -474,18 +474,22 @@ export function applyJackaroo(s: JackarooState, a: JackarooAction, rng: Rng): Ja
     record = { seat: a.seat, card: a.card, move: null, captured: [], enteredSafe: [] };
   } else {
     if (s.forcedBurn === a.seat) fail('عليك أن تحرق ورقة');
-    if (!movesForCard(s, a.seat, a.card).some((m) => sameMove(m, a.move))) fail('حركة غير صالحة');
-    const r = execute(s, a.move);
+    // ننفذ الحركة اللي ولّدها الخادم نفسها (مو اللي أرسلها التطبيق)، عشان ما يتسلل أي حقل غيّره التطبيق
+    const move = movesForCard(s, a.seat, a.card).find((m) => sameMove(m, a.move));
+    if (!move) fail('حركة غير صالحة');
+    const legal = move!;
+    const r = execute(s, legal);
     next = { ...r.state, hands, pile: [...s.pile, a.card] };
-    record = { seat: a.seat, card: a.card, move: a.move, captured: r.captured, enteredSafe: r.enteredSafe };
+    record = { seat: a.seat, card: a.card, move: legal, captured: r.captured, enteredSafe: r.enteredSafe };
     // العشرة: اللاعب التالي يحرق ورقة ويضيع دوره
-    if (a.move.kind === 'skipNext' && hands[nextPlayer(s, a.seat)].length > 0) next.forcedBurn = nextPlayer(s, a.seat);
+    if (legal.kind === 'skipNext' && hands[nextPlayer(s, a.seat)].length > 0) next.forcedBurn = nextPlayer(s, a.seat);
     // البنت السوداء (كمبلكس): الورقة المختارة من أوراق التالي تُحرق (دوره لا يضيع)
-    if (a.move.kind === 'discardNext') {
+    if (legal.kind === 'discardNext') {
       const victim = nextPlayer(s, a.seat);
-      const lost = next.hands[victim][a.move.index];
+      const idx = legal.index;
+      const lost = next.hands[victim][idx];
       if (lost) {
-        next.hands = next.hands.map((h, i) => (i === victim ? h.filter((_, j) => j !== (a.move as { index: number }).index) : h));
+        next.hands = next.hands.map((h, i) => (i === victim ? h.filter((_, j) => j !== idx) : h));
         next.pile = [...next.pile, lost];
         record.discarded = lost;
       }

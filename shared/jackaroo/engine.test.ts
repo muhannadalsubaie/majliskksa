@@ -166,6 +166,26 @@ describe('jackaroo complex', () => {
     expect(after.lastMove!.captured).toHaveLength(2);
   });
 
+  it('king run rejects a step count the server did not offer (client cannot pick its own steps)', () => {
+    const s = cx([[track(5)], [track(30)], [], [track(60)]], [card('K')]);
+    const marble = { owner: 0, index: 0 };
+    for (const steps of [71, 30, 14, 0, -3]) {
+      expect(() => applyJackaroo(s, { type: 'play', seat: 0, card: card('K'), move: { kind: 'kingRun', marble, steps } }, seededRng(1)))
+        .toThrow(JackarooError);
+    }
+    const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('K'), move: { kind: 'kingRun', marble, steps: 13 } }, seededRng(1));
+    expect(after.marbles[0][0]).toEqual(track(18));
+    expect(after.marbles[1][0]).toEqual(track(30));
+    expect(after.marbles[3][0]).toEqual(track(60));
+  });
+
+  it('extra fields the client adds to a move are ignored (the server-generated move is executed and recorded)', () => {
+    const s = cx([[track(30)], [], [], []], [card('Q', 'D')]);
+    const sneaky = { kind: 'forward', marble: { owner: 0, index: 0 }, steps: 12, extra: 'x' } as unknown as Parameters<typeof applyJackaroo>[1] extends { move: infer M } ? M : never;
+    const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('Q', 'D'), move: sneaky }, seededRng(1));
+    expect(after.lastMove!.move).toEqual({ kind: 'forward', marble: { owner: 0, index: 0 }, steps: 12 });
+  });
+
   it('king cannot jump over or land on a marble just entered on its base', () => {
     // حجر اللاعب 1 على قاعدته (19) في الطريق: الشايب ما يتخطاه
     const s = cx([[track(10)], [track(19)], [], []], [card('K')]);
