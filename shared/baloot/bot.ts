@@ -28,13 +28,17 @@ export interface BotParams {
   smart?: boolean;
   /** اللعب الخبير: التهريب وقراءته، والسيدات أول (الأكبر أول)، وحساب القطع، والقطع بأصغر حكم يكفي */
   expert?: boolean;
+  /** شروط الشراء وأصول الافتتاح (الحكم بالولد/التسعة والإكة الجانبية، والصن بأربع أكلات مضمونة، والتربيع للشريك) */
+  rules?: boolean;
 }
 
 // مضبوطة بمباريات تجريبية (bot.tuning.test.ts و bot.compare.test.ts) مع ميل للتحفظ أمام اللاعبين البشر:
 // حكم ≈ ولد مع تسعة أو أكة، أو ولد مع حكم طويل. صن ≈ ثلاث أكات، أو أكتان مع عشرة وشايب.
 // مع اللعب المتقدم وعتبة الحكم 3.4 يفوز على النسخة السابقة (3.8 بلا لعب متقدم) في ≈59% من المباريات.
 // والخبير (التهريب وقراءته، السيدات أول، حساب القطع، تقييم أشمل للشراء، دبل بأكلات الدفاع) يفوز على «المتقدم» في ≈55% (600 مباراة).
-export const DEFAULT_BOT: BotParams = { hokm: 3.4, sun: 3.8, overPartner: 4, double: 6.5, raise: 9, smart: true, expert: true };
+export const DEFAULT_BOT: BotParams = { hokm: 3.4, sun: 3.8, overPartner: 4, double: 6.5, raise: 9, smart: true, expert: true, rules: true };
+/** الخبير قبل شروط الشراء (للمقارنة فقط) */
+export const EXPERT_NO_RULES: BotParams = { ...DEFAULT_BOT, rules: false };
 
 /** النسخة السابقة (للمقارنة فقط) */
 export const PREVIOUS_BOT: BotParams = { hokm: 3.4, sun: 3.8, overPartner: 4, double: 6.5, raise: 9, smart: true };
@@ -111,6 +115,55 @@ export function sunStrength(hand: Card[]): number {
   return s;
 }
 
+// ───── شروط الشراء (أصول اللعب: تنضاف فوق تقييم القوة، ما تلغيه) ─────
+
+/** الترتيب الطبيعي للسرا: ٧ ٨ ٩ ١٠ ولد بنت شايب إكة */
+const SEQ: Rank[] = ['7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+/** الأوراق متتالية (سرا) */
+const isRun = (cards: Card[]) => {
+  const idx = cards.map((c) => SEQ.indexOf(c.rank)).sort((a, b) => a - b);
+  return idx.length >= 3 && idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+};
+
+/**
+ * يصلح يشتري حكم بهاللون؟
+ *  • أقل شي ٣ قطع حكم.
+ *  • ٣ قطع: لازم الولد منها. لو كانت سرا (مثل ولد تسعة عشرة، أو ولد بنت شايب) تكفي،
+ *    وإلا لازم معه إكة من نوع غير الحكم.
+ *  • ٤ قطع أو أكثر: لازم فيها الولد أو التسعة.
+ */
+export function hokmBuyOk(hand: Card[], trump: Suit): boolean {
+  const trumps = hand.filter((c) => c.suit === trump);
+  const J = has(hand, trump, 'J'), N = has(hand, trump, '9');
+  if (trumps.length < 3) return false;
+  if (trumps.length === 3) {
+    if (!J) return false;
+    return isRun(trumps) || SUITS.some((x) => x !== trump && has(hand, x, 'A'));
+  }
+  return J || N;
+}
+
+/**
+ * أكلات الصن المضمونة: في كل نوع، الأوراق الكبيرة المتتالية من الإكة (إكة = ١، إكة وعشرة = ٢، إكة عشرة شايب = ٣…)
+ */
+export function sunSureTricks(hand: Card[]): number {
+  const order: Rank[] = ['A', '10', 'K', 'Q', 'J', '9', '8', '7'];
+  let n = 0;
+  for (const suit of SUITS) for (const r of order) { if (has(hand, suit, r)) n++; else break; }
+  return n;
+}
+
+/**
+ * درجة الصن: ٠ = ما يشتري (أقل من ٤ أكلات مضمونة)، ١ = قوي (٤)، ٢ = قوي بلس (٥ أو أكثر)،
+ * ٣ = قوي جداً (٤ مع مشروع)، ٤ = قوي جداً بلس (٥ أو أكثر مع مشروع)
+ */
+export function sunTier(hand: Card[]): number {
+  const sure = sunSureTricks(hand);
+  if (sure < 4) return 0;
+  const proj = findProjects(hand, 'sun').length > 0;
+  return sure >= 5 ? (proj ? 4 : 2) : proj ? 3 : 1;
+}
+
 // ───── ذاكرة الأوراق (علنية فقط) ─────
 
 /** الأوراق التي لعبت في الصكة الحالية (لا في يد أي أحد ولا على الطاولة الآن). */
@@ -139,8 +192,11 @@ function chooseBid(s: GameState, seat: Seat, p: BotParams): Bid {
   const qaba = s.qaba!;
   const withQaba = [...hand, qaba]; // المشتري يأخذ القبلة
 
-  const hokmStrength = p.expert ? hokmStrengthPro : hokmStrengthBase;
-  const sun = sunStrength(withQaba);
+  // القوة (التقييم القديم) وفوقها شروط الشراء: الحكم ما ينشرى إلا لو انطبقت شروطه، والصن بأربع أكلات مضمونة أو أكثر
+  const hokmRaw = p.expert ? hokmStrengthPro : hokmStrengthBase;
+  const hokmStrength = (h: Card[], suit: Suit) => (!p.rules || hokmBuyOk(h, suit) ? hokmRaw(h, suit) : -1);
+  const tier = p.rules ? sunTier(withQaba) : 1;
+  const sun = tier > 0 ? sunStrength(withQaba) : -1;
   // صاحب "الثاني" بعد أن قال الجميع بس: تأكيد الحكم أو صن (إن كانت اليد أقوى صناً بوضوح)، ثم أقوى لون
   if (s.secondHokm?.remaining === 0) {
     const others = SUITS.filter((suit) => suit !== qaba.suit);
@@ -162,9 +218,11 @@ function chooseBid(s: GameState, seat: Seat, p: BotParams): Bid {
   const partnerBid = s.hokmBid && teamOf(s.hokmBid.seat) === teamOf(seat);
   const sunNeeded = p.sun + (partnerBid ? p.overPartner : 0);
   if (bids.some((b) => b.type === 'sun') && sun >= sunNeeded) return { type: 'sun' };
+  // الصن القوي جداً (أربع أكلات مع مشروع، أو خمس) يشتري حتى لو التقييم القديم أقل، إلا فوق حكم الشريك
+  if (p.rules && bids.some((b) => b.type === 'sun') && !partnerBid && tier >= 2) return { type: 'sun' };
 
   // أشكل: لشريك الموزع إن كانت يده تصلح صناً والقبلة تقوّي الموزع
-  if (bids.some((b) => b.type === 'ashkal') && sunStrength(hand) >= sunNeeded - 0.5 && qaba.rank === 'A') {
+  if (bids.some((b) => b.type === 'ashkal') && sunStrength(hand) >= sunNeeded - 0.5 && qaba.rank === 'A' && tier > 0) {
     return { type: 'ashkal' };
   }
 
@@ -474,7 +532,7 @@ export function partnerWants(s: GameState, seat: Seat): Suit | null {
   return want;
 }
 
-export function choosePlayExpert(s: GameState, seat: Seat): Card {
+export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
   const legal = legalCardsFor(s, seat);
   if (legal.length === 1) return legal[0];
   const { mode, trump } = s.contract!;
@@ -510,6 +568,15 @@ export function choosePlayExpert(s: GameState, seat: Seat): Card {
 
   // ── الافتتاح ──
   if (s.trick.length === 0) {
+    // ٠) شريكي اشترى الحكم والبداية عندي: ألعب حكم وأربّع لشريكي (حتى لو معي أكك) —
+    //    السيد لو معي، وإلا أصغر حكم عشان الشريك ياكلها بالكبير
+    if (rules && mode === 'hokm' && s.contract!.buyer === partner && s.trickNo === 0) {
+      const myTrumps = legal.filter(isTrump);
+      if (myTrumps.length) {
+        const top = myTrumps.filter(master);
+        return top.length ? strongest(top) : cheapest(myTrumps);
+      }
+    }
     // ١) فريق المشتري في الحكم: نسحب حكم الخصوم بالحكم السيد، ونوقف إذا خلص حكمهم
     if (mode === 'hokm' && buyerTeam && oppsHaveTrump) {
       const masterTrump = legal.filter((c) => isTrump(c) && master(c));
@@ -648,7 +715,7 @@ export function botAction(s: GameState, seat: Seat, params: BotParams = DEFAULT_
   if (isLockChoiceTurn(s, seat)) return { type: 'doubleLock', seat, locked: wantsLock(s, seat) };
   if (s.phase === 'playing') {
     if (s.turn !== seat || s.trickNo >= 8) return null;
-    const card = params.expert ? choosePlayExpert(s, seat) : params.smart ? choosePlaySmart(s, seat) : choosePlay(s, seat);
+    const card = params.expert ? choosePlayExpert(s, seat, params.rules !== false) : params.smart ? choosePlaySmart(s, seat) : choosePlay(s, seat);
     // حماية: لو لأي سبب طلعت ورقة غير قانونية، نرجع لأول ورقة قانونية
     const legal = legalCardsFor(s, seat);
     return { type: 'play', seat, card: legal.some((c) => sameCard(c, card)) ? card : legal[0] };
