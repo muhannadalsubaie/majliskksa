@@ -3,7 +3,8 @@ import { COIN_PACKS } from '../../shared/economy';
 import { PRO_GIFT_ID } from '../../shared/pro';
 import type { Env } from './env';
 import * as fs from './firestore';
-import { accountTokenFor, packCoins, verifyGoogle } from './purchases';
+import { exportPKCS8, generateKeyPair } from 'jose';
+import { accountTokenFor, packCoins, verifyApple, verifyGoogle } from './purchases';
 
 it('derives a stable UUID per account for linking purchases', async () => {
   const a = await accountTokenFor('uid-1');
@@ -35,5 +36,33 @@ describe('verifyGoogle: الباقة من رد Google', () => {
     expect(await verifyGoogle(env, 'coins_550', 'token')).toMatchObject({ id: 'play:GPA.2', coins: 550 });
     stub({ purchaseState: 0, orderId: 'GPA.3' });
     expect(await verifyGoogle(env, 'coins_20', 'token')).toMatchObject({ id: 'play:GPA.3', coins: 20 });
+  });
+});
+
+describe('verifyApple: منع التكرار برقم Apple', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const signed = (claims: Record<string, unknown>) => `${b64({ alg: 'ES256' })}.${b64(claims)}.sig`;
+  const appleEnv = async () => {
+    const { privateKey } = await generateKeyPair('ES256', { extractable: true });
+    return { APPSTORE_IAP_KEY: await exportPKCS8(privateKey), APPSTORE_IAP_KEY_ID: 'K', APPSTORE_IAP_ISSUER_ID: 'I' } as unknown as Env;
+  };
+  const stub = (transactionId: string) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    signedTransactionInfo: signed({ bundleId: 'com.majlisk.app', productId: 'coins_20', transactionId }),
+  }), { status: 200 })));
+
+  it('«123» و«0123» يعطون نفس المفتاح (ما ينحسب الشراء مرتين)', async () => {
+    const env = await appleEnv();
+    stub('123');
+    const a = await verifyApple(env, '123');
+    const b = await verifyApple(env, '0123');
+    expect(a.id).toBe('apple:123');
+    expect(b.id).toBe(a.id);
+  });
+
+  it('يرفض لو رقم العملية في رد Apple غير المطلوب', async () => {
+    const env = await appleEnv();
+    stub('999');
+    await expect(verifyApple(env, '123')).rejects.toThrow('transaction-mismatch');
   });
 });

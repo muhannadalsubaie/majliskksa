@@ -74,12 +74,16 @@ export async function verifyApple(env: Env, transactionId: string, allowSandbox 
     if (host.includes('sandbox') && !allowSandbox) throw new Error('sandbox-disabled');
     if (!res.ok) throw new Error(`apple-${res.status}`);
     const { signedTransactionInfo } = (await res.json()) as { signedTransactionInfo: string };
-    const t = decodeJwt(signedTransactionInfo) as { bundleId?: string; productId?: string; revocationDate?: number; appAccountToken?: string };
+    const t = decodeJwt(signedTransactionInfo) as { bundleId?: string; productId?: string; revocationDate?: number; appAccountToken?: string; transactionId?: string };
     if (t.bundleId !== PACKAGE) throw new Error('wrong-app');
     if (t.revocationDate) throw new Error('revoked');
+    // منع التكرار برقم العملية من رد Apple نفسه (مو اللي أرسله التطبيق): «123» و«0123» عملية وحدة
+    const storeId = String(t.transactionId ?? '');
+    const canon = (x: string) => x.replace(/^0+(?=\d)/, '');
+    if (!/^\d{1,30}$/.test(storeId) || canon(storeId) !== canon(transactionId)) throw new Error('transaction-mismatch');
     const productId = String(t.productId ?? '');
     if (!oneTime(productId)) throw new Error('unknown-product');
-    return { id: `apple:${transactionId}`, productId, coins: packCoins(productId), accountToken: t.appAccountToken ?? '' };
+    return { id: `apple:${canon(storeId)}`, productId, coins: packCoins(productId), accountToken: t.appAccountToken ?? '' };
   }
   throw new Error('apple-not-found');
 }
