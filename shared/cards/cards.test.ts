@@ -137,3 +137,27 @@ describe('الكنكان', () => {
     expect(s.hands[s.turn]).toHaveLength(15);
   });
 });
+
+describe('الشايب: مكان الورقة المسحوبة ما ينعرف', () => {
+  it('الشايب ما يكون دايماً آخر يد اللي سحبه', async () => {
+    const { drawFrom } = await import('./shayeb');
+    const c = (id: number, r: Card['r'], s: Card['s']): Card => ({ id, r, s });
+    const KH = c(1, 'K', 'H');
+    let last = 0, total = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      // A (0) يسحب من B (1)، وبعدها الدور على B يسحب من A
+      const s = { seats: [0, 1], hands: { 0: [c(2, '7', 'C'), c(3, '2', 'D')], 1: [c(4, '5', 'S'), KH, c(5, '9', 'D')] },
+        phase: 'playing' as const, ready: [], turn: 0, step: 'draw' as const, pile: [], out: [], loser: null, last: null };
+      const rng = seededRng(seed);
+      const idx = Math.floor(rng() * 3);
+      const after = drawFrom(s, 0, idx, rng);
+      const hand = after.hands[0];
+      if (!hand.some((x) => x.id === KH.id)) continue;
+      total++;
+      if (hand[hand.length - 1].id === KH.id) last++;
+    }
+    expect(total).toBeGreaterThan(30);
+    // قبل الإصلاح كانت 100٪؛ بعد الخلط تقريباً الثلث
+    expect(last / total).toBeLessThan(0.6);
+  });
+});

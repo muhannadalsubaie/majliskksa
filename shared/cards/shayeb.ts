@@ -105,12 +105,13 @@ export function drawFrom(s: ShayebState, seat: number, index: number, rng: Rng):
   if (s.turn !== seat) fail('ليس دورك');
   if (s.step !== 'draw') fail('سحبت خلاص');
   const from = prevWith(s, seat);
-  const src = s.hands[from];
-  if (!Number.isInteger(index) || index < 0 || index >= src.length) fail('اختر ورقة');
+  if (!Number.isInteger(index) || index < 0 || index >= s.hands[from].length) fail('اختر ورقة');
+  // ما يقدر أحد يتتبع مكان الشايب: اليد المسحوب منها تنخلط لحظة السحب، ويد الساحب تنخلط بعد ما تنضاف الورقة
+  // (لو انضافت آخر اليد بدون خلط، اللي انسحبت منه يعرف إنها الأخيرة)
+  const src = shuffle(s.hands[from], rng);
   const card = src[index];
-  // أوراق اللي انسحب منه تنخلط من جديد (ما يقدر أحد يتتبع مكان الشايب)
-  const rest = shuffle(src.filter((_, i) => i !== index), rng);
-  const mine = [...s.hands[seat], card];
+  const rest = src.filter((_, i) => i !== index);
+  const mine = shuffle([...s.hands[seat], card], rng);
   let next: ShayebState = { ...s, hands: { ...s.hands, [from]: rest, [seat]: mine }, last: { kind: 'draw', from, to: seat, card } };
   next = settle(next);
   if (next.phase !== 'playing') return next;
