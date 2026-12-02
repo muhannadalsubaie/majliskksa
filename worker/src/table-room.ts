@@ -1,3 +1,4 @@
+import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
 import { REPORT_REASONS, pushRecent, reportText, verifyReport, type RecentLine } from '../../shared/report';
@@ -175,9 +176,6 @@ const DIAG_LOG = false;
  */
 const OFFLINE_GRACE_MS = 20_000;
 
-/** الطاولة الثابتة: حد محاولات كلمة المرور الغلط، ومدة الإيقاف بعدها */
-const PW_MAX_FAILS = 5;
-const PW_LOCK_MS = 15 * 60_000;
 
 /** أوامر المالك اللي ما يقدر عليها وارث الطاولة الثابتة (لصاحبها الأصلي بس) */
 const HEIR_BLOCKED = new Set<string>(['kick', 'ban', 'setOwner', 'setPrivate', 'changeGame', 'setOptions', 'turnLimit', 'stop', 'voiceBlock', 'removePassword', 'deleteTable', 'setPassword']);
@@ -435,18 +433,18 @@ export class TableRoom extends DurableObject<Env> {
     // الطاولة الثابتة: كلمة المرور (إلا صاحبها، واللي فيها أصلاً، والمدعو)
     if (t0.pinned && t0.pinned.owner !== user.uid && !inTable(t0, user.uid) && !invited) {
       if (!password) return { error: 'password-required' };
-      // حد للتخمين: ٥ محاولات غلط = يوقف ١٥ دقيقة
-      const fails = (await this.ctx.storage.get<Record<string, { n: number; until: number }>>('pwFails')) ?? {};
-      const now = Date.now();
-      const mine = fails[user.uid];
-      if (mine && mine.until > now) return { error: 'too-many-attempts' };
-      if (await pinnedPass(t0.id, password) !== t0.pinned.pass) {
-        const n = (mine && mine.until <= now && mine.until > 0 ? 0 : mine?.n ?? 0) + 1;
-        fails[user.uid] = n >= PW_MAX_FAILS ? { n: 0, until: now + PW_LOCK_MS } : { n, until: 0 };
-        await this.ctx.storage.put('pwFails', fails);
-        return { error: 'wrong-password' };
-      }
-      if (mine) { delete fails[user.uid]; await this.ctx.storage.put('pwFails', fails); }
+      // حد للتخمين: لكل حساب (٥ غلط = ١٥ دقيقة) وللطاولة كلها (٢٠ غلط خلال ساعة = ساعة)، داخل الطابور عشان الطلبات المتزامنة ما تضيّع العدّ
+      const pw = await this.serial(async () => {
+        const now = Date.now();
+        const st: PwLockState = (await this.ctx.storage.get<PwLockState>('pwLock'))
+          ?? { ...emptyPwLock(), users: (await this.ctx.storage.get<PwLockState['users']>('pwFails')) ?? {} };
+        if (pwLocked(st, user.uid, now)) return 'too-many-attempts' as const;
+        const correct = await pinnedPass(t0.id, password) === t0.pinned!.pass;
+        await this.ctx.storage.put('pwLock', pwRecord(st, user.uid, correct, now));
+        await this.ctx.storage.delete('pwFails');
+        return correct ? 'ok' as const : 'wrong-password' as const;
+      }, 'password');
+      if (pw !== 'ok') return { error: pw };
     }
     let friendsBlock = false;
     let charged = false;
@@ -1025,6 +1023,8 @@ export class TableRoom extends DurableObject<Env> {
         if (uid !== t.pinned.owner) throw new Error('not-owner');
         const pw = typeof msg.password === 'string' ? msg.password.trim() : '';
         if (!/^\d{6}$/.test(pw)) throw new TableError('bad-password');
+        // كلمة مرور جديدة: نصفّر أقفال التخمين (القديمة كانت على الكلمة القديمة)
+        await this.ctx.storage.delete('pwLock');
         await this.save({ ...t, pinned: { ...t.pinned, pass: await pinnedPass(t.id, pw) } });
         this.gl(`تغيّرت كلمة مرور الطاولة الثابتة`);
         for (const w of this.ctx.getWebSockets()) {
