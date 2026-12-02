@@ -663,6 +663,11 @@ export class TableRoom extends DurableObject<Env> {
   private async fetchInner(request: Request): Promise<Response> {
     const uid = request.headers.get('X-Uid');
     if (!uid || request.headers.get('Upgrade') !== 'websocket') return new Response('bad request', { status: 400 });
+    // العضوية تنفحص مرة ثانية هنا (داخل الطابور): الفحص الأول قبل الطابور، ولو انطرد بينهم كان ينفتح له اتصال بعد الطرد
+    {
+      const cur = await this.load();
+      if (cur && !inTable(cur, uid)) return new Response('not-a-member', { status: 403 });
+    }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     const ua = request.headers.get('User-Agent') ?? '';
@@ -800,11 +805,26 @@ export class TableRoom extends DurableObject<Env> {
     void next.then(() => { if (this.outQ.get(ws) === next) this.outQ.delete(ws); });
   }
 
+  /**
+   * اتصال صاحبه ما عاد في الطاولة (انطرد أو طلع وبقى اتصاله): ما يستلم شي، وينقفل.
+   * يرجع true لو الاتصال لعضو حالي ومفتوح.
+   */
+  private live(ws: WebSocket): boolean {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    const t = this.table;
+    const { uid } = ws.deserializeAttachment() as { uid: string };
+    if (t && !inTable(t, uid)) {
+      try { ws.close(1000, 'not-a-member'); } catch { /* مغلق */ }
+      return false;
+    }
+    return true;
+  }
+
   /** سطر من الطاولة نفسها في الدردشة (مثل الدعوات): uid = system، والتطبيق ما يقرأه مرة ثانية */
   private systemChat(text: string) {
     const out = JSON.stringify({ type: 'chat', uid: 'system', name: 'الطاولة', text });
     for (const w of this.ctx.getWebSockets()) {
-      if (w.readyState !== WebSocket.OPEN || (w.deserializeAttachment() as { chatOff?: boolean }).chatOff) continue;
+      if (!this.live(w) || (w.deserializeAttachment() as { chatOff?: boolean }).chatOff) continue;
       try { w.send(out); } catch { /* مغلق */ }
     }
   }
@@ -868,7 +888,7 @@ export class TableRoom extends DurableObject<Env> {
     this.rec('chat', original, uid);
     const out = JSON.stringify({ type: 'chat', uid, name: memberName(t, uid) ?? 'لاعب', text });
     for (const w of this.ctx.getWebSockets()) {
-      if (w.readyState !== WebSocket.OPEN || (w.deserializeAttachment() as { chatOff?: boolean }).chatOff) continue;
+      if (!this.live(w) || (w.deserializeAttachment() as { chatOff?: boolean }).chatOff) continue;
       try { w.send(out); } catch { /* closed */ }
     }
     return null;
@@ -1547,6 +1567,7 @@ export class TableRoom extends DurableObject<Env> {
     if (events.length) this.gl(`إعلان: ${events.join(' ؛ ')}`);
     const names = t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
     for (const ws of this.ctx.getWebSockets()) {
+      if (!this.live(ws)) continue;
       const { uid } = ws.deserializeAttachment() as { uid: string };
       try {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
