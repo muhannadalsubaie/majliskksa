@@ -11,7 +11,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
-import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, PRO_TESTERS, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -360,7 +360,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       // علامة حساب المطوّر تُكتب من الخادم فقط
       const unlimited = await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256);
       if (unlimited) await db.update('users', user.uid, { unlimited: true });
-      // الباقة الاحترافية تطلع بس للمجرّبين (وحساب المطوّر) لين نفتحها للكل
+      // صلاحيات الحساب (مطوّر، دعم، ظهور الباقة) تتحدث كل ما يفتح التطبيق
       {
         const name = String((await db.get('users', user.uid))?.username ?? '');
         // حساب المطوّر: بالإيميل، أو باسم المستخدم الرسمي (يستقبل تذاكر الدعم)
@@ -369,15 +369,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         // فريق الدعم: يطلع لهم صندوق التذاكر في التطبيق
         const support = dev || (!!name && SUPPORT_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
         await db.update('users', user.uid, { support });
-        const access = PRO_OPEN || (!!name && PRO_TESTERS.some((u) => usernameKey(u) === usernameKey(name)));
-        await db.update('users', user.uid, { proAccess: access });
-        // المجرّبين: شهر تجربة مجاني يتفعل تلقائياً مرة وحدة (السجل يُنشأ ذرّياً فما يتكرر)
-        const tester = !!name && PRO_TESTERS.some((u) => usernameKey(u) === usernameKey(name));
-        if (tester && await db.createIfMissing('gifts', `protrial-${user.uid}`, { uid: user.uid, coins: 0, at: new Date() })) {
-          const p = await db.get('users', user.uid);
-          const proGiftUntil = extendGift(p?.proGiftUntil);
-          await db.update('users', user.uid, { proGiftUntil, proUntil: proUntilOf(p?.proSubUntil, proGiftUntil) });
-        }
+        // ظهور الباقة للكل حسب الإعداد العام (بدون استثناء بالاسم)
+        await db.update('users', user.uid, { proAccess: PRO_OPEN });
         // شهر مجاني من الباقة لكل حساب (موجود أو جديد) — مرة وحدة، السجل يُنشأ ذرّياً فما يتكرر
         if (await db.createIfMissing('gifts', `${PRO_FREE_MONTH_ID}-${user.uid}`, { uid: user.uid, coins: 0, at: new Date() })) {
           const p = await db.get('users', user.uid);

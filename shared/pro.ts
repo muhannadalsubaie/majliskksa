@@ -18,15 +18,11 @@ export const extendGift = (giftUntil: unknown, now = Date.now(), ms = PRO_GIFT_M
 export const proUntilOf = (subUntil: unknown, giftUntil: unknown) =>
   Math.max(typeof subUntil === 'number' ? subUntil : 0, typeof giftUntil === 'number' ? giftUntil : 0);
 
-/**
- * تجربة الباقة الاحترافية: قبل فتحها للكل، تطلع بس لهالحسابات (أسماء المستخدمين) ولحساب المطوّر.
- * PRO_OPEN = true يفتحها للجميع.
- */
+/** الباقة الاحترافية تطلع للجميع لما PRO_OPEN = true (ما فيه استثناء لأسماء معيّنة) */
 export const PRO_OPEN = true;
 
 /** شهر مجاني من الباقة لكل حساب (موجود أو جديد): يتفعّل مرة وحدة أول ما يفتح التطبيق */
 export const PRO_FREE_MONTH_ID = 'profree-2026-11';
-export const PRO_TESTERS: string[] = ['ياسر', 'البرجوازي', 'خالد', 'محمد', 'المطور', 'يوسف', 'Abdulaziz'];
 
 /** حساب المطوّر الرسمي (باسم المستخدم): يستقبل تذاكر الدعم ويرد عليها */
 export const DEV_USERNAMES: string[] = ['المطور'];
