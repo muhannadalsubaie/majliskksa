@@ -89,7 +89,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const b = (await request.json().catch(() => ({}))) as { device?: unknown; what?: unknown; detail?: unknown };
       const clean = (x: unknown, n: number) => String(x ?? '').replace(/\s+/g, ' ').slice(0, n);
       const line = `دخول ضاع: جوال ${clean(b.device, 6)} ${clean(b.what, 40)} ${clean(b.detail, 120)}`;
-      await env.HUBS.get(env.HUBS.idFromName('__slow__')).appendNote(`${new Date().toISOString()} ${line}`).catch(() => {});
+      // سجل مستقل: الرابط مفتوح بدون دخول، فلو كتب في __slow__ يقدر أي أحد يمسح أسطر الخادم الحقيقية (السجل آخر ٤٠٠ سطر بس)
+      await env.HUBS.get(env.HUBS.idFromName('__diag_auth__')).appendNote(`${new Date().toISOString()} ${line}`).catch(() => {});
       return json({ ok: true });
     }
 
@@ -156,7 +157,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // تشخيص: آخر طلبات أخّرت حركات اللعب (بدون بيانات شخصية)
     if (pathname === '/tables/slow') {
       // الأحدث أول
-      return json({ log: (await env.HUBS.get(env.HUBS.idFromName('__slow__')).getNote()).split('\n').filter(Boolean).reverse() });
+      const lines = async (name: string) => (await env.HUBS.get(env.HUBS.idFromName(name)).getNote()).split('\n').filter(Boolean).reverse();
+      // log: أسطر الخادم، authLog: «دخول ضاع» اللي يرسلها التطبيق (مفتوحة بدون دخول، فتنحفظ لحالها)
+      return json({ log: await lines('__slow__'), authLog: await lines('__diag_auth__') });
     }
 
     if (pathname === '/purchases/status') {
