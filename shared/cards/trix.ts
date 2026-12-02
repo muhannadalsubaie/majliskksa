@@ -88,8 +88,8 @@ export function chooseContract(s: TrixState, seat: number, c: Contract): TrixSta
   const base: TrixState = { ...s, contract: c, phase: 'playing', turn: s.owner, used: [...s.used, c], doubles: [], pendingDouble: [] };
   if (c !== 'complex' && c !== 'king' && c !== 'queens') return base;
   // الدبل قبل أول ورقة: الكمبلكس (شايب الهاص والبنات)، وشايب الهاص (الشايب)، والبنات (البنات)
-  const pending = [0, 1, 2, 3].filter((x) => s.hands[x].some((k) => canDouble(c, k)));
-  return pending.length ? { ...base, phase: 'double', pendingDouble: pending } : base;
+  // الأربعة كلهم يقررون (اللي ما معه ورقة له «بدون دبل» بس): لو دخلها اللي معهم الورقة بس، انكشف للكل مين معه الشايب والبنات
+  return { ...base, phase: 'double', pendingDouble: [0, 1, 2, 3] };
 }
 
 /** الدبل: يكشف الورقة (شايب الهاص أو بنت) وتصير عقوبتها مضاعفة، وصاحبها ياخذ نقاط لو أكلها غيره */
@@ -316,7 +316,8 @@ const hasKing = (s: TrixState, x: number) => s.taken[x].some((c) => c.r === 'K' 
 /** وش تحت كل لاعب حسب العقد: اللي أكله وكم عليه */
 function seatNote(s: TrixState, x: number): string {
   if (s.phase === 'choose') return x === s.owner ? 'المملكة' : '';
-  if (s.phase === 'double') return (s.pendingDouble ?? []).includes(x) ? 'يقرر الدبل' : (s.doubles ?? []).some((d) => d.seat === x) ? 'دبّل ×2' : '';
+  // نفس الملاحظة للكل لين يخلص الدبل (حتى اللي ضغط «بدون دبل»)، عشان لا الملاحظة ولا سرعة القرار تكشف مين معه الورقة
+  if (s.phase === 'double') return (s.doubles ?? []).some((d) => d.seat === x) ? 'دبّل ×2' : 'يقرر الدبل';
   switch (s.contract) {
     case 'complex': { const v = complexPoints(s)[x]; return v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}` : ''; }
     // شايب الهاص والبنات: النقاط مع الدبل (المدبلة ×2، وصاحبها ياخذ لو أكلها خصم)

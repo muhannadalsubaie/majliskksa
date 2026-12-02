@@ -100,6 +100,33 @@ describe('التريكس كمبلكس', () => {
   });
 });
 
+describe('الدبل ما يكشف مين معه الأوراق', () => {
+  it('ملاحظة «يقرر الدبل» نفسها على الأربعة، لكل لاعب ومتفرج، حتى بعد «بدون دبل»', async () => {
+    const t = await import('./trix');
+    for (let seed = 1; seed <= 40; seed++) {
+      const base = t.newTrix(seededRng(seed));
+      for (const c of ['king', 'queens', 'complex'] as const) {
+        const s0 = c === 'complex' ? { ...base, complex: true } : base;
+        let s = t.chooseContract(s0, s0.owner, c);
+        expect(s.phase).toBe('double');
+        for (const viewer of [0, 1, 2, 3, null]) {
+          expect(t.trixEngine.ui(s, viewer, names).seats.map((x) => x.note)).toEqual(Array(4).fill('يقرر الدبل'));
+        }
+        // اللي ما معه ورقة يضغط «بدون دبل» أول: الملاحظات ما تتغير
+        const holders = [0, 1, 2, 3].filter((x) => s.hands[x].some((k) => (c === 'queens' ? k.r === 'Q' : c === 'king' ? k.r === 'K' && k.s === 'H' : k.r === 'Q' || (k.r === 'K' && k.s === 'H'))));
+        for (const x of [0, 1, 2, 3].filter((y) => !holders.includes(y))) s = t.doneDouble(s, x);
+        if (s.phase === 'double') expect(t.trixEngine.ui(s, null, names).seats.map((x) => x.note)).toEqual(Array(4).fill('يقرر الدبل'));
+        // اللي ما معه ورقة يقدر بس «بدون دبل»
+        const empty = [0, 1, 2, 3].find((x) => !holders.includes(x));
+        if (empty !== undefined) {
+          const ui = t.trixEngine.ui(t.chooseContract(s0, s0.owner, c), empty, names);
+          expect(ui.buttons.map((b) => b.id)).toEqual(['double:done']);
+        }
+      }
+    }
+  });
+});
+
 describe('الدبل في التريكس العادي', () => {
   it('شايب الهاص والبنات فيها دبل، والديمن ما فيه', async () => {
     const t = await import('./trix');
@@ -107,15 +134,15 @@ describe('الدبل في التريكس العادي', () => {
     const s0 = t.newTrix(rng);
     const k = t.chooseContract(s0, s0.owner, 'king');
     expect(k.phase).toBe('double');
-    expect(k.pendingDouble!.length).toBe(1);
+    expect(k.pendingDouble).toEqual([0, 1, 2, 3]);
     const q = t.chooseContract(s0, s0.owner, 'queens');
     expect(q.phase).toBe('double');
     expect(t.chooseContract(s0, s0.owner, 'diamonds').phase).toBe('playing');
     // اللي معه الشايب يدبله، وخصم ياكله: −150 عليه و+75 لصاحب الدبل
-    const holder = k.pendingDouble![0];
+    const holder = [0, 1, 2, 3].find((x) => k.hands[x].some((c) => c.r === 'K' && c.s === 'H'))!;
     const kh = k.hands[holder].find((c) => c.r === 'K' && c.s === 'H')!;
     let d = t.doubleCard(k, holder, kh.id);
-    d = t.doneDouble(d, holder);
+    for (const x of [0, 1, 2, 3]) d = t.doneDouble(d, x);
     expect(d.phase).toBe('playing');
     const other = (holder + 1) % 4;
     const fake = { ...d, taken: d.taken.map((x, i) => (i === other ? [kh] : x)) };
