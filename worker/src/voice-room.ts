@@ -106,6 +106,8 @@ export class VoiceRoom extends DurableObject<Env> {
           ? await rt.connectedSession(req.offer).catch((e) => { console.error('voice session offer', (e as Error).message); return undefined; })
           : undefined;
         const sessionId = connected?.sessionId ?? await rt.newSession();
+        // جلسة جديدة: الأصوات المسحوبة في الجلسات القديمة تنقفل (ما تظل تبث لجلسة ما عاد يتابعها الخادم)
+        await this.closePulls(uid, mine?.sessionId, sessionId);
         await this.back(uid);
         // إعادة اتصال صامتة (كان في المحادثة): لا نعلن "انضم" مرة أخرى
         await this.change(tableId, (m) => { m[uid] = { sessionId, muted: true, mic: false, name }; }, mine ? [] : [`${name} انضم للمحادثة الصوتية`], uid);
@@ -135,13 +137,13 @@ export class VoiceRoom extends DurableObject<Env> {
         // سحب بعرض من التطبيق (نسخ قديمة): نرفضه قبل ما يوصل للخدمة عشان الاتصال يبقى سليم
         if (req.offer !== undefined) throw new Error('bad-request');
         try {
-          return await this.notePulls(uid, await rt.pull(sessionId, remote.sessionId, VOICE_TRACK));
+          return await this.notePulls(uid, sessionId, await rt.pull(sessionId, remote.sessionId, VOICE_TRACK));
         } catch (e) {
           // جلسة المستمع انتهت لخمولها: جلسة جديدة له ثم نسحب الصوت إليها
           if (!isStaleSession(e) || mine!.mic) throw e;
           const fresh = await rt.newSession();
           await this.change(tableId, (m) => { m[uid] = { ...(m[uid] ?? mine!), sessionId: fresh }; });
-          return { ...(await this.notePulls(uid, await rt.pull(fresh, remote.sessionId, VOICE_TRACK))), sessionId: fresh };
+          return { ...(await this.notePulls(uid, fresh, await rt.pull(fresh, remote.sessionId, VOICE_TRACK))), sessionId: fresh };
         }
       }
       case 'renegotiate': {
@@ -160,6 +162,7 @@ export class VoiceRoom extends DurableObject<Env> {
         return { ok: true };
       }
       case 'leave': {
+        await this.closePulls(uid, mine?.sessionId);
         if (!mine) return { ok: true };
         await this.change(tableId, (m) => { delete m[uid]; }, [`${name} غادر المحادثة الصوتية`], uid);
         return { ok: true };
@@ -171,28 +174,42 @@ export class VoiceRoom extends DurableObject<Env> {
 
   // ───── أوامر من الطاولة (ما تنتظرها الطاولة: تُرسل وتكمل لعبها) ─────
 
-  /** نحفظ الأصوات اللي سحبها (عشان نقفلها لو طلع من الطاولة، حتى لو تطبيقه ما قفلها) */
-  private async notePulls<T extends { tracks?: { mid?: string }[] }>(uid: string, r: T): Promise<T> {
+  /** نحفظ الأصوات اللي سحبها مع رقم جلستها (عشان نقفلها في جلستها الصح لو طلع، حتى لو تطبيقه ما قفلها) */
+  private async notePulls<T extends { tracks?: { mid?: string }[] }>(uid: string, sessionId: string, r: T): Promise<T> {
     const mids = (r.tracks ?? []).map((t) => t.mid).filter((m): m is string => !!m);
     if (mids.length) {
-      const prev = (await this.ctx.storage.get<string[]>(`pulls:${uid}`)) ?? [];
-      await this.ctx.storage.put(`pulls:${uid}`, [...prev, ...mids].slice(-40));
+      const prev = await this.pullsOf(uid);
+      await this.ctx.storage.put(`pulls:${uid}`, [...prev, ...mids.map((mid) => ({ s: sessionId, mid }))].slice(-40));
     }
     return r;
+  }
+
+  /** الأصوات المسحوبة المحفوظة (الصيغة القديمة كانت أرقام بلا جلسة: نعتبرها في جلسته الحالية) */
+  private async pullsOf(uid: string, fallbackSession?: string): Promise<{ s: string; mid: string }[]> {
+    const raw = (await this.ctx.storage.get<(string | { s: string; mid: string })[]>(`pulls:${uid}`)) ?? [];
+    return raw.flatMap((x) => (typeof x === 'string' ? (fallbackSession ? [{ s: fallbackSession, mid: x }] : []) : [x]));
+  }
+
+  /** يقفل الأصوات اللي سحبها في كل جلساته (إلا جلسة keep لو أعطيناها)، ويحذفها من السجل */
+  private async closePulls(uid: string, currentSession?: string, keep?: string): Promise<void> {
+    const all = await this.pullsOf(uid, currentSession);
+    const drop = all.filter((p) => p.s !== keep);
+    const rest = all.filter((p) => p.s === keep);
+    if (rest.length) await this.ctx.storage.put(`pulls:${uid}`, rest); else await this.ctx.storage.delete(`pulls:${uid}`);
+    if (!drop.length || !this.env.REALTIME_APP_ID || !this.env.REALTIME_APP_SECRET) return;
+    const rt = new Realtime(this.env.REALTIME_APP_ID, this.env.REALTIME_APP_SECRET);
+    const bySession = new Map<string, string[]>();
+    for (const p of drop) bySession.set(p.s, [...(bySession.get(p.s) ?? []), p.mid]);
+    for (const [sid, mids] of bySession) await rt.close(sid, mids).catch(() => {});
   }
 
   /** خرج من الطاولة (غادر، أُخرج، انتهت مهلته): يخرج من الصوت */
   async remove(tableId: string, uid: string, quiet = true): Promise<void> {
     const members = await this.load();
     const m = members[uid];
-    // نقفل الأصوات اللي يستقبلها من الخادم (المطرود بتطبيق معدّل ما يظل يسمع)
-    const pulls = (await this.ctx.storage.get<string[]>(`pulls:${uid}`)) ?? [];
-    if (pulls.length) {
-      await this.ctx.storage.delete(`pulls:${uid}`);
-      if (m && this.env.REALTIME_APP_ID && this.env.REALTIME_APP_SECRET) {
-        await new Realtime(this.env.REALTIME_APP_ID, this.env.REALTIME_APP_SECRET).close(m.sessionId, pulls).catch(() => {});
-      }
-    }
+    // نقفل الأصوات اللي يستقبلها من الخادم في كل جلساته (المطرود بتطبيق معدّل ما يظل يسمع،
+    // حتى لو طلع من الصوت أو بدّل جلسته قبل الطرد)
+    await this.closePulls(uid, m?.sessionId);
     if (!m) return;
     await this.back(uid);
     await this.change(tableId, (x) => { delete x[uid]; }, quiet ? [] : [`${m.name} غادر المحادثة الصوتية`], uid);
