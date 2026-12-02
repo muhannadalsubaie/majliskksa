@@ -8,7 +8,7 @@ import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
 import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
-import { verifySsv } from './ads';
+import { ssvRewardProblem, verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
@@ -181,14 +181,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       // طلب "التحقق من الرابط" في لوحة AdMob يأتي موقّعاً بلا معرّف مستخدم: نقبله دون مكافأة
       if (!reward.userId) return json({ ok: true, verdict: 'no-user' });
-      // الإعلان لازم يكون من وحدات تطبيقنا (مو من حساب AdMob ثاني)، والرابط جديد (ما يعاد استخدام رابط قديم)
-      const unit = url.searchParams.get('ad_unit') ?? '';
-      if (unit && !REWARDED_UNITS.some((u) => u.endsWith(unit) || unit.endsWith(u.split('/').pop()!))) {
-        await env.HUBS.get(env.HUBS.idFromName('__ssv__')).setNote(`${new Date().toISOString()} wrong-ad-unit`);
-        return json({ ok: true, verdict: 'wrong-ad-unit' });
+      // الإعلان لازم يكون من وحدات تطبيقنا بالضبط، والرابط جديد، وكلها من النص الموقّع (مو من الرابط كامل)
+      const problem = ssvRewardProblem(reward, REWARDED_UNITS);
+      if (problem) {
+        await env.HUBS.get(env.HUBS.idFromName('__ssv__')).setNote(`${new Date().toISOString()} ${problem}`);
+        return json({ ok: true, verdict: problem });
       }
-      const ts = Number(url.searchParams.get('timestamp') ?? 0);
-      if (ts && (ts < Date.now() - 60 * 60_000 || ts > Date.now() + 10 * 60_000)) return json({ ok: true, verdict: 'stale' });
+      // نفس الإعلان ما ينصرف لأكثر من لاعب: رقم العملية يُحجز مرة وحدة للكل (ساعتين تكفي، الأقدم مرفوض أصلاً)
+      if (!(await env.HUBS.get(env.HUBS.idFromName('__ssv_tx__')).claimOnce(reward.transactionId, 2 * 3600_000))) {
+        return json({ ok: true, verdict: 'duplicate' });
+      }
       const verdict = await env.HUBS.get(env.HUBS.idFromName(reward.userId)).claimAdReward(reward.transactionId, MAX_ADS_PER_DAY);
       if (verdict === 'ok') {
         try {

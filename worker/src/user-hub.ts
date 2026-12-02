@@ -387,6 +387,19 @@ export class UserHub extends DurableObject<Env> {
     return 'ok';
   }
 
+  /** يحجز معرّف مرة وحدة خلال ttl (مثل رقم عملية إعلان): true لو أول مرة. ينظف القديم أول بأول */
+  async claimOnce(id: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const k = `once:${id.slice(0, 200)}`;
+    const at = await this.ctx.storage.get<number>(k);
+    if (at && now - at < ttlMs) return false;
+    await this.ctx.storage.put(k, now);
+    const old = await this.ctx.storage.list<number>({ prefix: 'once:', limit: 200 });
+    const dead = [...old].filter(([, t]) => now - t >= ttlMs).map(([key]) => key);
+    if (dead.length) await this.ctx.storage.delete(dead);
+    return true;
+  }
+
   async adsLeftToday(maxPerDay: number): Promise<number> {
     const day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
     const log = await this.ctx.storage.get<{ day: string; count: number }>('ads');
