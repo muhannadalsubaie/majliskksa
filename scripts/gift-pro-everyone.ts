@@ -16,11 +16,11 @@ const GIFT_ID = process.env.GIFT_ID || PRO_3M_ID;
 const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const MSGS = {
-  ar: { title: '🎁 هدية وصلتكم', body: 'تستاهلون أكثر! مددنا لكم النسخة المدفوعة ببلاش ٣ شهور قدام 👑' },
-  en: { title: '🎁 A gift for you', body: 'You deserve more! We extended your Pro version for free for 3 more months 👑' },
-  fr: { title: '🎁 Un cadeau pour vous', body: 'Vous méritez plus ! Nous avons prolongé votre version Pro gratuitement de 3 mois 👑' },
+  ar: { title: '👑 هديتك وصلت!', body: 'تستاهلون الأحسن 💛\n٣ شهور من النسخة الذهبية مجاناً، مفعّلة الحين في حسابك ✨' },
+  en: { title: '👑 Your gift has arrived!', body: 'You deserve the best 💛\n3 months of the Gold version for free, active now on your account ✨' },
+  fr: { title: '👑 Votre cadeau est arrivé !', body: 'Vous méritez le meilleur 💛\n3 mois de la version Gold gratuits, activés maintenant sur votre compte ✨' },
 };
-const ANNOUNCE = '🎁 هدية وصلتكم وتستاهلون أكثر: مددنا لكم النسخة المدفوعة ببلاش ٣ شهور قدام 👑';
+const ANNOUNCE = '👑 هديتك وصلت!\nتستاهلون الأحسن 💛\n٣ شهور من النسخة الذهبية مجاناً، مفعّلة الحين في حسابك ✨';
 
 async function allUsers(): Promise<string[]> {
   const out: string[] = [];
