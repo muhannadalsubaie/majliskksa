@@ -430,7 +430,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     : s.phase === 'choose' ? `${s.owner === me ? 'دورك' : names[s.owner]} يختار العقد` : s.turn === me ? 'دورك' : `دور ${names[s.turn]}`;
   return {
     // فرق، أول التركس: مين معه رقم ٢ (التطبيق يعرضها جنب الأسماء ٥ ثواني)
-    ...(s.contract === 'trix' && s.twos?.length ? { reveal: { key: `twos-${s.deals}-${s.used.length}-${s.owner}`, items: s.twos.map((t) => ({ seat: t.seat, text: t.cards.map((c) => cardName(c)).join(' و') })) } } : {}),
+    ...(s.contract === 'trix' && s.twos?.length ? { reveal: { key: `twos-${s.deals}-${s.used.length}-${s.owner}`, items: s.twos.map((t) => ({ seat: t.seat, text: t.cards.map((c) => cardName(c)).join(' و'), cards: t.cards.map(face) })) } } : {}),
     game: 'trix',
     myTurn,
     prompt: !myTurn ? '' : myDouble ? `${CONTRACT_NAMES[s.contract!]}: تقدر تدبل ${s.contract === 'king' ? 'شايب الهاص' : s.contract === 'queens' ? 'البنات اللي معك' : 'شايب الهاص أو البنات اللي معك'}، أو بدون دبل`
