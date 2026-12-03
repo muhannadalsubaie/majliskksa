@@ -593,8 +593,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // قائمة المتصلين في التطبيق: كل لاعب وطاولته (اللعبة، وعامة أو خاصة) — مثل قائمة الأصدقاء
     if (pathname === '/online/list' && request.method === 'POST') {
       const all = await env.PRESENCE.get(env.PRESENCE.idFromName('global')).players();
-      // أسماء المتصلين ما تطلع لأحد (العدد بس)، إلا لحساب المطور
-      if (!(await isDev())) return json({ count: all.length, players: [] });
+      // قائمة المتصلين بأسمائهم للكل (والطاولة الخاصة تطلع «خاصة» بدون تفاصيل)
       // نجيب طاولات أول ٣٠٠ بس (الباقي يطلع بدون طاولة) عشان ما يثقل الطلب
       const players = await Promise.all(all.map(async (p, i) => {
         const base = { ...p, me: p.uid === user.uid };
