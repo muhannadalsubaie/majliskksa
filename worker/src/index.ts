@@ -11,7 +11,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { ssvRewardProblem, verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
-import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_3M_ID, PRO_3M_MS, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -407,6 +407,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
           const p = await db.get('users', user.uid);
           const proGiftUntil = extendGift(p?.proGiftUntil);
           await db.update('users', user.uid, { proGiftUntil, proUntil: proUntilOf(p?.proSubUntil, proGiftUntil) });
+        }
+        // ٣ شهور نسخة ذهبية مجاناً لكل حساب (موجود أو جديد) — مرة وحدة، تنضاف بعد نهاية باقته الحالية لو لسا شغالة
+        if (await db.createIfMissing('gifts', `${PRO_3M_ID}-${user.uid}`, { uid: user.uid, coins: 0, at: new Date() })) {
+          const p = await db.get('users', user.uid);
+          const sub = typeof p?.proSubUntil === 'number' ? p.proSubUntil : 0;
+          const proGiftUntil = Math.max(sub, typeof p?.proGiftUntil === 'number' ? p.proGiftUntil : 0, Date.now()) + PRO_3M_MS;
+          await db.update('users', user.uid, { proGiftUntil, proUntil: proUntilOf(sub, proGiftUntil) });
         }
       }
       // هدايا لمرة واحدة: سجل الهدية يُنشأ مرة واحدة فقط (ذرّياً) قبل إضافة العملات، فلا تتكرر

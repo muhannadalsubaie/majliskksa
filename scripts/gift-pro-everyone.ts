@@ -3,7 +3,7 @@
 // المدة تنضاف بعد نهاية باقتهم الحالية (اشتراك أو هدية) لو لسا شغالة، وإلا من الحين.
 // يطبع الأعداد فقط (بلا أي بيانات شخصية).
 import { Firestore, accessToken, parseServiceAccount } from '../worker/src/firestore';
-import { proUntilOf } from '../shared/pro';
+import { PRO_3M_ID, proUntilOf } from '../shared/pro';
 
 const sa = process.env.FIREBASE_SERVICE_ACCOUNT ?? '';
 const PROJECT = parseServiceAccount(sa).project_id;
@@ -11,7 +11,8 @@ const db = new Firestore(PROJECT, sa);
 const DAYS = Math.min(365, Math.max(1, Number(process.env.DAYS) || 90));
 const DRY = process.env.DRY === '1';
 const PUSH = process.env.PUSH !== '0';
-const GIFT_ID = process.env.GIFT_ID || 'pro3m-2026-12';
+// نفس سجل هدية الخادم (اللي ياخذها الحساب لما يفتح التطبيق): الحساب ياخذها مرة وحدة بس من الطريقين
+const GIFT_ID = process.env.GIFT_ID || PRO_3M_ID;
 const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const MSGS = {

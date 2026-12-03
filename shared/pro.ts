@@ -23,6 +23,9 @@ export const PRO_OPEN = true;
 
 /** شهر مجاني من الباقة لكل حساب (موجود أو جديد): يتفعّل مرة وحدة أول ما يفتح التطبيق */
 export const PRO_FREE_MONTH_ID = 'profree-2026-11';
+/** هدية ٣ شهور من النسخة الذهبية لكل حساب (موجود أو جديد) — مرة وحدة، نفس السجل اللي تستخدمه أداة Gift pro everyone */
+export const PRO_3M_ID = 'pro3m-2026-12';
+export const PRO_3M_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** حساب المطوّر الرسمي (باسم المستخدم): يستقبل تذاكر الدعم ويرد عليها */
 export const DEV_USERNAMES: string[] = ['المطور'];
