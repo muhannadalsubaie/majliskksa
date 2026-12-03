@@ -242,6 +242,34 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const lines = await env.HUBS.get(env.HUBS.idFromName('__game__')).logRead(Math.min(Number(b.limit) || 500, 5000), String(b.q ?? ''));
       return json({ lines });
     }
+    // إشعار لمجموعة مستخدمين (من GitHub Actions بحساب الخدمة): كل واحد بلغته، ويوصله حتى لو التطبيق مقفل.
+    // announce = إعلان داخل التطبيق كمان (للي فاتحين التطبيق الحين واللي يفتحونه بعدين)
+    if (pathname === '/admin/push-batch' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { uids?: unknown; msgs?: Record<string, { title?: string; body?: string }>; type?: string; announce?: string };
+      if (typeof b.announce === 'string' && b.announce.trim()) {
+        const a = { id: Date.now(), text: b.announce.trim().slice(0, 1000) };
+        await env.HUBS.get(env.HUBS.idFromName('__announce__')).setAnnounce(a);
+        await env.PRESENCE.get(env.PRESENCE.idFromName('global')).announce(a).catch(() => {});
+      }
+      const uids = Array.isArray(b.uids) ? b.uids.filter((u): u is string => typeof u === 'string').slice(0, 100) : [];
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      let sent = 0, none = 0;
+      for (const uid of uids) {
+        const tokens = await env.HUBS.get(env.HUBS.idFromName(uid)).pushTokens().catch(() => [] as string[]);
+        if (!tokens.length) { none++; continue; }
+        const lang = asLang((await db.get('users', uid).catch(() => null))?.lang);
+        const m = b.msgs?.[lang] ?? b.msgs?.ar;
+        if (!m?.title || !m.body) continue;
+        const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { title: m.title, body: m.body, data: { type: b.type ?? 'notice' } }).catch(() => [] as string[]);
+        await env.HUBS.get(env.HUBS.idFromName(uid)).removePushTokens(dead).catch(() => {});
+        sent++;
+      }
+      return json({ ok: true, sent, none });
+    }
     if (pathname === '/admin/rename' && request.method === 'POST') {
       const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
       const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};

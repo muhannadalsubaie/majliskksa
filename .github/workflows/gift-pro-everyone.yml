@@ -1,0 +1,39 @@
+# هدية الباقة الاحترافية لكل الحسابات + إشعار وإعلان: Actions ← Gift pro everyone ← Run workflow
+name: Gift pro everyone
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: كم يوم (تنضاف بعد نهاية باقتهم الحالية لو لسا شغالة)
+        default: '90'
+      dry:
+        description: تجربة (1) تحسب بس بدون ما تعطي ولا ترسل، أو (0) تنفيذ
+        default: '1'
+      push:
+        description: ترسل الإشعار والإعلان (1) أو لا (0)
+        default: '1'
+
+concurrency: gift-pro-everyone
+
+permissions:
+  contents: read
+
+jobs:
+  gift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix worker
+      - name: Gift
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DAYS: ${{ inputs.days }}
+          DRY: ${{ inputs.dry }}
+          PUSH: ${{ inputs.push }}
+        shell: bash -eo pipefail {0}
+        run: npx -y tsx@4.19.2 scripts/gift-pro-everyone.ts | tee -a $GITHUB_STEP_SUMMARY
