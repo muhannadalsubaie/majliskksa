@@ -90,6 +90,8 @@ export interface GameState {
   trick: PlayedCard[];
   /** آخر أكلة مكتملة ومن أكلها */
   lastTrick: { cards: PlayedCard[]; winner: Seat } | null;
+  /** (علني) مين بدأ كل لفة في الصكة وبأي نوع: يقرأه الروبوت عشان يرجع لنوع شريكه */
+  leads?: { seat: Seat; suit: Suit }[];
   trickNo: number;
   /**
    * ما ظهر علناً أثناء اللعب: الألوان اللي خلصت عند كل لاعب (ما تبع اللون المطلوب،
@@ -619,7 +621,7 @@ function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   const balootSeat = !s.manualProjects && s.balootSeat === null && isKQ && hasBaloot(s.initialHands[seat], c.trump)
     && !hands[seat].some((x) => x.suit === c.trump && (x.rank === 'K' || x.rank === 'Q'))
     ? seat : s.balootSeat;
-  let next: GameState = { ...s, hands, trick, declared, balootSeat, ...(balootSeat !== s.balootSeat ? { balootTrick: s.trickNo } : {}), turn: nextSeat(seat), voids: noteVoids(s, seat, card), discards: noteDiscard(s, seat, card) };
+  let next: GameState = { ...s, hands, trick, declared, balootSeat, ...(s.trick.length === 0 ? { leads: [...(s.leads ?? []), { seat, suit: card.suit }] } : {}), ...(balootSeat !== s.balootSeat ? { balootTrick: s.trickNo } : {}), turn: nextSeat(seat), voids: noteVoids(s, seat, card), discards: noteDiscard(s, seat, card) };
   if (trick.length < 4) return next;
 
   const winner = trickWinner(trick, c.mode, c.trump);

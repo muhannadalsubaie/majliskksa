@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import type { Card, Rank, Seat, Suit } from './cards';
+import { choosePlayExpert } from './bot';
+import { dealHand, type GameState } from './game';
+
+const h = (s: string): Card[] => s.split(' ').map((x) => ({ rank: x.slice(0, -1) as Rank, suit: x.slice(-1) as Suit }));
+const c1 = (s: string) => h(s)[0];
+
+/** يد صناعية: كل الأوراق اللي مو في الأيدي ولا على الطاولة تعتبر انلعبت */
+function state(hands: string[], o: Partial<GameState> & { trick?: { seat: Seat; card: Card }[] }): GameState {
+  const s0 = dealHand(3, [0, 0], () => 0.3);
+  return { ...s0, phase: 'playing', stock: [], qaba: null, hands: hands.map(h), trick: [], ...o } as GameState;
+}
+
+describe('البوت: أصول لعب جديدة', () => {
+  it('خصمك حاكم وجيت تقطع: تقطع بالكبير أول', () => {
+    // الحكم هاص والخصم (١) مشتري. بدأ بسبعة ديمن وأنا (٠) ما معي ديمن
+    const s = state(['9H 7H 8S 9S', 'AD 7C 8C 9C', 'KD 10C', 'QD QC'], {
+      turn: 0, trickNo: 4, contract: { mode: 'hokm', trump: 'H', buyer: 1 } as GameState['contract'],
+      trick: [{ seat: 3, card: c1('7D') }],
+    });
+    const c = choosePlayExpert(s, 0);
+    expect(c.suit).toBe('H');
+    expect(c.rank).toBe('9');
+  });
+  it('فريقك حاكم وشريكك ربّع ومعك الولد: تنزل الولد', () => {
+    const s = state(['JH 7H AS 8D', '8H AC 9C 7D', 'QH 10S KS', 'KH 9D QD'], {
+      turn: 0, trickNo: 3, contract: { mode: 'hokm', trump: 'H', buyer: 2 } as GameState['contract'],
+      trick: [{ seat: 2, card: c1('10H') }, { seat: 3, card: c1('AH') }],
+    });
+    expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'H', rank: 'J' });
+  });
+  it('ترجع لنوع شريكك (بدأ بسبيت صغير): ترجع سبيت', () => {
+    const s = state(['8S AD 10D 7C', 'QC KC', 'QS 9H', 'JC 9C'], {
+      turn: 0, trickNo: 2, contract: { mode: 'sun', trump: null, buyer: 0 } as GameState['contract'],
+      leads: [{ seat: 2, suit: 'S' }, { seat: 0, suit: 'S' }],
+    });
+    expect(choosePlayExpert(s, 0).suit).toBe('S');
+  });
+  it('تمسك الورق اللي ياكل: ترمي العشرة اللي إكتها برا، وتمسك العشرة اللي إكتها نزلت', () => {
+    // صن، الخصم ماسك الأكلة بديمن وأنا ما معي ديمن. إكة السبيت نزلت (مو في أي يد)، إكة الشريا برا (مع الخصم)
+    const s = state(['10S 10C', 'AC 8D', 'KS 9H', 'QC 7H'], {
+      turn: 0, trickNo: 6, contract: { mode: 'sun', trump: null, buyer: 1 } as GameState['contract'],
+      trick: [{ seat: 3, card: c1('AD') }],
+    });
+    expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'C', rank: '10' });
+  });
+});

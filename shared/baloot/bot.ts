@@ -561,9 +561,10 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
   const lowest = () => {
     const pool = legal.filter((c) => !isTrump(c));
     const base = pool.length ? pool : legal;
-    const keep = base.filter((c) => !master(c) && !guarded10(c) && c.rank !== 'A');
-    const from = keep.length ? keep : base;
-    return [...from].sort((a, b) => pts(a) - pts(b) || str(a) - str(b) || suitLen(a.suit) - suitLen(b.suit))[0];
+    // نمسك الورق اللي ياكل: السيدة (مثل العشرة اللي إكتها نزلت) آخر شي نرميه، قبلها الإكة،
+    // وقبلها العشرة اللي إكتها لسا برا (ما تاكل)، وأول شي الورق الصغير
+    const keepRank = (c: Card) => (master(c) ? 3 : c.rank === 'A' ? 2 : guarded10(c) ? 1 : 0);
+    return [...base].sort((a, b) => keepRank(a) - keepRank(b) || pts(a) - pts(b) || str(a) - str(b) || suitLen(a.suit) - suitLen(b.suit))[0];
   };
 
   // ── الافتتاح ──
@@ -583,6 +584,17 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
       if (masterTrump.length) return strongest(masterTrump);
       const myTrumps = legal.filter(isTrump);
       if (myTrumps.length > outside(trump!).length && myTrumps.length >= 3) return cheapest(myTrumps);
+    }
+    // ١.٥) نرجع لنوع شريكنا: آخر نوع بدأ فيه شريكنا (غير الحكم) لو معنا منه — بالسيدة لو معنا، وإلا بأصغر ورقة
+    //      (مثلاً بدأ بسبعة سبيت ونزل الشايب والعشرة من الخصم وأكلنا بالإكة: غالباً البنت معه)
+    const pLead = [...(s.leads ?? [])].reverse().find((l) => l.seat === partner && !(mode === 'hokm' && l.suit === trump));
+    if (pLead) {
+      const ofSuit = legal.filter((c) => c.suit === pLead.suit && !isTrump(c));
+      const oppCut = mode === 'hokm' && oppsHaveTrump && opps.some((o) => isVoid(o, pLead.suit) && !isVoid(o, trump!));
+      if (ofSuit.length && !oppCut) {
+        const top = ofSuit.filter(master);
+        return top.length ? strongest(top) : cheapest(ofSuit);
+      }
     }
     // ٢) الأوراق الحرة (السيدة) أول، من زات ما ينقطع، والأكبر أول في نفس الزات (الإكة قبل العشرة)
     const masters = legal.filter((c) => !isTrump(c) && master(c) && !cutRisk(c.suit));
@@ -615,6 +627,12 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
   const after = ([1, 2, 3] as const).slice(0, 3 - s.trick.length).map((n) => nextSeat(seat, n));
   const oppsAfter = after.filter((p) => teamOf(p) !== teamOf(seat));
   const following = legal.some((c) => c.suit === led);
+
+  // فريقنا الحاكم وشريكنا ربّع (بدأ بالحكم) ومعنا الولد: ننزل الولد أول شي
+  if (mode === 'hokm' && buyerTeam && led === trump && s.trick[0].seat === partner) {
+    const jack = legal.find((c) => isTrump(c) && c.rank === 'J');
+    if (jack) return jack;
+  }
 
   if (partnerWinning) {
     const partnerCard = s.trick.find((p) => p.seat === winner)!.card;
@@ -661,6 +679,8 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
       const unbeatable = trumpWins.filter((c) => str(c) > topOutside);
       const othersCanOvercut = oppsAfter.some((o) => isVoid(o, led) && !isVoid(o, trump!));
       if (othersCanOvercut && unbeatable.length) return cheapest(unbeatable);
+      // خصمنا هو الحاكم: نقطع بالكبير أول
+      if (!buyerTeam) return strongest(trumpWins);
       return cheapest(trumpWins);
     }
   }
