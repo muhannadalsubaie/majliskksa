@@ -469,3 +469,24 @@ describe('الكنكان: الجوكر', () => {
     expect(w.lastRound?.winner).toBe(p);
   });
 });
+
+describe('التريكس فرق: كشف رقم ٢ أول التركس', () => {
+  it('ينعلن مين معه ٢ وينكشف في الواجهة، وفي الفردي لا', async () => {
+    const { trixEngine: e } = await import('./trix');
+    const names = ['أ', 'ب', 'ج', 'د'];
+    for (const teams of [true, false]) {
+      const s = e.newGame(seededRng(4), [0, 1, 2, 3], names, { teams }).state;
+      const r = e.apply(s, s.owner, { op: 'button', id: 'contract:trix' }, seededRng(1), names);
+      const ui = e.ui(r.state, 0, names);
+      if (teams) {
+        expect(r.events.join(' ')).toMatch(/عنده 2 /);
+        expect(ui.reveal?.items.length).toBeGreaterThan(0);
+        // كل ورقة ٢ (أربع) مكشوفة
+        expect(ui.reveal!.items.map((x) => x.text).join(' و').split(' و').length).toBe(4);
+      } else {
+        expect(r.events.join(' ')).not.toMatch(/عنده 2 /);
+        expect(ui.reveal).toBeUndefined();
+      }
+    }
+  });
+});

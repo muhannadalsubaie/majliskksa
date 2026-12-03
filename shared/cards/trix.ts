@@ -58,7 +58,14 @@ export interface TrixState {
   doubles?: { seat: number; card: Card }[];
   /** اللي لسا ما قرروا الدبل */
   pendingDouble?: number[];
+  /** فرق، أول التركس: مين معه أوراق رقم ٢ (تنكشف للكل لحظة البداية) */
+  twos?: { seat: number; cards: Card[] }[] | null;
 }
+
+/** فرق: أول ما يبدأ التركس تنكشف أوراق رقم ٢ عند مين */
+const withTwos = (s: TrixState): TrixState => (s.teams && s.contract === 'trix'
+  ? { ...s, twos: [0, 1, 2, 3].map((x) => ({ seat: x, cards: s.hands[x].filter((c) => c.r === '2') })).filter((t) => t.cards.length) }
+  : { ...s, twos: null });
 
 const next = (x: number) => (x + 1) % 4;
 const teamTitle = (names: string[], team: number) => `فريق ${names[team]} و${names[team + 2]}`;
@@ -85,7 +92,7 @@ export function newTrix(rng: Rng, teams = false, complex = false): TrixState {
 export function chooseContract(s: TrixState, seat: number, c: Contract): TrixState {
   if (s.phase !== 'choose' || seat !== s.owner) fail('صاحب المملكة يختار');
   if (!contractsOf(s).includes(c) || s.used.includes(c)) fail('العقد انلعب في هالمملكة');
-  const base: TrixState = { ...s, contract: c, phase: 'playing', turn: s.owner, used: [...s.used, c], doubles: [], pendingDouble: [] };
+  const base: TrixState = withTwos({ ...s, contract: c, phase: 'playing', turn: s.owner, used: [...s.used, c], doubles: [], pendingDouble: [] });
   if (c !== 'complex' && c !== 'king' && c !== 'queens') return base;
   // الدبل قبل أول ورقة: الكمبلكس (شايب الهاص والبنات)، وشايب الهاص (الشايب)، والبنات (البنات)
   // الأربعة كلهم يقررون (اللي ما معه ورقة له «بدون دبل» بس): لو دخلها اللي معهم الورقة بس، انكشف للكل مين معه الشايب والبنات
@@ -236,17 +243,17 @@ function nextDeal(s: TrixState, rng: Rng): TrixState {
   // جولة التعادل: تركس على طول (بدون اختيار عقد)، يبدأها صاحب المملكة الجاية
   if (s.tiebreak) {
     const owner = next(s.owner);
-    return {
+    return withTwos({
       ...s, hands: dealHands(rng), owner, used: s.used, contract: 'trix', phase: 'playing', turn: owner, trick: [], lastTrick: null,
       taken: [[], [], [], []], tricksWon: [0, 0, 0, 0], rows: emptyRows(), finished: [], dealPoints: null, doubles: [], pendingDouble: [],
-    };
+    });
   }
   const done = s.used.length >= contractsOf(s).length;
   const owner = done ? next(s.owner) : s.owner;
   return {
     ...s, hands: dealHands(rng), owner, kingdom: done ? s.kingdom + 1 : s.kingdom, used: done ? [] : s.used,
     contract: null, phase: 'choose', turn: owner, trick: [], lastTrick: null, taken: [[], [], [], []], tricksWon: [0, 0, 0, 0],
-    rows: emptyRows(), finished: [], dealPoints: null, doubles: [], pendingDouble: [],
+    rows: emptyRows(), finished: [], dealPoints: null, doubles: [], pendingDouble: [], twos: null,
   };
 }
 
@@ -422,6 +429,8 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     : s.phase === 'double' ? (myDouble ? 'قرر الدبل' : 'ينتظر قرار الدبل')
     : s.phase === 'choose' ? `${s.owner === me ? 'دورك' : names[s.owner]} يختار العقد` : s.turn === me ? 'دورك' : `دور ${names[s.turn]}`;
   return {
+    // فرق، أول التركس: مين معه رقم ٢ (التطبيق يعرضها جنب الأسماء ٥ ثواني)
+    ...(s.contract === 'trix' && s.twos?.length ? { reveal: { key: `twos-${s.deals}-${s.used.length}-${s.owner}`, items: s.twos.map((t) => ({ seat: t.seat, text: t.cards.map((c) => cardName(c)).join(' و') })) } } : {}),
     game: 'trix',
     myTurn,
     prompt: !myTurn ? '' : myDouble ? `${CONTRACT_NAMES[s.contract!]}: تقدر تدبل ${s.contract === 'king' ? 'شايب الهاص' : s.contract === 'queens' ? 'البنات اللي معك' : 'شايب الهاص أو البنات اللي معك'}، أو بدون دبل`
@@ -453,6 +462,8 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
 function events(before: TrixState, after: TrixState, seat: number, a: CardAction, names: string[]): string[] {
   const out: string[] = [];
   if (a.op === 'button' && a.id.startsWith('contract:')) out.push(`${names[seat]} اختار ${CONTRACT_NAMES[after.contract!]}`);
+  // فرق، أول التركس: مين عنده أوراق رقم ٢
+  if (after.twos?.length && after.twos !== before.twos) out.push(twosText(after, names));
   if (a.op === 'button' && a.id === 'pass') out.push(`${names[seat]} باس`);
   if (a.op === 'button' && a.id.startsWith('double:') && a.id !== 'double:done') {
     const d = (after.doubles ?? [])[(after.doubles ?? []).length - 1];
@@ -476,6 +487,10 @@ function events(before: TrixState, after: TrixState, seat: number, a: CardAction
   } else if (after.phase === 'playing' && before.phase === 'choose') out.push(`بدأ اللعب، دور ${names[after.turn]}`);
   return out;
 }
+
+/** «فلان عنده 2 سبيت و2 شريا، فلان عنده 2 هاص» */
+const twosText = (s: TrixState, names: string[]) =>
+  (s.twos ?? []).map((t) => `${names[t.seat]} عنده ${t.cards.map((c) => cardName(c)).join(' و')}`).join('، ');
 
 export const trixEngine: CardEngine<TrixState> = {
   kind: 'trix',
@@ -503,7 +518,7 @@ export const trixEngine: CardEngine<TrixState> = {
     if (s.phase === 'double') return { state: { ...s, pendingDouble: [], phase: 'playing' }, events: [`بدأ اللعب، دور ${names[s.turn]}`] };
     if (s.phase !== 'dealOver') return { state: s, events: [] };
     const n = nextDeal(s, rng);
-    if (s.tiebreak) return { state: n, events: [`جولة إضافية تركس، يبدأ ${names[n.owner]}`] };
+    if (s.tiebreak) return { state: n, events: [`جولة إضافية تركس، يبدأ ${names[n.owner]}`, ...(n.twos?.length ? [twosText(n, names)] : [])] };
     const newKingdom = n.kingdom !== s.kingdom;
     return { state: n, events: [newKingdom ? `مملكة جديدة لـ${names[n.owner]}، يختار العقد` : `توزيعة جديدة، ${names[n.owner]} يختار العقد`] };
   },

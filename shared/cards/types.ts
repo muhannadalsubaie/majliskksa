@@ -64,6 +64,8 @@ export interface CardsUi {
   select: boolean;
   /** أزرار الحركات المتاحة الحين (مكانها محجوز في التطبيق) */
   buttons: { id: string; label: string; primary?: boolean; needsSelection?: boolean }[];
+  /** كشف مؤقت جنب أسماء اللاعبين (التريكس فرق: مين معه رقم ٢): التطبيق يعرضه ٥ ثواني أول ما يتغير key */
+  reveal?: { key: string; items: { seat: number; text: string }[] };
   /** إيماءات القراءة السريعة (سحب بإصبعين) */
   reads: { up: string; down: string; left: string; right: string };
 }
