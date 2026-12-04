@@ -356,14 +356,13 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
     // الأوراق الخطرة كلها (شايب الهاص والبنات)، والمدبلة عليها ×2، وعداد الأكلات والديمن
     const isDbl = (r: Card['r'], su: Suit) => (s.doubles ?? []).some((d) => d.card.r === r && d.card.s === su);
     const list: [Card['r'], Suit][] = [['K', 'H'], ['Q', 'S'], ['Q', 'H'], ['Q', 'D'], ['Q', 'C']];
-    // البنات والديمن ما ينكشفون (وش انأكل وكم باقي) عشان ما يصير اللعب مكشوف:
-    // شايب الهاص يبان مثل قبل، والبنت تطلع بس لو انطلب عليها دبل (×2 واسم اللي دبّلها، بدون مين أكلها)
-    b.marks = list.filter(([r, su]) => r === 'K' || isDbl(r, su))
-      .map(([r, su], k) => ({ card: { id: -120 - k, r, s: su }, by: r === 'K' ? whoTook(r, su) : null, doubled: isDbl(r, su), ...dblBy(r, su) }));
+    // البنات والديمن وشايب الهاص ما ينكشفون (وش انأكل وكم باقي) عشان ما يصير اللعب مكشوف:
+    // الورقة تطلع بس لو انطلب عليها دبل (×2 واسم اللي دبّلها، بدون مين أكلها)
+    b.marks = list.filter(([r, su]) => isDbl(r, su))
+      .map(([r, su], k) => ({ card: { id: -120 - k, r, s: su }, by: null, doubled: true, ...dblBy(r, su) }));
     b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
     const dbl = (s.doubles ?? []).map((d) => `${names[d.seat]} دبّل ${cardName(d.card)}`);
-    const kBy = whoTook('K', 'H');
-    b.read = `${s.phase === 'double' ? 'الدبل: ' : ''}${dbl.length ? dbl.join('، ') + '. ' : ''}${b.counter}. ${kBy ? `شايب الهاص أكله ${kBy}` : 'شايب الهاص لسا ما انلعب'}`;
+    b.read = `${s.phase === 'double' ? 'الدبل: ' : ''}${dbl.length ? dbl.join('، ') + '. ' : ''}${b.counter}`;
     return b;
   }
   if (c === 'king') {
