@@ -890,7 +890,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private chat(ws: WebSocket, t: TableData, uid: string, raw: unknown): string | null {
-    if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة مطفأة عندك';
+    if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة غير مفعّلة عندك';
     if (!inTable(t, uid)) return 'لست في هذه الطاولة';
     // الكلمات البذيئة تنستبدل بنجوم (والسجل يحفظ النص الأصلي للبلاغات)
     const original = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
