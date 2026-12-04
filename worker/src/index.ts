@@ -213,7 +213,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       inner.headers.set('X-Uid', me.uid);
       // رقم الجوال (للتسجيل من جوال واحد بس)
       inner.headers.set('X-Device', (url.searchParams.get('device') ?? '').slice(0, 64));
-      // حظر المطوّر: نحفظ جهازه (ورقم الجهاز الثابت hw لو أرسله التطبيق) والـIP، ولو واحد منها محظور ينحظر هالحساب بعد
+      // حظر المطوّر: نحفظ جهازه (ورقم الجهاز الثابت hw لو أرسله التطبيق)، ولو الجوال محظور ينحظر هالحساب بعد. الـIP معلومة بس
       const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
       const ip = (request.headers.get('CF-Connecting-IP') ?? '').slice(0, 64);
       const ids = [url.searchParams.get('hw') ?? '', url.searchParams.get('device') ?? ''].map((x) => x.slice(0, 64)).filter((x) => x.length > 3);

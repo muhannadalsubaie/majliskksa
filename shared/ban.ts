@@ -1,4 +1,4 @@
-// حظر المطوّر: يمنع حساب (وأي حساب ثاني على نفس الجوال أو نفس الـIP) من الدردشة الكتابية أو الصوتية أو تسجيل القيد في البلوت.
+// حظر المطوّر: يمنع حساب (وأي حساب ثاني على نفس الجوال) من الدردشة الكتابية أو الصوتية أو تسجيل القيد في البلوت.
 // المنطق هنا (بدون تخزين) عشان ينختبر؛ التخزين في غرفة Presence (وحدة للتطبيق كله).
 
 export type BanType = 'chat' | 'voice' | 'qaid';
@@ -9,9 +9,10 @@ export const BAN_DAYS = [1, 7, 30, 0];
 
 export interface Ban {
   id: string;
-  /** الحسابات المحظورة: الحساب الأصلي، وأي حساب دخل بعده من نفس الجوال أو الـIP */
+  /** الحسابات المحظورة: الحساب الأصلي، وأي حساب دخل بعده من نفس الجوال */
   uids: string[];
   devices: string[];
+  /** الـIP معلومة بس (ما نحظر عليه: شبكات الجوال تعطي نفس الـIP لناس كثير) */
   ips: string[];
   types: BanType[];
   /** ٠ = دائم */
@@ -32,12 +33,12 @@ export function noteSeen(prev: Seen | undefined, device: string, ip: string): Se
   return { devices: add(prev?.devices ?? [], device), ips: add(prev?.ips ?? [], ip) };
 }
 
-/** دخول جديد: لو الجهاز أو الـIP محظور، الحساب ينضاف للحظر (حتى لو حساب جديد). يرجع الحظورات بعد التعديل */
-export function spread(bans: Ban[], uid: string, devices: string[], ips: string[], now: number): { bans: Ban[]; changed: boolean } {
+/** دخول جديد: لو الجوال محظور، الحساب ينضاف للحظر (حتى لو حساب جديد). الـIP ما يحظر أحد. يرجع الحظورات بعد التعديل */
+export function spread(bans: Ban[], uid: string, devices: string[], _ips: string[], now: number): { bans: Ban[]; changed: boolean } {
   let changed = false;
   const out = bans.map((b) => {
     if (!active(b, now) || b.uids.includes(uid)) return b;
-    const hit = devices.some((d) => d && b.devices.includes(d)) || ips.some((i) => i && b.ips.includes(i));
+    const hit = devices.some((d) => d && b.devices.includes(d));
     if (!hit) return b;
     changed = true;
     const add = (list: string[], xs: string[]) => [...new Set([...list, ...xs.filter(Boolean)])];
