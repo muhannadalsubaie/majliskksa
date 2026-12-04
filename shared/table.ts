@@ -738,16 +738,16 @@ export function withDealHold(t: TableData, now = Date.now()): TableData {
 /** هل الدور ما زال موقوفاً عند صاحب القرار الأخير */
 export const holding = (t: TableData, now = Date.now()) => !!t.hold && now < t.hold.until;
 
-/** كشف الأوراق بعد «سوا» قبل ما تنحسب الصكة (مع القيد ٢٠ ثانية: الخصم يقدر يسجّل «سوا غلط») */
+/** كشف الأوراق بعد «سوا» قبل ما تنحسب الصكة (مع القيد ١٥ ثانية: الخصم يقدر يسجّل «سوا غلط») */
 export const SAWA_SHOW_MS = 2000;
-export const SAWA_SHOW_QAID_MS = 20000;
+export const SAWA_SHOW_QAID_MS = 15000;
 
 export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Date.now()): { table: TableData; events: string[]; voices?: Voice[] } {
   const before = t.game!;
   // التسجيلة على «سوا غلط»: الطاولة تعرف مين أوراقه مكشوفة الحين
   if (action.type === 'qaid') action = { ...action, sawaSeat: t.sawa?.seat ?? null };
   let after = applyAction(before, action);
-  // «سوا» انحسبت بعد مهلة الكشف (٢٠ ثانية مع القيد، والتسجيلة كانت متاحة فيها): ما نعطي مهلة تسجيلة ثانية (١٠ ثواني)
+  // «سوا» انحسبت بعد مهلة الكشف (١٥ ثانية مع القيد، والتسجيلة كانت متاحة فيها): ما نعطي مهلة تسجيلة ثانية (١٠ ثواني)
   // فوقها، فالصكة الجاية تبدأ بعد الـ٨ ثواني العادية بس
   if (action.type === 'sawa' && t.sawa && after.qaidLate && !after.qaidResult) {
     const { qaidLate: _ql, ...g2 } = after; void _ql;
@@ -961,8 +961,8 @@ export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
   if (!g || g.phase === 'matchOver') return null;
   if (needsRedeal(g)) return { kind: 'redeal', delayMs: 2500 };
   // بين نهاية الجولة والجولة اللي بعدها 8 ثوانٍ
-  // (القيد والقطع: عشر ثواني زيادة بعد آخر أكلة عشان التسجيلة)
-  if (handOver(g)) return { kind: 'nextHand', delayMs: g.qaidLate && !g.qaidResult ? 18000 : 8000 };
+  // (القيد والقطع: ٧ ثواني زيادة بعد آخر أكلة عشان التسجيلة، المجموع ١٥)
+  if (handOver(g)) return { kind: 'nextHand', delayMs: g.qaidLate && !g.qaidResult ? 15000 : 8000 };
   // «سوا» انكشفت أوراقه: تنحسب الصكة بعد ما تخلص مهلة الكشف
   if (t.sawa) return { kind: 'bot', seat: t.sawa.seat, action: { type: 'sawa', seat: t.sawa.seat }, delayMs: 0 };
   // نعطي الأولوية لمن عليه الدور، ثم إعلان البلوت لأي روبوت
