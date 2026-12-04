@@ -495,3 +495,18 @@ describe('التريكس فرق: كشف رقم ٢ أول التركس', () => {
     }
   });
 });
+
+describe('الكنكان: صوت باقي ٣ / ٢ / ١', () => {
+  it('لما تنقص أوراق اللاعب لـ٣ أو ٢ أو ١ يشتغل صوتها، وما يشتغل لما تزيد أو لعدد ثاني', async () => {
+    const { cardsFx } = await import('./sfx');
+    const { newKonkan } = await import('./konkan');
+    const s = newKonkan(seededRng(4), [0, 1]);
+    const withHand = (n: number) => ({ ...s, hands: { ...s.hands, 0: s.hands[0].slice(0, n) } });
+    const act = { op: 'button' as const, id: 'discard' };
+    expect(cardsFx('konkan', withHand(4), withHand(3), act, 0)?.keys).toContain('c-konkan-3@0.6');
+    expect(cardsFx('konkan', withHand(5), withHand(2), { op: 'button', id: 'meld' }, 0)?.keys).toContain('c-konkan-2@0.6');
+    expect(cardsFx('konkan', withHand(2), withHand(1), act, 0)?.keys).toContain('c-konkan-1@0.6');
+    expect(cardsFx('konkan', withHand(2), withHand(3), { op: 'button', id: 'draw:stock' }, 0)?.keys.join()).not.toContain('c-konkan');
+    expect(cardsFx('konkan', withHand(6), withHand(5), act, 0)?.keys.join()).not.toContain('c-konkan');
+  });
+});

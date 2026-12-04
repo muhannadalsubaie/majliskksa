@@ -73,6 +73,11 @@ function konkan(b: KonkanState | null, a: KonkanState, act: CardAction | null, s
     else if (id === 'undo' || id === 'return') keys.push('c-undo');
     else if (id === 'discard') keys.push(cardKey(a.pile.length));
   }
+  // صوت باقي معه ٣ كروت / كرتين / كرت (اختاره صاحب التطبيق): لما تنقص أوراق اللاعب لهالعدد بعد ما رمى أو نزّل أو لصق
+  if (act && b && !(a.lastRound && a.lastRound !== b.lastRound)) {
+    const was = b.hands[seat]?.length ?? 0, now = a.hands[seat]?.length ?? 0;
+    if (now < was && now >= 1 && now <= 3) keys.push(`c-konkan-${now}@0.6`);
+  }
   if (b && a.lastRound && a.lastRound !== b.lastRound) keys.push(a.lastRound.hand ? 'c-hand@0.5' : 'c-round@0.8');
   if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: a.teams ? [a.winner, a.seats[(a.seats.indexOf(a.winner) + 2) % 4]] : [a.winner] };
   return { keys };
