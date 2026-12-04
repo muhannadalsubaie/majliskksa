@@ -131,3 +131,34 @@ describe('إكة في الحكم', () => {
     expect(isBossLead({ ...g, contract: { mode: 'sun', buyer: 0, qabaTo: 0 } } as typeof base, { rank: 'K', suit: 'H' } as never)).toBe(false); // صن
   });
 });
+
+describe('سوا مع القيد', () => {
+  it('بعد ما تنحسب «سوا» الصكة الجاية تبدأ بعد ٨ ثواني بس (بدون مهلة تسجيلة ثانية)', async () => {
+    const { nextAutoStep, runAutoStep } = await import('./table');
+    const { canSawa } = await import('./baloot/game');
+    let found = 0;
+    for (let seed = 1; seed < 300 && found < 3; seed++) {
+      let t = newTable('s', { uid: 'a', username: 'أحمد' }, false, 0);
+      t = addBot(t, 1); t = addBot(t, 2); t = addBot(t, 3);
+      t = { ...t, seats: t.seats.map((m, i) => (i === 0 ? { uid: 'bot-x', username: 'روبوت', isBot: true } : m)) };
+      t = start(t, seededRng(seed));
+      t = { ...t, game: { ...t.game!, qaid: true } };
+      const rng = seededRng(seed + 7);
+      for (let i = 0; i < 200 && t.game && !t.game.lastHand; i++) {
+        const g = t.game!;
+        if (g.phase === 'playing' && canSawa(g, g.turn)) {
+          const shown = applyWithEvents(t, { type: 'sawa', seat: g.turn }, seededRng(1));
+          const r = runAutoStep(shown.table, nextAutoStep(shown.table, rng)!, rng);
+          expect(r.table.game!.qaidLate).toBeUndefined();
+          if (r.table.game!.phase !== 'matchOver') expect(nextAutoStep(r.table, rng)).toEqual({ kind: 'nextHand', delayMs: 8000 });
+          found++;
+          break;
+        }
+        const step = nextAutoStep(t, rng);
+        if (!step) break;
+        t = { ...runAutoStep(t, step, rng).table, hold: undefined };
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+});

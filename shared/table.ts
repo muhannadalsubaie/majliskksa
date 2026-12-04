@@ -747,6 +747,12 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
   // التسجيلة على «سوا غلط»: الطاولة تعرف مين أوراقه مكشوفة الحين
   if (action.type === 'qaid') action = { ...action, sawaSeat: t.sawa?.seat ?? null };
   let after = applyAction(before, action);
+  // «سوا» انحسبت بعد مهلة الكشف (٢٠ ثانية مع القيد، والتسجيلة كانت متاحة فيها): ما نعطي مهلة تسجيلة ثانية (١٠ ثواني)
+  // فوقها، فالصكة الجاية تبدأ بعد الـ٨ ثواني العادية بس
+  if (action.type === 'sawa' && t.sawa && after.qaidLate && !after.qaidResult) {
+    const { qaidLate: _ql, ...g2 } = after; void _ql;
+    after = g2 as GameState;
+  }
   // «سوا»: أول شي تنكشف أوراق الكل الباقية ثانيتين (الصكة ما تنحسب الحين)، وبعدها الخطوة التلقائية تحسبها
   if (action.type === 'sawa' && !t.sawa) {
     return {
