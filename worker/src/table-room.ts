@@ -675,7 +675,7 @@ export class TableRoom extends DurableObject<Env> {
     if (voice) this.devVoiceBanned.add(uid); else this.devVoiceBanned.delete(uid);
     if (voice !== had) await this.ctx.storage.put('devVoice', [...this.devVoiceBanned]);
     if (voice) { await this.loadVoice(); this.toVoice((v, id) => v.block(id, uid)); }
-    if (voice !== had) { const t = this.table ?? (await this.load()); if (t) { await this.loadVoice(); this.pushVoice(t); } }
+    if (voice || had) { const t = this.table ?? (await this.load()); if (t) this.pushVoice(t); }
     if (!notices.length) return;
     for (const w of this.ctx.getWebSockets()) {
       if (w.readyState !== WebSocket.OPEN || (w.deserializeAttachment() as { uid: string }).uid !== uid) continue;
@@ -722,6 +722,8 @@ export class TableRoom extends DurableObject<Env> {
     const ua = request.headers.get('User-Agent') ?? '';
     const plat = /okhttp|android/i.test(ua) ? 'أندرويد' : /cfnetwork|darwin|iphone|ios/i.test(ua) ? 'آيفون' : 'آخر';
     pair[1].serializeAttachment({ uid, plat, at: Date.now() });
+    // مركز اللاعب يعرف طاولته الحالية (حظر المطوّر يوصل لها على طول، مهما كانت طريقة دخوله)
+    this.ctx.waitUntil(this.env.HUBS.get(this.env.HUBS.idFromName(uid)).setTable(this.ctx.id.toString()).catch(() => {}));
     const t = await this.load();
     await this.loadVoice();
     if (t) pair[1].send(JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));

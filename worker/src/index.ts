@@ -774,7 +774,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         // حظر المطوّر من المحادثة الصوتية: يسمع بس، ما يقدر يفتح الميكروفون
         if (b.op === 'publish' || (b.op === 'mute' && b.muted !== true)) {
           const until = (await env.PRESENCE.get(env.PRESENCE.idFromName('global')).banGet(user.uid).catch(() => ({} as Partial<Record<BanType, number>>))).voice;
-          if (until !== undefined) return json({ error: 'voice-banned', message: banMessage('voice', until, Date.now()) }, 400);
+          if (until !== undefined) {
+            // الطاولة تعرف إنه محظور: يظهر للكل مكتوم (مثل كتم المالك)، وتطبيقه يمنعه يفتح المايك من أول ضغطة
+            await env.TABLES.get(env.TABLES.idFromString(voiceMatch[1])).devBan(user.uid, [], true).catch(() => {});
+            return json({ error: 'voice-banned', message: banMessage('voice', until, Date.now()) }, 400);
+          }
         }
         const info = await env.TABLES.get(env.TABLES.idFromString(voiceMatch[1])).voiceInfo(user.uid);
         const out = await env.VOICES.get(env.VOICES.idFromName(voiceMatch[1])).voice(voiceMatch[1], user.uid, b, info);
