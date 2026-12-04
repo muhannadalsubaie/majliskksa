@@ -881,16 +881,24 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if ((pathname === '/support/ban' || pathname === '/support/unban' || pathname === '/support/ban-status') && request.method === 'POST') {
       if (!(await isDev())) return json({ error: 'not-found' }, 404);
       const b = await body();
-      const t = await support().supportGet(String(b.id ?? ''));
-      if (!t?.target) return json({ error: 'not-found' }, 404);
+      // الهدف: من تذكرة بلاغ (id)، أو مباشرة بمعرّف اللاعب (uid) من قائمة اللاعب في الطاولة
+      let target: { uid: string; name: string } | undefined;
+      if (typeof b.uid === 'string' && b.uid.length > 3 && b.uid.length < 129) {
+        const name = await usernameOf(b.uid).catch(() => '');
+        if (!name) return json({ error: 'not-found' }, 404);
+        target = { uid: b.uid, name };
+      } else target = (await support().supportGet(String(b.id ?? '')))?.target;
+      if (!target) return json({ error: 'not-found' }, 404);
+      // ما ينحظر المطور ولا نفسك
+      if (target.uid === user.uid || DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(target!.name))) return json({ error: 'forbidden' }, 403);
       const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
       if (pathname === '/support/ban') {
         const types = (Array.isArray(b.types) ? b.types : []).filter((x): x is BanType => BAN_TYPES.includes(x as BanType));
         const days = BAN_DAYS.includes(Number(b.days)) ? Number(b.days) : 1;
         if (!types.length) return json({ error: 'bad-request' }, 400);
-        await presence.banSet(t.target.uid, t.target.name, types, days);
-      } else if (pathname === '/support/unban') await presence.banRemove(t.target.uid);
-      return json({ ok: true, ban: await presence.banGet(t.target.uid) });
+        await presence.banSet(target.uid, target.name, types, days);
+      } else if (pathname === '/support/unban') await presence.banRemove(target.uid);
+      return json({ ok: true, ban: await presence.banGet(target.uid) });
     }
     // صورة مرفقة (لصاحب التذكرة أو المطور)
     const supImg = pathname.match(/^\/support\/image\/([a-z0-9]{4,20})\/([0-3])$/);
