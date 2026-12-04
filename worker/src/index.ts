@@ -216,7 +216,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // حظر المطوّر: نحفظ جهازه (ورقم الجهاز الثابت hw لو أرسله التطبيق) والـIP، ولو واحد منها محظور ينحظر هالحساب بعد
       const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
       const ip = (request.headers.get('CF-Connecting-IP') ?? '').slice(0, 64);
-      const ids = [url.searchParams.get('hw') ?? '', url.searchParams.get('device') ?? ''].map((x) => x.slice(0, 64)).filter(Boolean);
+      const ids = [url.searchParams.get('hw') ?? '', url.searchParams.get('device') ?? ''].map((x) => x.slice(0, 64)).filter((x) => x.length > 3);
       const seen = (async () => { for (const d of ids.length ? ids : ['']) await presence.banSeen(me.uid, d ? `d:${d}` : '', ip); })().catch(() => {});
       if (ctx) ctx.waitUntil(seen);
       return env.HUBS.get(env.HUBS.idFromName(me.uid)).fetch(inner);
