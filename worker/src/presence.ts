@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env';
 import { Firestore } from './firestore';
-import { type Ban, type BanType, type Seen, addBan, banOf, noteSeen, removeBan, spread } from '../../shared/ban';
+import { type Ban, type BanType, type Seen, active, addBan, banOf, noteSeen, removeBan, spread } from '../../shared/ban';
 
 /**
  * المتصلون في التطبيق كله: غرفة وحدة يتصل فيها كل جوال مفتوح على التطبيق.
@@ -184,14 +184,31 @@ export class Presence extends DurableObject<Env> {
   private async saveBans(b: Ban[]) { this.banList = b; await this.ctx.storage.put('bans', b); }
 
   /** كل ما فتح أحد التطبيق: نحفظ جهازه والـIP، ولو الجهاز أو الـIP محظور ينحظر هالحساب بعد */
-  async banSeen(uid: string, device: string, ip: string) {
+  /**
+   * دخول جديد: نحفظ جهازه. يرجع true لو هالجوال محظور (أو الحساب نفسه في حظر)، وعندها المركز يتأكد إنه
+   * مو حساب المطوّر قبل ما ينضاف للحظر (banSpread)، ولو كان المطوّر ينشال منه (banForget)
+   */
+  async banSeen(uid: string, device: string, ip: string): Promise<boolean> {
     const prev = await this.ctx.storage.get<Seen>(`seen:${uid}`);
     const next = noteSeen(prev, device, ip);
     if (JSON.stringify(prev) !== JSON.stringify(next)) await this.ctx.storage.put(`seen:${uid}`, next);
     const list = await this.bans();
-    if (!list.length) return;
-    const r = spread(list, uid, [device], [ip], Date.now());
+    if (!list.length) return false;
+    const now = Date.now();
+    return list.some((b) => active(b, now) && b.uids.includes(uid)) || spread(list, uid, [device], [ip], now).changed;
+  }
+
+  /** الجوال محظور: هالحساب ينضاف للحظر */
+  async banSpread(uid: string, devices: string[]) {
+    const r = spread(await this.bans(), uid, devices, [], Date.now());
     if (r.changed) await this.saveBans(r.bans);
+  }
+
+  /** حساب المطوّر ما ينحظر أبداً (لو جرّب الحظر على حساب ثاني في نفس جواله) */
+  async banForget(uid: string) {
+    const list = await this.bans();
+    if (!list.some((b) => b.uids.includes(uid))) return;
+    await this.saveBans(list.map((b) => ({ ...b, uids: b.uids.filter((u) => u !== uid) })).filter((b) => b.uids.length));
   }
 
   async banSet(uid: string, name: string, types: BanType[], days: number) {
@@ -204,5 +221,13 @@ export class Presence extends DurableObject<Env> {
 
   async banGet(uid: string): Promise<Partial<Record<BanType, number>>> {
     return banOf(await this.bans(), uid, Date.now());
+  }
+
+  /** من هالقائمة: مين محظور الحين من نوع معيّن (للمحادثة الصوتية: ما أحد يسمعه) */
+  async bannedFrom(type: BanType, uids: string[]): Promise<string[]> {
+    const list = await this.bans();
+    if (!list.length) return [];
+    const now = Date.now();
+    return uids.filter((u) => banOf(list, u, now)[type] !== undefined);
   }
 }

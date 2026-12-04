@@ -217,7 +217,16 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
       const ip = (request.headers.get('CF-Connecting-IP') ?? '').slice(0, 64);
       const ids = [url.searchParams.get('hw') ?? '', url.searchParams.get('device') ?? ''].map((x) => x.slice(0, 64)).filter((x) => x.length > 3);
-      const seen = (async () => { for (const d of ids.length ? ids : ['']) await presence.banSeen(me.uid, d ? `d:${d}` : '', ip); })().catch(() => {});
+      const seen = (async () => {
+        const devices = (ids.length ? ids : ['']).map((d) => (d ? `d:${d}` : ''));
+        let hit = false;
+        for (const d of devices) if (await presence.banSeen(me.uid, d, ip)) hit = true;
+        if (!hit) return;
+        // الجوال محظور: لو هذا حساب المطوّر (جرّب الحظر على حساب ثاني في نفس جواله) ما ينحظر، وإلا ينضاف للحظر
+        const name = devAuth ? '' : String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', me.uid))?.username ?? '');
+        const dev = (await isUnlimited(me, env.UNLIMITED_EMAIL_SHA256)) || (!!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
+        if (dev) await presence.banForget(me.uid); else await presence.banSpread(me.uid, devices.filter(Boolean));
+      })().catch(() => {});
       if (ctx) ctx.waitUntil(seen);
       return env.HUBS.get(env.HUBS.idFromName(me.uid)).fetch(inner);
     }
@@ -898,7 +907,17 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (!types.length) return json({ error: 'bad-request' }, 400);
         await presence.banSet(target.uid, target.name, types, days);
       } else if (pathname === '/support/unban') await presence.banRemove(target.uid);
-      return json({ ok: true, ban: await presence.banGet(target.uid) });
+      const ban = await presence.banGet(target.uid);
+      // يطبق على طول في طاولته الحالية: يوقف الكلام لو فاتح المايك، ويجيه تنبيه بوش انحظر منه
+      if (pathname !== '/support/ban-status') {
+        const tableId = await hub(target.uid).currentTable().catch(() => null);
+        if (tableId && /^[0-9a-f]{64}$/.test(tableId)) {
+          const now = Date.now();
+          const notices = (Object.keys(ban) as BanType[]).map((k) => banMessage(k, ban[k]!, now));
+          await env.TABLES.get(env.TABLES.idFromString(tableId)).devBan(target.uid, notices, ban.voice !== undefined).catch((e) => console.error('devBan', (e as Error).message));
+        }
+      }
+      return json({ ok: true, ban });
     }
     // صورة مرفقة (لصاحب التذكرة أو المطور)
     const supImg = pathname.match(/^\/support\/image\/([a-z0-9]{4,20})\/([0-3])$/);

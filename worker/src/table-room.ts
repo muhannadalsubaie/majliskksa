@@ -627,13 +627,51 @@ export class TableRoom extends DurableObject<Env> {
   /** الطاولة مع قائمة المحادثة الصوتية (للعرض فقط — ما تنحفظ داخل حالة اللعب) */
   private withVoice(t: TableData): TableData {
     // من طلع من الطاولة ما يظهر في قائمة الصوت (لو غرفة الصوت ما لحقت تحذفه)
-    return { ...t, voice: Object.fromEntries(Object.entries(this.voiceMap).filter(([u]) => memberName(t, u) !== null)) };
+    const voice = Object.fromEntries(Object.entries(this.voiceMap).filter(([u]) => memberName(t, u) !== null));
+    // المحظور من المطوّر من الصوت يظهر للكل مكتوم: تطبيقه يقفل المايك، والباقين ما يسحبون صوته
+    const dev = [...this.devVoiceBanned].filter((u) => !(t.voiceBlocked ?? []).includes(u));
+    return dev.length ? { ...t, voice, voiceBlocked: [...(t.voiceBlocked ?? []), ...dev] } : { ...t, voice };
+  }
+
+  /** المحظورين من المطوّر من المحادثة الصوتية (للعرض بس، ما ينحفظ: يتحدث من حظر المطوّر وطلبات الصوت) */
+  private devVoiceBanned = new Set<string>();
+
+  /** نرسل قائمة الصوت للكل (بعد تغيّر الكتم) */
+  private pushVoice(t: TableData) {
+    const view = viewFor(this.withVoice(t), '').voice;
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
+      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: viewFor(this.withVoice(t), a.uid) })); } catch { /* اتصال مغلق */ }
+    }
   }
 
   /** غرفة الصوت تسأل: هل هو عضو، وش اسمه، ومين مكتوم (قراءة فقط، ما تمر بطابور اللعب) */
   async voiceInfo(uid: string): Promise<VoiceInfo> {
     const t = await this.load();
-    return { name: t ? memberName(t, uid) : null, blocked: t ? voiceBlockedOf(t) : [] };
+    if (!t) return { name: null, blocked: [] };
+    await this.loadVoice();
+    // المحظورين من المطوّر من المحادثة الصوتية: مثل المكتوم من المالك (ما ينسمع صوته أبداً، حتى لو كان فاتح المايك قبل الحظر)
+    const inVoice = [...new Set([uid, ...Object.keys(this.voiceMap)])];
+    const devBanned = await this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).bannedFrom('voice', inVoice).catch(() => [] as string[]);
+    for (const u of devBanned) this.devVoiceBanned.add(u);
+    return { name: memberName(t, uid), blocked: [...new Set([...voiceBlockedOf(t), ...devBanned])] };
+  }
+
+  /**
+   * المطوّر حظر (أو فك حظر) حساب موجود في هالطاولة: يطبق على طول بدون انتظار.
+   * ننسى المحفوظ عنه، ولو الحظر يشمل الصوت ينكتم في المحادثة الحين، ويوصله تنبيه واضح
+   */
+  async devBan(uid: string, notices: string[], voice: boolean): Promise<void> {
+    this.banCache.delete(uid);
+    const had = this.devVoiceBanned.has(uid);
+    if (voice) this.devVoiceBanned.add(uid); else this.devVoiceBanned.delete(uid);
+    if (voice) { await this.loadVoice(); this.toVoice((v, id) => v.block(id, uid)); }
+    if (voice !== had) { const t = this.table ?? (await this.load()); if (t) { await this.loadVoice(); this.pushVoice(t); } }
+    if (!notices.length) return;
+    for (const w of this.ctx.getWebSockets()) {
+      if (w.readyState !== WebSocket.OPEN || (w.deserializeAttachment() as { uid: string }).uid !== uid) continue;
+      for (const message of notices) { try { w.send(JSON.stringify({ type: 'notice', message })); } catch { /* closed */ } }
+    }
   }
 
   /** غرفة الصوت تغيّرت قائمتها: نحفظها لحالها ونرسلها (ما نلمس حالة اللعب) */
@@ -880,11 +918,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** رسالة دردشة: تصل لكل الموجودين إلا من أطفأ الدردشة عنده. يرجع نص الخطأ إن رُفضت */
-  /** حظر المطوّر (من غرفة Presence)، محفوظ ٣٠ ثانية عشان ما نسأل مع كل رسالة */
+  /** حظر المطوّر (من غرفة Presence)، محفوظ ١٠ ثواني عشان ما نسأل مع كل رسالة (والحظر الجديد يمسحه على طول) */
   private banCache = new Map<string, { at: number; ban: Partial<Record<BanType, number>> }>();
   private async banOf(uid: string): Promise<Partial<Record<BanType, number>>> {
     const hit = this.banCache.get(uid);
-    if (hit && Date.now() - hit.at < 30_000) return hit.ban;
+    if (hit && Date.now() - hit.at < 10_000) return hit.ban;
     const ban = await this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).banGet(uid).catch(() => hit?.ban ?? {});
     this.banCache.set(uid, { at: Date.now(), ban });
     return ban;
