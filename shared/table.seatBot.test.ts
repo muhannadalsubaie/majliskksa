@@ -31,3 +31,27 @@ describe('دق ولد', () => {
     expect(() => daqWalad(t, ['a', 'b', 'c'], Math.random)).toThrow();
   });
 });
+
+import { drawAnnouncement } from './table';
+describe('القرعة (التركس والطرنيب والدومينو)', () => {
+  const people = ['a', 'b', 'c', 'd', 'e'].map((u) => ({ uid: u, username: u, isBot: false }));
+  it('الدومينو: لاعبين أو ثلاثة يكفون، والإعلان «قرعة» بدون فرق', () => {
+    let t = newTable('t2', { uid: 'o', username: 'o' }, false, 0, 'domino');
+    t = { ...t, spectators: [...t.spectators, ...people] };
+    const out = daqWalad(t, ['a', 'b', 'c'], () => 0.5);
+    expect(out.seats.filter(Boolean)).toHaveLength(3);
+    expect(out.seats.slice(0, 3).every(Boolean)).toBe(true);
+    expect(drawAnnouncement(out)).toMatch(/^قرعة: /);
+    expect(drawAnnouncement(out)).not.toMatch(/الفريق/);
+    expect(() => daqWalad(t, ['a'], Math.random)).toThrow();
+  });
+  it('التركس الفردي: ترتيب اللاعبين، والبلوت يبقى «دق ولد» بالفريقين', () => {
+    let t = newTable('t3', { uid: 'o', username: 'o' }, false, 0, 'trix');
+    t = { ...t, spectators: [...t.spectators, ...people] };
+    const out = daqWalad(t, ['o', 'a', 'b', 'c', 'd'], () => 0.2);
+    expect(drawAnnouncement(out)).toMatch(/^قرعة: [^الفريق]+$/);
+    let b = newTable('t4', { uid: 'o', username: 'o' }, false, 0);
+    b = { ...b, spectators: [...b.spectators, ...people] };
+    expect(drawAnnouncement(daqWalad(b, ['o', 'a', 'b', 'c'], () => 0.2))).toMatch(/^دق ولد: الفريق الأول \S+ و\S+، والفريق الثاني \S+ و\S+$/);
+  });
+});

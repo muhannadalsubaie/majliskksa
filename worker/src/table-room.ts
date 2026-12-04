@@ -11,7 +11,7 @@ import { RANKS, SUITS } from '../../shared/baloot/cards';
 import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
-  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
+  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, DRAW_KINDS, drawAnnouncement, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
@@ -132,6 +132,7 @@ function parseAction(raw: unknown, seat: Seat): Action | null {
 const ERRORS: Record<string, string> = {
   'pro-only': 'لازم كل اللاعبين يكونون مشتركين في الباقة',
   'need-four': 'اختر أربعة لاعبين أو أكثر',
+  'need-two': 'اختر لاعبين اثنين أو أكثر',
   'owner-pro-only': 'هذي الميزة للمشتركين في الباقة الاحترافية',
   'bad-password': 'كلمة المرور لازم تكون ٦ أرقام',
   'not-enough-coins': 'رصيدك من العملات لا يكفي',
@@ -1240,14 +1241,13 @@ export class TableRoom extends DurableObject<Env> {
         break;
       }
       case 'daqWalad': {
-        // «دق ولد»: مالك الطاولة (للجميع) يختار ٤ أو أكثر من الموجودين، وينختار ٤ عشوائياً ويتوزعون على الفريقين
+        // «دق ولد» (البلوت) / «قرعة» (التركس والطرنيب والدومينو): المالك يختار من الموجودين، وينختار اللاعبين عشوائياً
         if (!isOwner) throw new Error('not-owner');
-        if (kindOf(t) !== 'baloot') throw new Error('bad-request');
+        if (!(DRAW_KINDS as readonly string[]).includes(kindOf(t))) throw new Error('bad-request');
         const uids = Array.isArray(msg.uids) ? msg.uids.filter((u): u is string => typeof u === 'string').slice(0, 20) : [];
         const next = daqWalad(t, uids, rng);
         await this.save(next);
-        const n = (i: number) => next.seats[i]?.username ?? '';
-        this.broadcast([`دق ولد: الفريق الأول ${n(0)} و${n(2)}، والفريق الثاني ${n(1)} و${n(3)}`]);
+        this.broadcast([drawAnnouncement(next)]);
         await this.publish(next);
         break;
       }

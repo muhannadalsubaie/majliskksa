@@ -424,21 +424,33 @@ export function assignSeat(t: TableData, seat: Seat, uid: string): TableData {
 }
 
 /**
- * «دق ولد» (البلوت، قبل البداية): من اللي اختارهم المالك من الموجودين (٤ أو أكثر) ينختار ٤ عشوائياً،
- * ويتوزعون عشوائياً على المقاعد (الفريقين). الباقي مشاهدين، والروبوتات تنشال.
+ * «دق ولد» (البلوت) أو «قرعة» (التركس والطرنيب والدومينو)، قبل البداية: من اللي اختارهم المالك من الموجودين
+ * ينختار عدد اللاعبين عشوائياً (٤، والدومينو من ٢ إلى ٤ حسب المختارين) ويتوزعون عشوائياً على المقاعد.
+ * الباقي مشاهدين، والروبوتات تنشال.
  */
+export const DRAW_KINDS = ['baloot', 'trix', 'tarneeb', 'domino'] as const;
+export const drawName = (t: TableData) => ((t.kind ?? 'baloot') === 'baloot' ? 'دق ولد' : 'قرعة');
 export function daqWalad(t: TableData, uids: string[], rng: Rng): TableData {
   if (!inLobby(t)) throw new TableError('game-started');
+  const domino = t.kind === 'domino';
   const present = humanMembers(t);
   const picked = [...new Set(uids)].map((u) => present.find((m) => m.uid === u)).filter((m): m is Member => !!m);
-  if (picked.length < 4) throw new TableError('need-four');
-  // خلط عشوائي (Fisher–Yates) ثم أول أربعة بالترتيب على المقاعد
+  if (domino ? picked.length < 2 : picked.length < 4) throw new TableError(domino ? 'need-two' : 'need-four');
+  // خلط عشوائي (Fisher–Yates) ثم أول أربعة (أو أقل في الدومينو) بالترتيب على المقاعد
   const pool = [...picked];
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const chosen = pool.slice(0, 4);
-  const seats = [chosen[0], chosen[1], chosen[2], chosen[3]] as TableData['seats'];
+  const seats = t.seats.map((_, i) => chosen[i] ?? null) as TableData['seats'];
   const spectators = present.filter((m) => !chosen.some((c) => c.uid === m.uid));
   return { ...t, seats, spectators };
+}
+
+/** نص الإعلان بعد «دق ولد» / «قرعة»: الفريقين إن كانت اللعبة فرق، وإلا ترتيب اللاعبين */
+export function drawAnnouncement(t: TableData): string {
+  const names = t.seats.filter((m): m is Member => !!m).map((m) => m.username);
+  const teams = names.length === 4 && gameOptions(t).teams;
+  if (teams) return `${drawName(t)}: الفريق الأول ${names[0]} و${names[2]}، والفريق الثاني ${names[1]} و${names[3]}`;
+  return `${drawName(t)}: ${names.join('، ')}`;
 }
 
 /** المالك يُخلي مقعداً (قبل بدء اللعب): الإنسان يصبح مشاهداً، والروبوت يُزال */
