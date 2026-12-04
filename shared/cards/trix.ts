@@ -356,12 +356,14 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
     // الأوراق الخطرة كلها (شايب الهاص والبنات)، والمدبلة عليها ×2، وعداد الأكلات والديمن
     const isDbl = (r: Card['r'], su: Suit) => (s.doubles ?? []).some((d) => d.card.r === r && d.card.s === su);
     const list: [Card['r'], Suit][] = [['K', 'H'], ['Q', 'S'], ['Q', 'H'], ['Q', 'D'], ['Q', 'C']];
-    b.marks = list.map(([r, su], k) => ({ card: { id: -120 - k, r, s: su }, by: whoTook(r, su), doubled: isDbl(r, su), ...dblBy(r, su) }));
-    const gone = s.taken.flat().filter((k) => k.s === 'D').length;
-    b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13، الديمن الباقي ${13 - gone}`;
+    // البنات والديمن ما ينكشفون (وش انأكل وكم باقي) عشان ما يصير اللعب مكشوف:
+    // شايب الهاص يبان مثل قبل، والبنت تطلع بس لو انطلب عليها دبل (×2 واسم اللي دبّلها، بدون مين أكلها)
+    b.marks = list.filter(([r, su]) => r === 'K' || isDbl(r, su))
+      .map(([r, su], k) => ({ card: { id: -120 - k, r, s: su }, by: r === 'K' ? whoTook(r, su) : null, doubled: isDbl(r, su), ...dblBy(r, su) }));
+    b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
     const dbl = (s.doubles ?? []).map((d) => `${names[d.seat]} دبّل ${cardName(d.card)}`);
-    const rest = b.marks.filter((m) => !m.by).map((m) => cardName(m.card));
-    b.read = `${s.phase === 'double' ? 'الدبل: ' : ''}${dbl.length ? dbl.join('، ') + '. ' : ''}${b.counter}. باقي: ${rest.join('، ') || 'ما بقى شي خطر'}`;
+    const kBy = whoTook('K', 'H');
+    b.read = `${s.phase === 'double' ? 'الدبل: ' : ''}${dbl.length ? dbl.join('، ') + '. ' : ''}${b.counter}. ${kBy ? `شايب الهاص أكله ${kBy}` : 'شايب الهاص لسا ما انلعب'}`;
     return b;
   }
   if (c === 'king') {
@@ -370,16 +372,16 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
     const dk = (s.doubles ?? []).find((d) => isKingH(d.card));
     b.read = `${dk ? `${names[dk.seat]} دبّل شايب الهاص. ` : ''}${by ? `شايب الهاص أكله ${by}، عليه ${dk ? 150 : 75}` : 'شايب الهاص لسا ما انلعب'}`;
   } else if (c === 'queens') {
-    b.marks = (['S', 'H', 'D', 'C'] as Suit[]).map((su, k) => ({ card: { id: -110 - k, r: 'Q', s: su }, by: whoTook('Q', su), doubled: (s.doubles ?? []).some((d) => d.card.r === 'Q' && d.card.s === su), ...dblBy('Q', su) }));
-    const rest = b.marks.filter((m) => !m.by).map((m) => SUIT_NAMES[m.card.s]);
-    const took = [0, 1, 2, 3].filter((x) => qCount(s, x)).map((x) => `${names[x]} ${qCount(s, x)}`);
+    // البنات ما تنكشف (وش انأكل منها ومين أكلها) عشان ما يصير اللعب مكشوف: تطلع بس البنت المدبّلة (×2 واسم اللي دبّلها)
+    b.marks = (['S', 'H', 'D', 'C'] as Suit[]).filter((su) => (s.doubles ?? []).some((d) => d.card.r === 'Q' && d.card.s === su))
+      .map((su, k) => ({ card: { id: -110 - k, r: 'Q', s: su }, by: null, doubled: true, ...dblBy('Q', su) }));
     const dq = (s.doubles ?? []).filter((d) => d.card.r === 'Q').map((d) => `${names[d.seat]} دبّل ${cardName(d.card)}`);
-    b.read = `${dq.length ? dq.join('، ') + '. ' : ''}${rest.length ? `باقي بنت ${rest.join(' و')}` : 'انأكلت البنات كلها'}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
+    b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
+    b.read = `${dq.length ? dq.join('، ') + '. ' : ''}${b.counter}`;
   } else if (c === 'diamonds') {
-    const gone = s.taken.flat().filter((k) => k.s === 'D').length;
-    b.counter = `الديمن الباقي: ${13 - gone} من 13`;
-    const took = [0, 1, 2, 3].filter((x) => dCount(s, x)).map((x) => `${names[x]} ${dCount(s, x)}`);
-    b.read = `${b.counter}${took.length ? `. أكل: ${took.join('، ')}` : ''}`;
+    // الديمن ما ينكشف كم باقي منه ولا مين أكل كم، عشان ما يصير اللعب مكشوف
+    b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
+    b.read = b.counter;
   } else if (c === 'ltoosh') {
     b.counter = `الأكلة ${Math.min(played + 1, 13)} من 13`;
     const took = [0, 1, 2, 3].filter((x) => s.tricksWon[x]).map((x) => `${names[x]} ${s.tricksWon[x]}`);

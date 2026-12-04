@@ -10,11 +10,16 @@ describe('لوحة الطاولة', () => {
     const s0 = newTrix(rng);
     expect(trixEngine.ui(s0, s0.owner, names).board?.steps?.length).toBe(5);
     const q = trixEngine.ui(chooseContract(s0, s0.owner, 'queens'), 0, names).board!;
-    expect(q.marks?.length).toBe(4);
+    // البنات ما تنكشف (وش انأكل منها): ما تطلع إلا المدبّلة
+    expect(q.marks?.length ?? 0).toBe(0);
+    expect(q.read).not.toContain('باقي بنت');
     expect(q.tone).toBe('purple');
     const k = trixEngine.ui(chooseContract(s0, s0.owner, 'king'), 0, names).board!;
     expect(k.marks?.[0].card.r).toBe('K');
-    expect(trixEngine.ui(chooseContract(s0, s0.owner, 'diamonds'), 0, names).board!.counter).toContain('13 من 13');
+    // الديمن ما ينكشف كم باقي منه
+    const d = trixEngine.ui(chooseContract(s0, s0.owner, 'diamonds'), 0, names).board!;
+    expect(d.counter).toBe('الأكلة 1 من 13');
+    expect(d.read).not.toContain('الديمن الباقي');
     const t = trixEngine.ui(chooseContract(s0, s0.owner, 'trix'), 0, names).board!;
     expect(t.rows?.length).toBe(4);
     expect(t.rows![0].low).toBe('ولد');
