@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env';
 import { Firestore } from './firestore';
+import { type Ban, type BanType, type Seen, addBan, banOf, noteSeen, removeBan, spread } from '../../shared/ban';
 
 /**
  * المتصلون في التطبيق كله: غرفة وحدة يتصل فيها كل جوال مفتوح على التطبيق.
@@ -172,5 +173,36 @@ export class Presence extends DurableObject<Env> {
 
   async webSocketError(ws: WebSocket) {
     await this.webSocketClose(ws);
+  }
+
+  // ───── حظر المطوّر (الدردشة، الصوت، القيد): الحظورات وآخر أجهزة كل حساب ─────
+  private banList: Ban[] | null = null;
+  private async bans(): Promise<Ban[]> {
+    if (!this.banList) this.banList = (await this.ctx.storage.get<Ban[]>('bans')) ?? [];
+    return this.banList;
+  }
+  private async saveBans(b: Ban[]) { this.banList = b; await this.ctx.storage.put('bans', b); }
+
+  /** كل ما فتح أحد التطبيق: نحفظ جهازه والـIP، ولو الجهاز أو الـIP محظور ينحظر هالحساب بعد */
+  async banSeen(uid: string, device: string, ip: string) {
+    const prev = await this.ctx.storage.get<Seen>(`seen:${uid}`);
+    const next = noteSeen(prev, device, ip);
+    if (JSON.stringify(prev) !== JSON.stringify(next)) await this.ctx.storage.put(`seen:${uid}`, next);
+    const list = await this.bans();
+    if (!list.length) return;
+    const r = spread(list, uid, [device], [ip], Date.now());
+    if (r.changed) await this.saveBans(r.bans);
+  }
+
+  async banSet(uid: string, name: string, types: BanType[], days: number) {
+    const seen = await this.ctx.storage.get<Seen>(`seen:${uid}`);
+    const now = Date.now();
+    await this.saveBans(addBan(await this.bans(), uid, name, seen, types, days, now, now.toString(36)));
+  }
+
+  async banRemove(uid: string) { await this.saveBans(removeBan(await this.bans(), uid, Date.now())); }
+
+  async banGet(uid: string): Promise<Partial<Record<BanType, number>>> {
+    return banOf(await this.bans(), uid, Date.now());
   }
 }

@@ -1,4 +1,5 @@
 import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
+import { type BanType, banMessage } from '../../shared/ban';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
 import { REPORT_REASONS, pushRecent, reportText, verifyReport, type RecentLine } from '../../shared/report';
@@ -747,6 +748,9 @@ export class TableRoom extends DurableObject<Env> {
       return;
     }
     if (msg.type === 'chat') {
+      // حظر المطوّر من الدردشة الكتابية: الرسالة ما تنرسل، وصاحبها يجيه تنبيه واضح
+      const banned = (await this.banOf(uid)).chat;
+      if (banned !== undefined) { ws.send(JSON.stringify({ type: 'notice', message: banMessage('chat', banned, Date.now()) })); return; }
       const error = this.chat(ws, t, uid, msg.text);
       if (error) ws.send(JSON.stringify({ type: 'error', message: error }));
       return;
@@ -861,7 +865,7 @@ export class TableRoom extends DurableObject<Env> {
       game: GAME_NAMES[kindOf(t)] ?? kindOf(t), tableId: t.id, seat: seat === null ? 'مشاهد' : `المقعد ${seat + 1}`, at: now, evidence,
     });
     try {
-      await this.env.HUBS.get(this.env.HUBS.idFromName('__support__')).supportCreate({ uid: REPORTS_UID, username: memberName(t, uid) ?? '', kind: 'complaint', text }, []);
+      await this.env.HUBS.get(this.env.HUBS.idFromName('__support__')).supportCreate({ uid: REPORTS_UID, username: memberName(t, uid) ?? '', kind: 'complaint', text, target: { uid: target, name: targetName } }, []);
     } catch { return { error: 'تعذّر إرسال البلاغ، حاول مرة ثانية' }; }
     this.lastReport.set(key, now);
     // تنبيه للمطور على طول (لو كان فاتح التطبيق): البلاغ في الدعم
@@ -875,6 +879,16 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** رسالة دردشة: تصل لكل الموجودين إلا من أطفأ الدردشة عنده. يرجع نص الخطأ إن رُفضت */
+  /** حظر المطوّر (من غرفة Presence)، محفوظ ٣٠ ثانية عشان ما نسأل مع كل رسالة */
+  private banCache = new Map<string, { at: number; ban: Partial<Record<BanType, number>> }>();
+  private async banOf(uid: string): Promise<Partial<Record<BanType, number>>> {
+    const hit = this.banCache.get(uid);
+    if (hit && Date.now() - hit.at < 30_000) return hit.ban;
+    const ban = await this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).banGet(uid).catch(() => hit?.ban ?? {});
+    this.banCache.set(uid, { at: Date.now(), ban });
+    return ban;
+  }
+
   private chat(ws: WebSocket, t: TableData, uid: string, raw: unknown): string | null {
     if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة مطفأة عندك';
     if (!inTable(t, uid)) return 'لست في هذه الطاولة';
@@ -907,6 +921,15 @@ export class TableRoom extends DurableObject<Env> {
         if (!action) throw new Error('bad-action');
         // خلال المهلة بين قرار اللاعب السابق وانتقال الدور (أو كشف أوراق «سوا») لا يُقبل قرار جديد
         // (التسجيلة تنقبل في أي وقت، حتى وقت كشف أوراق سوا)
+        // حظر المطوّر من تسجيل القيد
+        if (action.type === 'qaid') {
+          const banned = (await this.banOf(uid)).qaid;
+          if (banned !== undefined) {
+            const m = banMessage('qaid', banned, Date.now());
+            for (const w of this.ctx.getWebSockets()) if ((w.deserializeAttachment() as { uid?: string } | null)?.uid === uid) { try { w.send(JSON.stringify({ type: 'notice', message: m })); } catch { /* مغلق */ } }
+            throw new IllegalAction(m);
+          }
+        }
         if ((holding(t) || t.sawa) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
         this.gl(`${this.seatTag(uid)} حركة: ${actionSig(action)}`);
         const r = applyWithEvents(t, action, rng);

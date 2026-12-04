@@ -498,7 +498,7 @@ export class UserHub extends DurableObject<Env> {
     }
   }
 
-  async supportCreate(t: { uid: string; username: string; kind: 'complaint' | 'question'; text: string }, images: ArrayBuffer[]): Promise<string> {
+  async supportCreate(t: { uid: string; username: string; kind: 'complaint' | 'question'; text: string; target?: { uid: string; name: string } }, images: ArrayBuffer[]): Promise<string> {
     await this.pruneClosedTickets();
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const ticket: SupportTicket = { id, ...t, images: images.length, at: Date.now(), status: 'open', messages: [{ from: 'user', text: t.text, at: Date.now() }] };
@@ -670,6 +670,8 @@ export interface SupportTicket {
   /** وقت الإغلاق (التذاكر المغلقة من أكثر من ٣٠ يوم تنحذف) */
   closedAt?: number;
   messages: { from: 'user' | 'dev'; text: string; at: number }[];
+  /** البلاغ: الحساب المبلَّغ عنه (المطوّر يقدر يحظره من التذكرة) */
+  target?: { uid: string; name: string };
 }
 
 /** حدود تذاكر الدعم */

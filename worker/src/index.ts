@@ -11,6 +11,7 @@ import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
 import { ssvRewardProblem, verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
+import { BAN_DAYS, BAN_TYPES, type BanType, banMessage } from '../../shared/ban';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_3M_ID, PRO_3M_MS, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
@@ -50,9 +51,9 @@ export default {
     }
   },
 
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     try {
-      return await handle(request, env);
+      return await handle(request, env, ctx);
     } catch (e) {
       // رسالة الخطأ فقط (بدون أي أسرار) لتسهيل التشخيص
       console.error(e);
@@ -61,7 +62,7 @@ export default {
   },
 };
 
-async function handle(request: Request, env: Env): Promise<Response> {
+async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return json({ error: 'not-found' }, 404);
@@ -212,6 +213,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
       inner.headers.set('X-Uid', me.uid);
       // رقم الجوال (للتسجيل من جوال واحد بس)
       inner.headers.set('X-Device', (url.searchParams.get('device') ?? '').slice(0, 64));
+      // حظر المطوّر: نحفظ جهازه (ورقم الجهاز الثابت hw لو أرسله التطبيق) والـIP، ولو واحد منها محظور ينحظر هالحساب بعد
+      const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
+      const ip = (request.headers.get('CF-Connecting-IP') ?? '').slice(0, 64);
+      const ids = [url.searchParams.get('hw') ?? '', url.searchParams.get('device') ?? ''].map((x) => x.slice(0, 64)).filter(Boolean);
+      const seen = (async () => { for (const d of ids.length ? ids : ['']) await presence.banSeen(me.uid, d ? `d:${d}` : '', ip); })().catch(() => {});
+      if (ctx) ctx.waitUntil(seen);
       return env.HUBS.get(env.HUBS.idFromName(me.uid)).fetch(inner);
     }
 
@@ -755,6 +762,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       try {
         const t0 = Date.now();
         // غرفة الصوت مستقلة عن غرفة اللعب: الطاولة تأكد العضوية بس (قراءة)، والباقي كله في غرفة الصوت
+        // حظر المطوّر من المحادثة الصوتية: يسمع بس، ما يقدر يفتح الميكروفون
+        if (b.op === 'publish' || (b.op === 'mute' && b.muted !== true)) {
+          const until = (await env.PRESENCE.get(env.PRESENCE.idFromName('global')).banGet(user.uid).catch(() => ({} as Partial<Record<BanType, number>>))).voice;
+          if (until !== undefined) return json({ error: 'voice-banned', message: banMessage('voice', until, Date.now()) }, 400);
+        }
         const info = await env.TABLES.get(env.TABLES.idFromString(voiceMatch[1])).voiceInfo(user.uid);
         const out = await env.VOICES.get(env.VOICES.idFromName(voiceMatch[1])).voice(voiceMatch[1], user.uid, b, info);
         // للتشخيص (بلا بيانات مستخدم): نوع الطلب، وهل جاء بعرض من التطبيق، والمدة
@@ -863,7 +875,22 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const all = b.all === true && dev;
       // قائمة المطور: التذاكر المغلقة تنشال منها (صاحبها يشوفها «مغلقة» في تذاكره)
       const tickets = (await support().supportList(all ? undefined : user.uid)).filter((t) => !all || t.status !== 'closed');
-      return json({ tickets, dev });
+      return json({ tickets, dev, canBan: await isDev() });
+    }
+    // حظر المطوّر من تذكرة البلاغ: الدردشة الكتابية أو الصوتية أو تسجيل القيد، لمدة (يوم، أسبوع، شهر) أو دائم
+    if ((pathname === '/support/ban' || pathname === '/support/unban' || pathname === '/support/ban-status') && request.method === 'POST') {
+      if (!(await isDev())) return json({ error: 'not-found' }, 404);
+      const b = await body();
+      const t = await support().supportGet(String(b.id ?? ''));
+      if (!t?.target) return json({ error: 'not-found' }, 404);
+      const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
+      if (pathname === '/support/ban') {
+        const types = (Array.isArray(b.types) ? b.types : []).filter((x): x is BanType => BAN_TYPES.includes(x as BanType));
+        const days = BAN_DAYS.includes(Number(b.days)) ? Number(b.days) : 1;
+        if (!types.length) return json({ error: 'bad-request' }, 400);
+        await presence.banSet(t.target.uid, t.target.name, types, days);
+      } else if (pathname === '/support/unban') await presence.banRemove(t.target.uid);
+      return json({ ok: true, ban: await presence.banGet(t.target.uid) });
     }
     // صورة مرفقة (لصاحب التذكرة أو المطور)
     const supImg = pathname.match(/^\/support\/image\/([a-z0-9]{4,20})\/([0-3])$/);
