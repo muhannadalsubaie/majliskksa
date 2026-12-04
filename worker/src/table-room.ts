@@ -621,6 +621,8 @@ export class TableRoom extends DurableObject<Env> {
     if (this.voiceVer < 0) {
       this.voiceMap = (await this.ctx.storage.get<Record<string, VoiceMember>>('voiceList')) ?? {};
       this.voiceVer = (await this.ctx.storage.get<number>('voiceVer')) ?? 0;
+      // المحظورين من المطوّر من الصوت: محفوظين (الطاولة تنام وتصحى وتنسى اللي في الذاكرة)
+      this.devVoiceBanned = new Set((await this.ctx.storage.get<string[]>('devVoice')) ?? []);
     }
   }
 
@@ -653,7 +655,12 @@ export class TableRoom extends DurableObject<Env> {
     // المحظورين من المطوّر من المحادثة الصوتية: مثل المكتوم من المالك (ما ينسمع صوته أبداً، حتى لو كان فاتح المايك قبل الحظر)
     const inVoice = [...new Set([uid, ...Object.keys(this.voiceMap)])];
     const devBanned = await this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).bannedFrom('voice', inVoice).catch(() => [] as string[]);
-    for (const u of devBanned) this.devVoiceBanned.add(u);
+    // نحدّث المحفوظ: من انتهى حظره ينشال، والجديد ينضاف
+    const next = new Set([...this.devVoiceBanned].filter((u) => !inVoice.includes(u)).concat(devBanned));
+    if (next.size !== this.devVoiceBanned.size || [...next].some((u) => !this.devVoiceBanned.has(u))) {
+      this.devVoiceBanned = next;
+      await this.ctx.storage.put('devVoice', [...next]);
+    }
     return { name: memberName(t, uid), blocked: [...new Set([...voiceBlockedOf(t), ...devBanned])] };
   }
 
@@ -663,8 +670,10 @@ export class TableRoom extends DurableObject<Env> {
    */
   async devBan(uid: string, notices: string[], voice: boolean): Promise<void> {
     this.banCache.delete(uid);
+    await this.loadVoice();
     const had = this.devVoiceBanned.has(uid);
     if (voice) this.devVoiceBanned.add(uid); else this.devVoiceBanned.delete(uid);
+    if (voice !== had) await this.ctx.storage.put('devVoice', [...this.devVoiceBanned]);
     if (voice) { await this.loadVoice(); this.toVoice((v, id) => v.block(id, uid)); }
     if (voice !== had) { const t = this.table ?? (await this.load()); if (t) { await this.loadVoice(); this.pushVoice(t); } }
     if (!notices.length) return;
