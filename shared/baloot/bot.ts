@@ -569,9 +569,9 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
 
   // ── الافتتاح ──
   if (s.trick.length === 0) {
-    // ٠) شريكي اشترى الحكم والبداية عندي: ألعب حكم وأربّع لشريكي (حتى لو معي أكك) —
-    //    السيد لو معي، وإلا أصغر حكم عشان الشريك ياكلها بالكبير
-    if (rules && mode === 'hokm' && s.contract!.buyer === partner && s.trickNo === 0) {
+    // ٠) شريكي اشترى الحكم والبداية عندي (أول اللعب، أو استلمت بعد ما أكلت): أربّع لشريكي بالحكم (حتى لو معي أكك) —
+    //    السيد لو معي، وإلا أصغر حكم عشان الشريك ياكلها بالكبير. نوقف لو بان إن شريكي خلص حكمه، أو ما بقى حكم برا
+    if (rules && mode === 'hokm' && s.contract!.buyer === partner && !isVoid(partner, trump!) && (s.trickNo === 0 || outside(trump!).length > 0)) {
       const myTrumps = legal.filter(isTrump);
       if (myTrumps.length) {
         const top = myTrumps.filter(master);
@@ -657,19 +657,21 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
     // مو مضمونة والأكلة ثمينة: نضمنها بورقة سيدة ما تنقطع
     // (بالحكم بس لو الأكلة فيها أبناط)
     const secure = winners.filter((c) => master(c) && (isTrump(c) ? trickPoints >= 10 : !cutRisk(led, oppsAfter)));
-    if (secure.length) return cheapest(secure);
+    if (secure.length) { const plain = secure.filter((c) => !isTrump(c)); return mode === 'hokm' && plain.length ? strongest(plain) : cheapest(secure); }
     return lowest();
   }
 
   // الخصم ماسك الأكلة
+  // في الحكم: ناكل بالكبير أول (الإكة قبل الشايب)، لأن الزات ممكن ينقطع في المرة الجاية فتروح الإكة. في الصن عادي بالصغير
+  const winPlain = (cards: Card[]) => (mode === 'hokm' ? strongest(cards) : cheapest(cards));
   if (winners.length) {
-    if (last) return cheapest(winners);
+    if (last) { const plain = winners.filter((c) => !isTrump(c)); return plain.length ? winPlain(plain) : cheapest(winners); }
     const trumpWins = winners.filter(isTrump);
     const plainWins = winners.filter((c) => !isTrump(c));
     // نفوز بورقة سيدة ما يقطعها اللي بعدي، والأكبر أول لو معي أكثر من سيدة في الزات (الإكة قبل العشرة)
     const safeMasters = plainWins.filter((c) => master(c) && !cutRisk(led, oppsAfter));
     if (safeMasters.length) return safeMasters.length > 1 ? strongest(safeMasters) : safeMasters[0];
-    if (plainWins.length && (trickPoints >= 10 || s.trickNo === 7)) return cheapest(plainWins);
+    if (plainWins.length && (trickPoints >= 10 || s.trickNo === 7)) return winPlain(plainWins);
     if (trumpWins.length) {
       // القطع: بأصغر حكم يكفي (ويغلب أي حكم ممكن يجي بعدي لو نقدر)، وما نقطع أكلة فاضية لو نحتاج الحكم بعدين
       const optional = legal.some((c) => !isTrump(c));

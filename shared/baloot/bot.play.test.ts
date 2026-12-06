@@ -45,4 +45,26 @@ describe('البوت: أصول لعب جديدة', () => {
     });
     expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'C', rank: '10' });
   });
+  it('الحكم: ياكل بالإكة قبل الشايب (مو بالصغير أول)', () => {
+    // الحكم هاص والخصم (٣) بدأ بسبعة سبيت، وأنا (٠) آخر واحد ومعي إكة وشايب سبيت
+    const s = state(['AS KS 8D 9C', '7D 8C', 'QS 9D', 'JS 10D'], {
+      turn: 0, trickNo: 3, contract: { mode: 'hokm', trump: 'H', buyer: 2 } as GameState['contract'],
+      trick: [{ seat: 1, card: c1('7S') }, { seat: 2, card: c1('8S') }, { seat: 3, card: c1('9S') }],
+    });
+    expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'S', rank: 'A' });
+  });
+  it('الصن: عادي ياكل بالصغير', () => {
+    const s = state(['AS KS 8D 9C', '7D 8C', 'QS 9D', 'JS 10D'], {
+      turn: 0, trickNo: 3, contract: { mode: 'sun', trump: null, buyer: 2 } as GameState['contract'],
+      trick: [{ seat: 1, card: c1('7S') }, { seat: 2, card: c1('8S') }, { seat: 3, card: c1('9S') }],
+    });
+    expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'S', rank: 'K' });
+  });
+  it('شريكه مشتري الحكم واستلم اللعب بعد ما أكل: يربّع بالحكم', () => {
+    // الحكم هاص والشريك (٢) مشتري. أنا (٠) أكلت وبدأت، ومعي إكة شريا وحكم صغير
+    const s = state(['AC 8H 7D 9S', 'JH 8C 9D', 'AH 10H QS', 'KH 7C 8D'], {
+      turn: 0, trickNo: 3, contract: { mode: 'hokm', trump: 'H', buyer: 2 } as GameState['contract'],
+    });
+    expect(choosePlayExpert(s, 0).suit).toBe('H');
+  });
 });
