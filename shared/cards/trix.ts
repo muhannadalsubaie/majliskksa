@@ -401,7 +401,9 @@ function board(s: TrixState, me: number, names: string[]): CardsBoard {
       return { id: `row:${su}`, title: SUIT_NAMES[su], text, cards, low, high, lowMine: mine(su, lowI), highMine: mine(su, highI) };
     });
     const done = s.finished.map((x, k) => `${names[x]} ${ORD[k]}`);
-    b.read = `${b.rows.map((r) => r.text).join('. ')}${done.length ? `. خلص: ${done.join('، ')}` : ''}`;
+    // فرق: أوراق رقم ٢ مكشوفة طول التركس (وقارئ الشاشة يقراها مع اللوحة)
+    const twos = s.twos?.length ? `. أوراق ٢: ${twosText(s, names)}` : '';
+    b.read = `${b.rows.map((r) => r.text).join('. ')}${done.length ? `. خلص: ${done.join('، ')}` : ''}${twos}`;
   }
   return b;
 }
@@ -430,7 +432,7 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     : s.phase === 'double' ? (myDouble ? 'قرر الدبل' : 'ينتظر قرار الدبل')
     : s.phase === 'choose' ? `${s.owner === me ? 'دورك' : names[s.owner]} يختار العقد` : s.turn === me ? 'دورك' : `دور ${names[s.turn]}`;
   return {
-    // فرق، أول التركس: مين معه رقم ٢ (التطبيق يعرضها جنب الأسماء ٥ ثواني)
+    // فرق: مين معه رقم ٢ (التطبيق يعرضها جنب الأسماء طول التركس)
     ...(s.contract === 'trix' && s.twos?.length ? { reveal: { key: `twos-${s.deals}-${s.used.length}-${s.owner}`, items: s.twos.map((t) => ({ seat: t.seat, text: t.cards.map((c) => cardName(c)).join(' و'), cards: t.cards.map(face) })) } } : {}),
     game: 'trix',
     myTurn,
