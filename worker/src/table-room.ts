@@ -245,13 +245,13 @@ export class TableRoom extends DurableObject<Env> {
     // الأسطر تتجمّع وتنرسل دفعة وحدة (بدل طلب لكل سطر يصحّي مكان الحفظ طول الوقت ويزيد مدة التشغيل)
     this.glBuf.push(out);
     // خارج اللعب الأسطر قليلة: ترسل فوراً بدل مؤقت يبقي الطاولة صاحية
-    if (this.glBuf.length >= GL_FLUSH_LINES || !t || !hasGame(t)) this.glFlush();
-    else if (!this.glTimer) this.glTimer = setTimeout(() => this.glFlush(), GL_FLUSH_MS);
+    // بدون مؤقت (المؤقت يبقي الطاولة صاحية وقت الهدوء): ترسل مع أول حدث بعد ٤٥ ثانية، أو مع منبه الطاولة
+    if (this.glBuf.length === 1) this.glSince = Date.now();
+    if (this.glBuf.length >= GL_FLUSH_LINES || !t || !hasGame(t) || Date.now() - this.glSince >= GL_FLUSH_MS) this.glFlush();
   }
   private glBuf: string[] = [];
-  private glTimer: ReturnType<typeof setTimeout> | null = null;
+  private glSince = 0;
   private glFlush() {
-    if (this.glTimer) { clearTimeout(this.glTimer); this.glTimer = null; }
     if (!this.glBuf.length) return;
     const lines = this.glBuf;
     this.glBuf = [];
@@ -1539,6 +1539,8 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private async alarmInner() {
+    // منبه الطاولة (فحص الاتصالات، مهلة الدور…): فرصة نرسل أسطر السجل المتجمعة
+    this.glFlush();
     const t = await this.load();
     if (!t) return;
     await this.dropStale();
