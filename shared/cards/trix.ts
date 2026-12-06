@@ -453,8 +453,10 @@ function ui(s: TrixState, mySeat: number | null, names: string[]): CardsUi {
     buttons,
     reads: {
       up: turnText,
-      down: s.teams ? `النقاط: ${[0, 1].map((t) => `${teamTitle(names, t)} ${s.scores[t] + s.scores[t + 2]}`).join('، ')}`
-        : `النقاط: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`,
+      down: (s.teams ? `النقاط: ${[0, 1].map((t) => `${teamTitle(names, t)} ${s.scores[t] + s.scores[t + 2]}`).join('، ')}`
+        : `النقاط: ${[0, 1, 2, 3].map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`)
+        // عقد التركس (فرق): مين معه أوراق ٢
+        + (s.contract === 'trix' && s.twos?.length ? `. أوراق ٢: ${twosText(s, names)}` : ''),
       left: s.contract === 'trix' ? board(s, me, names).read
         : s.trick.length ? s.trick.map((p) => `${names[p.seat]}: ${cardName(p.card)}`).join('، ') : 'ما فيه ورق على الأرض',
       right: `${status}. العقود الباقية: ${contractsOf(s).filter((c) => !s.used.includes(c)).map((c) => CONTRACT_NAMES[c]).join('، ') || 'ما بقى'}`,
