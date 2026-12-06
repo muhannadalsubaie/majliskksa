@@ -57,30 +57,22 @@ describe('روبوت الكنكان', () => {
   });
 });
 
-describe('الكنكان: حد الـ١٤ في التنزيلات الجديدة', () => {
-  const act = (hand: Card[], melds: KonkanState['melds'] = []): KonkanState => ({ ...base(), step: 'act', opened: { 0: true, 1: true }, melds, nextMeldId: 20, hands: { 0: hand, 1: base().hands[1] } });
-  it('معه ١٤ أو أقل وتركب كلها: ينزّلها ويخلّص بدون رمي', () => {
+describe('الكنكان: مجموع التنزيل واللصق ١٤، والـ١٥ ترتمي', () => {
+  const act = (hand: Card[], melds: KonkanState['melds'] = [], down = 0): KonkanState => ({ ...base(), step: 'act', opened: { 0: true, 1: true }, melds, nextMeldId: 20, down: { 0: down }, hands: { 0: hand, 1: base().hands[1] } });
+  const run = () => [{ id: 1, owner: 1, kind: 'run' as const, cards: [c('J', 'D'), c('Q', 'D'), c('K', 'D')] }];
+  it('نزّل ١٢ ومعه ٣: ما يقدر ينزّلها (تصير ١٥)', () => {
     const hand = [c('5', 'S'), c('6', 'S'), c('7', 'S')];
-    const r = e.apply(act(hand), 0, { op: 'button', id: 'meld', cards: hand.map((x) => x.id) }, seededRng(1), names).state;
-    expect(r.phase === 'roundOver' || r.phase === 'over').toBe(true);
+    expect(() => e.apply(act(hand, [], 12), 0, { op: 'button', id: 'meld', cards: hand.map((x) => x.id) }, seededRng(1), names)).toThrow('14 ورقة');
   });
-  it('ما يقدر ينزّل ١٥ ورقة في تنزيلات جديدة', () => {
-    const own = [0, 1, 2, 3].map((i) => ({ id: i + 1, owner: 0, kind: 'set' as const, cards: [c('9', 'S'), c('9', 'H'), c('9', 'D')], n: 3 }));
+  it('اللصق ينحسب: نزّل ١٤ وما يقدر يلصق بعدها', () => {
+    const ten = c('10', 'D');
+    expect(() => e.apply(act([ten, c('2', 'C')], run(), 14), 0, { op: 'button', id: 'pile:meld:1', cards: [ten.id] }, seededRng(1), names)).toThrow('14 ورقة');
+  });
+  it('لصق ٤ ومعه ١١: ينزّل ١٠ ويرمي الأخيرة ويخلّص', () => {
     const hand = [c('5', 'S'), c('6', 'S'), c('7', 'S')];
-    expect(() => e.apply(act(hand, own), 0, { op: 'button', id: 'meld', cards: hand.map((x) => x.id) }, seededRng(1), names)).toThrow('14 ورقة');
-  });
-  it('نزّل ١٢ في تنزيلات جديدة: ما يقدر ينزّل ٣ زيادة، بس يلصق', () => {
-    const own = [0, 1, 2, 3].map((i) => ({ id: i + 1, owner: 0, kind: 'set' as const, cards: [c('9', 'S'), c('9', 'H'), c('9', 'D')], n: 3 }));
-    const hand = [c('5', 'S'), c('6', 'S'), c('7', 'S'), c('2', 'C')];
-    expect(() => e.apply(act(hand, own), 0, { op: 'button', id: 'meld', cards: hand.slice(0, 3).map((x) => x.id) }, seededRng(1), names)).toThrow('14 ورقة');
-    // اللصق مسموح: الـ٩ الرابعة على أول مجموعة
-    const nine = c('9', 'C');
-    const r = e.apply(act([nine, c('2', 'C')], own), 0, { op: 'button', id: 'pile:meld:1', cards: [nine.id] }, seededRng(1), names).state;
-    expect(r.melds[0].cards.length).toBe(4);
-  });
-  it('يخلّص برمي آخر ورقة', () => {
-    const last = c('2', 'C');
-    const r = e.apply(act([last]), 0, { op: 'button', id: 'discard', cards: [last.id] }, seededRng(1), names).state;
+    let r = e.apply(act([...hand, c('2', 'C')], [], 11), 0, { op: 'button', id: 'meld', cards: hand.map((x) => x.id) }, seededRng(1), names).state;
+    expect(r.down?.[0]).toBe(14);
+    r = e.apply(r, 0, { op: 'button', id: 'discard', cards: [r.hands[0][0].id] }, seededRng(1), names).state;
     expect(r.phase === 'roundOver' || r.phase === 'over').toBe(true);
   });
 });
