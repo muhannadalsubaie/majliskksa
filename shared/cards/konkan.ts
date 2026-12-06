@@ -4,9 +4,9 @@
 //  • التنزيل: مجموعة (3 أو 4 أوراق نفس الرقم وأنواع مختلفة) أو سرا (3 أوراق أو أكثر متتالية من نفس النوع؛
 //    الإكة تحت 1-2-3 أو فوق بنت-شايب-أكة، وما تلف). الجوكر يعوّض أي ورقة.
 //  • أول تنزيل لك لازم مجموعه 51 أو أكثر (الإكة 11، والصور 10، والباقي برقمه، والجوكر بقيمة الورقة اللي يعوّضها)،
-//    إلا لو نزّلت ١٤ ورقة مرة وحدة ورميت الأخيرة («هند»). بعد ما تنزّل تقدر تلصق أوراق على أي تنزيل على الطاولة.
-//  • أكثر شي ينزّل اللاعب ١٤ ورقة في تنزيلات جديدة في الجولة (اللصق ما ينحسب)، ولازم يبقي ورقة يرميها:
-//    ما أحد يخلّص بالتنزيل أو اللصق، آخر ورقة دايماً ترتمي في الأرض.
+//    إلا لو نزّلت كل ورقك مرة وحدة («هند»). بعد ما تنزّل تقدر تلصق أوراق على أي تنزيل على الطاولة.
+//  • أكثر شي ينزّل اللاعب ١٤ ورقة في تنزيلات جديدة في الجولة (اللصق ما ينحسب): اللي نزّل ١٢ ومعه ٣
+//    ما يقدر ينزّلها تنزيل جديد (تصير ١٥)، يرمي وحدة والباقي يتخلص منه باللصق.
 //  • اللي يخلّص ورقه يفوز بالجولة: عليه -30 (و«هند» -60 والباقين نقاطهم دبل).
 //    الباقين: مجموع ورقهم (الإكة 11، الصور 10، الجوكر 25، والباقي برقمه)، واللي ما نزّل أبداً 100.
 //  • المباراة تخلص لما أحد يوصل 501 نقطة أو أكثر: الأقل نقاط يفوز.
@@ -218,8 +218,7 @@ export function meld(s: KonkanState, seat: number, ids: number[]): KonkanState {
   if (last) fail(last);
   const info = meldInfo(cards);
   if (!info) fail('هذي الأوراق ما تكوّن مجموعة ولا سرا');
-  // لازم تبقى ورقة ترميها، وأكثر شي ١٤ ورقة في تنزيلات جديدة
-  if (s.hands[seat].length === ids.length) fail('لازم تبقي ورقة ترميها في الأرض');
+  // أكثر شي ١٤ ورقة في تنزيلات جديدة في الجولة (اللصق ما ينحسب)
   if (newMeldCards(s, seat) + cards.length > MAX_NEW_MELD_CARDS) fail(`أكثر شي تنزّل ${MAX_NEW_MELD_CARDS} ورقة في تنزيلات جديدة، الباقي الصقه على التنزيلات النازلة`);
   const m: Meld = { id: s.nextMeldId, owner: seat, kind: info!.kind, cards, n: cards.length };
   return goneOut({
@@ -252,7 +251,6 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   const all = [...m!.cards, ...cards];
   const info = meldInfo(all);
   if (!info || info.kind !== m!.kind) fail('الأوراق ما تركب على هالتنزيل');
-  if (s.hands[seat].length === ids.length) fail('لازم تبقي ورقة ترميها في الأرض');
   return goneOut({
     ...s, melds: s.melds.map((x) => (x.id === meldId ? { ...x, cards: all } : x)),
     hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => !ids.includes(c.id)) },
@@ -441,9 +439,8 @@ const fitsMeld = (m: Meld, c: Card) => {
  * ورقة الأرض تنفعه الحين؟ (يقدر ينزّلها في نفس الدور): تكمّل له تنزيل جديد، أو تنلصق على تنزيل لو هو فاتح.
  * وقبل ما يفتح: ياخذها بس لو تنزيلاته معها توصل ٥١ (أو تخلّص يده كلها)
  */
-/** تنزيل جديد مسموح: يبقي ورقة يرميها، وما يتعدى حد الـ١٤ */
-const newMeldOk = (s: KonkanState, seat: number, g: Card[], handLen = s.hands[seat].length) =>
-  handLen > g.length && newMeldCards(s, seat) + g.length <= MAX_NEW_MELD_CARDS;
+/** تنزيل جديد مسموح: ما يتعدى حد الـ١٤ في الجولة */
+const newMeldOk = (s: KonkanState, seat: number, g: Card[]) => newMeldCards(s, seat) + g.length <= MAX_NEW_MELD_CARDS;
 
 function pileHelps(s: KonkanState, seat: number): boolean {
   const top = s.pile[s.pile.length - 1];
@@ -451,11 +448,11 @@ function pileHelps(s: KonkanState, seat: number): boolean {
   const hand = s.hands[seat];
   if (s.opened[seat] && hand.length >= 1 && s.melds.some((m) => fitsMeld(m, top))) return true;
   const melds = findMelds([...hand, top]);
-  if (!melds.some((g) => g.some((c) => c.id === top.id) && newMeldOk(s, seat, g, hand.length + 1))) return false;
+  if (!melds.some((g) => g.some((c) => c.id === top.id) && newMeldOk(s, seat, g))) return false;
   if (s.opened[seat]) return true;
   const total = melds.reduce((a, m) => a + (meldInfo(m)?.value ?? 0), 0);
-  // قبل ما يفتح: تنزيلاته توصل ٥١، أو «هند» (ينزّل كل ورقه إلا وحدة يرميها)
-  return total >= OPEN_MIN || melds.flat().length === hand.length;
+  // قبل ما يفتح: تنزيلاته توصل ٥١، أو «هند» (ينزّل كل ورقه)
+  return total >= OPEN_MIN || melds.flat().length === hand.length + 1;
 }
 
 /** الورقة تفيد الخصم لو رماها: تنلصق على تنزيل في الطاولة، أو تعوّض جوكر نازل (ياخذ الجوكر) */
@@ -472,7 +469,7 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
   const took = s.took !== null ? hand.find((c) => c.id === s.took) : undefined;
   if (took && !s.undid) {
     const withTook = melds.find((g) => g.some((c) => c.id === took.id) && newMeldOk(s, seat, g) && !lastCardRule(hand, g.map((c) => c.id)));
-    if (withTook && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length - 1)) {
+    if (withTook && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
       return { op: 'button', id: 'meld', cards: withTook.map((c) => c.id) };
     }
     if (canLayoff(s, seat) && hand.length > 1 && !lastCardRule(hand, [took.id])) {
@@ -481,7 +478,7 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
     }
   }
   const okMeld = melds.find((g) => newMeldOk(s, seat, g) && !lastCardRule(hand, g.map((c) => c.id)));
-  if (okMeld && !s.undid && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length - 1)) {
+  if (okMeld && !s.undid && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
     return { op: 'button', id: 'meld', cards: okMeld.map((c) => c.id) };
   }
   // نزّل في هالدور وما وصل 51 (وما خلّص ورقه): يرجع التنزيل
