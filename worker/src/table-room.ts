@@ -168,8 +168,13 @@ const STALE_AFTER_LOBBY_MS = 60_000;
  * نضبط المنبه على أقدم نبضة + المهلة فقط، فتنام الطاولة بين الفحوص.
  */
 const STALE_CHECK_MS = 1_000;
-/** سجل اللعب: كل كم ثانية ترسل الطاولة أسطرها المتجمعة دفعة وحدة */
-const GL_FLUSH_MS = 8_000;
+/**
+ * سجل اللعب: كل كم ثانية ترسل الطاولة أسطرها المتجمعة دفعة وحدة. كل الطاولات ترسل لغرفة سجل وحدة،
+ * فكل ما قلّت الدفعات قلّ صحيان هالغرفة ومدة تشغيلها (كانت ٨ ثواني). وقت اللعب الطاولة صاحية أصلاً، فالمؤقت ما يزيد عليها
+ */
+const GL_FLUSH_MS = 45_000;
+/** أقصى عدد أسطر قبل ما نرسل الدفعة بدون انتظار المؤقت */
+const GL_FLUSH_LINES = 150;
 /** سجل المتابعة القديم (/tables/slow): مقفل، سجل اللعب الشامل ياخذ نفس الأسطر (كان يكررها بطلب ثاني لكل سطر) */
 const DIAG_LOG = false;
 /**
@@ -240,7 +245,7 @@ export class TableRoom extends DurableObject<Env> {
     // الأسطر تتجمّع وتنرسل دفعة وحدة (بدل طلب لكل سطر يصحّي مكان الحفظ طول الوقت ويزيد مدة التشغيل)
     this.glBuf.push(out);
     // خارج اللعب الأسطر قليلة: ترسل فوراً بدل مؤقت يبقي الطاولة صاحية
-    if (this.glBuf.length >= 60 || !t || !hasGame(t)) this.glFlush();
+    if (this.glBuf.length >= GL_FLUSH_LINES || !t || !hasGame(t)) this.glFlush();
     else if (!this.glTimer) this.glTimer = setTimeout(() => this.glFlush(), GL_FLUSH_MS);
   }
   private glBuf: string[] = [];
