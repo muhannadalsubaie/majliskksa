@@ -237,11 +237,8 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
   return { table: { ...t, jackaroo: after }, events };
 }
 
-/** مقعد يلعبه الذكاء الاصطناعي: روبوت، أو لاعب انقطع اتصاله (يلعب عنه مؤقتاً لين يرجع) */
-const autoSeat = (t: TableData, seat: number) => {
-  const m = t.seats[seat];
-  return !!m && (m.isBot || t.away?.[m.uid] !== undefined);
-};
+/** مقعد يلعبه الذكاء الاصطناعي: روبوت بس. اللاعب المنقطع ننتظره (يحل الروبوت مكانه بعد ٣ دقائق، أو يلعب عنه لو خلص مؤقت الدور) */
+const autoSeat = (t: TableData, seat: number) => !!t.seats[seat]?.isBot;
 
 /** هل يجب أن يحدث شيء تلقائياً (روبوت، أو صكة دومينو جديدة)؟ ومتى؟ */
 export function otherAutoDelay(t: TableData, rng: Rng): number | null {

@@ -25,10 +25,10 @@ export interface TurnClock {
   deadline: number;
 }
 
-/** المقعد يلعبه الروبوت أصلاً (روبوت، أو لاعب منقطع في الألعاب الثانية) */
-const auto = (t: TableData, seat: number, awayToo: boolean) => {
+/** المقعد يلعبه الروبوت أصلاً (روبوت). المنقطع ينحسب له الوقت مثل غيره */
+const auto = (t: TableData, seat: number) => {
   const m = t.seats[seat];
-  return !m || m.isBot || (awayToo && t.away?.[m.uid] !== undefined);
+  return !m || m.isBot;
 };
 
 /** البلوت: مين عليه القرار الحين (لاعب حقيقي بس) */
@@ -37,9 +37,9 @@ function balootTurn(t: TableData, g: GameState): { seat: number; key: string } |
   let seat: Seat | null = null;
   if (g.phase === 'doubling') {
     if (g.doubling.lockPending !== null && g.doubling.lockPending !== undefined) seat = g.doubling.lockPending;
-    else for (const s of [0, 1, 2, 3] as Seat[]) if ((isDoublingTurn(g, s) || isLockChoiceTurn(g, s)) && !auto(t, s, false)) { seat = s; break; }
+    else for (const s of [0, 1, 2, 3] as Seat[]) if ((isDoublingTurn(g, s) || isLockChoiceTurn(g, s)) && !auto(t, s)) { seat = s; break; }
   } else seat = g.turn;
-  if (seat === null || auto(t, seat, false)) return null;
+  if (seat === null || auto(t, seat)) return null;
   const d = g.doubling;
   const key = ['b', g.dealer, g.scores.join(','), g.phase, g.bidRound, g.bidsInRound, g.turn, g.trickNo, g.trick.length,
     g.hands[seat].length, d.level, d.gahwa, d.passed.join(','), d.lockPending ?? '', g.secondHokm?.remaining ?? '', g.waraqAsk?.join(',') ?? '', seat].join('|');
@@ -51,24 +51,24 @@ export function humanTurn(t: TableData): { seat: number; key: string } | null {
   if (t.game) return balootTurn(t, t.game);
   if (t.domino) {
     const d = t.domino;
-    if ((d.phase !== 'playing' && d.phase !== 'chooseStarter') || auto(t, d.turn, true)) return null;
+    if ((d.phase !== 'playing' && d.phase !== 'chooseStarter') || auto(t, d.turn)) return null;
     return { seat: d.turn, key: ['d', d.handNo, d.phase, d.turn, d.line.length, d.hands.map((h) => h.length).join(','), d.boneyard.length].join('|') };
   }
   if (t.jackaroo) {
     const j = t.jackaroo;
-    if (j.phase !== 'playing' || auto(t, j.turn, true)) return null;
+    if (j.phase !== 'playing' || auto(t, j.turn)) return null;
     return { seat: j.turn, key: ['j', j.dealNo, j.turn, j.hands.map((h) => h.length).join(','), JSON.stringify(j.marbles)].join('|') };
   }
   if (t.cards) {
     const e = CARD_ENGINES[t.cards.game];
     const seat = e.turn(t.cards.state);
-    if (seat === null || auto(t, seat, true)) return null;
+    if (seat === null || auto(t, seat)) return null;
     // بصمة الدور: حالة اللعبة كلها (أي حركة تغيّرها فيبدأ وقت جديد)
     return { seat, key: ['c', t.cards.game, seat, cardsSig(t.cards.state)].join('|') };
   }
   if (t.ludo) {
     const l = t.ludo;
-    if (l.phase === 'over' || auto(t, l.turn, true)) return null;
+    if (l.phase === 'over' || auto(t, l.turn)) return null;
     // حركة وحدة بس: تتحرك تلقائياً على طول، ما تحتاج وقت
     if (l.phase === 'move' && moveOptions(l, l.turn).length === 1) return null;
     return { seat: l.turn, key: ['l', l.turn, l.phase, (l.pool ?? []).join(','), l.dice ?? '', JSON.stringify(l.tokens)].join('|') };
