@@ -1283,7 +1283,7 @@ export class TableRoom extends DurableObject<Env> {
         const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined });
         if (next === t) break;
         await this.save(next);
-        this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant, next.kind === 'domino' ? gameOptions(next).target : undefined)}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
+        this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant)}${next.kind === 'domino' && gameOptions(next).target !== gameOptions(t).target ? `، نهاية المباراة: ${gameOptions(next).target}` : ''}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
         await this.publish(next);
         break;
       }

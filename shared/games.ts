@@ -28,10 +28,10 @@ export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
-export const gameTitle = (kind: GameKind, variant?: GameVariant, target?: number) =>
+export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
     : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
-    : kind === 'domino' ? ` ${target ?? dominoTarget(variant)}` : '');
+    : '');
 /** هدف مباراة الدومينو: 100 أو 150 أو 200 */
 export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150 : variant === 't200' ? 200 : 100);
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
