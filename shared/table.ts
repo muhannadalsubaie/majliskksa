@@ -603,10 +603,8 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 }
 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
-export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number; twos?: boolean }): TableData {
+export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
   const kind = t.kind ?? 'baloot';
-  // التريكس فرق: كشف الثنينات أو بدون
-  if (kind === 'trix' && typeof o.twos === 'boolean' && o.twos !== (t.trixTwos !== false)) return { ...t, trixTwos: o.twos };
   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)

@@ -40,7 +40,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean }
+  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean }
   | { type: 'setPassword'; password?: unknown }
   | { type: 'removePassword' }
   | { type: 'deleteTable' }
@@ -53,7 +53,7 @@ type ClientMessage =
   | { type: 'stop' }
   /** المالك يغيّر لعبة الطاولة (ينتقل الكل للعبة الجديدة) */
   | { type: 'changeGame'; kind: string; variant?: string }
-  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number; twos?: boolean }
+  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number }
   | { type: 'kick'; uid: string }
   | { type: 'ban'; uid: string }
   | { type: 'voiceBlock'; uid: string; blocked: boolean }
@@ -1062,7 +1062,9 @@ export class TableRoom extends DurableObject<Env> {
         // السحب التلقائي للورقة الأخيرة: مفعّل افتراضياً، ويتقفل بس لو كل اللاعبين مشتركين
         const autoLastOff = allPro && msg.autoLast === false;
         this.matchNo++;
-        const started = startAny({ ...t, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
+        // التريكس فرق: كشف أوراق ٢ أو بدون (يختاره المالك مع المؤقت)
+        const twos = kindOf(t) === 'trix' && typeof msg.twos === 'boolean' ? { trixTwos: msg.twos } : {};
+        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
@@ -1278,10 +1280,9 @@ export class TableRoom extends DurableObject<Env> {
         // خيارات اللعبة من صفحة المقاعد (المالك، وقبل ما تبدأ اللعبة)
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
-        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, twos: typeof msg.twos === 'boolean' ? msg.twos : undefined, target: typeof msg.target === 'number' ? msg.target : undefined });
+        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined });
         if (next === t) break;
         await this.save(next);
-        if (next.trixTwos !== t.trixTwos) { this.broadcast([next.trixTwos === false ? 'التريكس: بدون كشف الثنينات' : 'التريكس: كشف الثنينات']); await this.publish(next); break; }
         this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant, next.kind === 'domino' ? gameOptions(next).target : undefined)}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
         await this.publish(next);
         break;
