@@ -253,7 +253,8 @@ export function returnTaken(s: KonkanState, seat: number): KonkanState {
   if (s.took === null) fail('ما أخذت ورقة من الأرض');
   const card = s.hands[seat].find((c) => c.id === s.took);
   if (!card) fail('نزّلت ورقة الأرض خلاص');
-  return { ...s, hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => c.id !== s.took) }, pile: [...s.pile, card!], step: 'draw', took: null };
+  // undid: الروبوت ما يرجع ياخذها مرة ثانية في نفس الدور
+  return { ...s, hands: { ...s.hands, [seat]: s.hands[seat].filter((c) => c.id !== s.took) }, pile: [...s.pile, card!], step: 'draw', took: null, undid: true };
 }
 
 /** يرجع تنزيلات هالدور ليده (قبل ما يفتح) */
@@ -414,12 +415,51 @@ function findMelds(hand: Card[]): Card[][] {
   return out;
 }
 
+/** الورقة تركب على تنزيل نازل في الطاولة (لصق)؟ */
+const fitsMeld = (m: Meld, c: Card) => {
+  if (isJoker(c) && jokerCount(m.cards) > 0) return false;
+  const info = meldInfo([...m.cards, c]);
+  return !!info && info.kind === m.kind;
+};
+
+/**
+ * ورقة الأرض تنفعه الحين؟ (يقدر ينزّلها في نفس الدور): تكمّل له تنزيل جديد، أو تنلصق على تنزيل لو هو فاتح.
+ * وقبل ما يفتح: ياخذها بس لو تنزيلاته معها توصل ٥١ (أو تخلّص يده كلها)
+ */
+function pileHelps(s: KonkanState, seat: number): boolean {
+  const top = s.pile[s.pile.length - 1];
+  if (!top || isJoker(top) || s.undid) return false;
+  const hand = s.hands[seat];
+  if (s.opened[seat] && s.melds.some((m) => fitsMeld(m, top))) return true;
+  const melds = findMelds([...hand, top]);
+  if (!melds.some((g) => g.some((c) => c.id === top.id))) return false;
+  if (s.opened[seat]) return true;
+  const total = melds.reduce((a, m) => a + (meldInfo(m)?.value ?? 0), 0);
+  return total >= OPEN_MIN || melds.flat().length === hand.length + 1;
+}
+
+/** الورقة تفيد الخصم لو رماها: تنلصق على تنزيل في الطاولة، أو تعوّض جوكر نازل (ياخذ الجوكر) */
+const helpsOthers = (s: KonkanState, c: Card) => s.melds.some((m) => fitsMeld(m, c)) || !!findSwap(s, c);
+
 function botAction(s: KonkanState, seat: number): CardAction | null {
   if (s.phase !== 'playing' || s.turn !== seat) return null;
-  if (s.step === 'draw') return { op: 'button', id: 'draw:stock' };
+  // ورقة الأرض تكمّل له مشروع: ياخذها بدل السحب
+  if (s.step === 'draw') return { op: 'button', id: pileHelps(s, seat) ? 'draw:pile' : 'draw:stock' };
   const hand = s.hands[seat];
   const melds = findMelds(hand);
   const total = melds.reduce((a, m) => a + (meldInfo(m)?.value ?? 0), 0);
+  // أخذ ورقة الأرض: ينزّلها أول شي (في تنزيل جديد، أو يلصقها)
+  const took = s.took !== null ? hand.find((c) => c.id === s.took) : undefined;
+  if (took && !s.undid) {
+    const withTook = melds.find((g) => g.some((c) => c.id === took.id) && !lastCardRule(hand, g.map((c) => c.id)));
+    if (withTook && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
+      return { op: 'button', id: 'meld', cards: withTook.map((c) => c.id) };
+    }
+    if (canLayoff(s, seat) && hand.length > 1 && !lastCardRule(hand, [took.id])) {
+      const m = s.melds.find((x) => fitsMeld(x, took));
+      if (m) return { op: 'button', id: `pile:meld:${m.id}`, cards: [took.id] };
+    }
+  }
   const okMeld = melds.find((g) => !lastCardRule(hand, g.map((c) => c.id)));
   if (okMeld && !s.undid && (s.opened[seat] || s.pending.length || total >= OPEN_MIN || melds.flat().length === hand.length)) {
     return { op: 'button', id: 'meld', cards: okMeld.map((c) => c.id) };
@@ -435,6 +475,8 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
       if (info && info.kind === m.kind && hand.length > 1) return { op: 'button', id: `pile:meld:${m.id}`, cards: [c.id] };
     }
   }
+  // أخذ ورقة الأرض وما قدر ينزّلها: يرجعها ويسحب
+  if (took && !s.pending.length) return { op: 'button', id: 'return' };
   // أخذ جوكر بالتبديل وما قدر ينزّله: يرجعه مكانه
   if (s.swapped && hand.some((c) => c.id === s.swapped!.joker)) return { op: 'button', id: 'returnJoker' };
   // تبديل الجوكر: لو عنده ورقة تعوّض جوكر نازل، وفيه تنزيل ثاني (ما فيه جوكر) يلصق عليه الجوكر بعدها
@@ -447,9 +489,10 @@ function botAction(s: KonkanState, seat: number): CardAction | null {
       }
     }
   }
-  // يرمي أكبر ورقة ما تنفعه (غير الجوكر)
+  // يرمي أكبر ورقة ما تنفعه (غير الجوكر)، وما يرمي ورقة تفيد الخصم (تنلصق على تنزيل في الطاولة أو تاخذ جوكر)
   const counts = (c: Card) => hand.filter((x) => x.r === c.r).length + hand.filter((x) => x.s === c.s && Math.abs(rankIndex(x.r) - rankIndex(c.r)) === 1).length;
-  const pick = [...hand].filter((c) => c.r !== 'JK').sort((a, b) => counts(a) - counts(b) || penaltyValue(b) - penaltyValue(a))[0] ?? hand[0];
+  const risky = (c: Card) => (helpsOthers(s, c) ? 1 : 0);
+  const pick = [...hand].filter((c) => c.r !== 'JK').sort((a, b) => risky(a) - risky(b) || counts(a) - counts(b) || penaltyValue(b) - penaltyValue(a))[0] ?? hand[0];
   return { op: 'button', id: 'discard', cards: [pick.id] };
 }
 
