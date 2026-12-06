@@ -53,7 +53,7 @@ type ClientMessage =
   | { type: 'stop' }
   /** المالك يغيّر لعبة الطاولة (ينتقل الكل للعبة الجديدة) */
   | { type: 'changeGame'; kind: string; variant?: string }
-  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number }
+  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number; twos?: boolean }
   | { type: 'kick'; uid: string }
   | { type: 'ban'; uid: string }
   | { type: 'voiceBlock'; uid: string; blocked: boolean }
@@ -1278,9 +1278,10 @@ export class TableRoom extends DurableObject<Env> {
         // خيارات اللعبة من صفحة المقاعد (المالك، وقبل ما تبدأ اللعبة)
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
-        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined });
+        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, twos: typeof msg.twos === 'boolean' ? msg.twos : undefined, target: typeof msg.target === 'number' ? msg.target : undefined });
         if (next === t) break;
         await this.save(next);
+        if (next.trixTwos !== t.trixTwos) { this.broadcast([next.trixTwos === false ? 'التريكس: بدون كشف الثنينات' : 'التريكس: كشف الثنينات']); await this.publish(next); break; }
         this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant, next.kind === 'domino' ? gameOptions(next).target : undefined)}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
         await this.publish(next);
         break;

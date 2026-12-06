@@ -60,10 +60,12 @@ export interface TrixState {
   pendingDouble?: number[];
   /** فرق، أول التركس: مين معه أوراق رقم ٢ (تنكشف للكل لحظة البداية) */
   twos?: { seat: number; cards: Card[] }[] | null;
+  /** المالك اختار «بدون كشف»: أوراق ٢ ما تنكشف في التركس */
+  hideTwos?: boolean;
 }
 
 /** فرق: أول ما يبدأ التركس تنكشف أوراق رقم ٢ عند مين */
-const withTwos = (s: TrixState): TrixState => (s.teams && s.contract === 'trix'
+const withTwos = (s: TrixState): TrixState => (s.teams && !s.hideTwos && s.contract === 'trix'
   ? { ...s, twos: [0, 1, 2, 3].map((x) => ({ seat: x, cards: s.hands[x].filter((c) => c.r === '2') })).filter((t) => t.cards.length) }
   : { ...s, twos: null });
 
@@ -79,13 +81,13 @@ function dealHands(rng: Rng): Card[][] {
   return [0, 1, 2, 3].map((i) => deck.slice(i * 13, i * 13 + 13));
 }
 
-export function newTrix(rng: Rng, teams = false, complex = false): TrixState {
+export function newTrix(rng: Rng, teams = false, complex = false, hideTwos = false): TrixState {
   const hands = dealHands(rng);
   const owner = hands.findIndex((h) => h.some((c) => c.r === '7' && c.s === 'H'));
   return {
     hands, owner, kingdom: 0, used: [], contract: null, phase: 'choose', turn: owner, trick: [], lastTrick: null,
     taken: [[], [], [], []], tricksWon: [0, 0, 0, 0], rows: emptyRows(), finished: [], scores: [0, 0, 0, 0],
-    dealPoints: null, deals: 0, winner: null, ...(teams ? { teams: true } : {}), ...(complex ? { complex: true } : {}),
+    dealPoints: null, deals: 0, winner: null, ...(teams ? { teams: true } : {}), ...(complex ? { complex: true } : {}), ...(hideTwos ? { hideTwos: true } : {}),
   };
 }
 
@@ -501,8 +503,8 @@ export const trixEngine: CardEngine<TrixState> = {
   kind: 'trix',
   counts: [4],
   newGame(rng, _seats, names, opts) {
-    const s = newTrix(rng, opts?.teams === true, opts?.complex === true);
-    return { state: s, events: [`بدأ التريكس${s.complex ? ' كمبلكس' : ''}${s.teams ? ` فرق: ${teamTitle(names, 0)} ضد ${teamTitle(names, 1)}` : ''}. أول مملكة لـ${names[s.owner]}، معه 7 هاص، يختار العقد`] };
+    const s = newTrix(rng, opts?.teams === true, opts?.complex === true, opts?.twos === false);
+    return { state: s, events: [`بدأ التريكس${s.complex ? ' كمبلكس' : ''}${s.teams ? ` فرق: ${teamTitle(names, 0)} ضد ${teamTitle(names, 1)}${s.hideTwos ? '، بدون كشف الثنينات' : ''}` : ''}. أول مملكة لـ${names[s.owner]}، معه 7 هاص، يختار العقد`] };
   },
   apply(s, seat, a, _rng, names): ApplyResult<TrixState> {
     let after: TrixState;

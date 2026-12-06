@@ -99,6 +99,8 @@ export interface TableData {
   dominoTarget?: number;
   /** نهاية مباراة الطرنيب (يكتبها المالك، الافتراضي 31) */
   tarneebTarget?: number;
+  /** التريكس فرق: كشف أوراق ٢ في عقد التركس (الافتراضي نعم) */
+  trixTwos?: boolean;
   /** نهاية مباراة الكونكان (يكتبها المالك، الافتراضي 501) */
   konkanTarget?: number;
   dominoTeams?: boolean;
@@ -601,8 +603,10 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 }
 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
-export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
+export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number; twos?: boolean }): TableData {
   const kind = t.kind ?? 'baloot';
+  // التريكس فرق: كشف الثنينات أو بدون
+  if (kind === 'trix' && typeof o.twos === 'boolean' && o.twos !== (t.trixTwos !== false)) return { ...t, trixTwos: o.twos };
   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
@@ -630,11 +634,12 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
 }
 
 /** الخيارات الحالية للعرض في صفحة المقاعد */
-export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number } {
+export function gameOptions(t: TableData): { teams: boolean; complex: boolean; target: number; twos: boolean } {
   const kind = t.kind ?? 'baloot';
   return {
     teams: kind === 'ludo' || kind === 'konkan' ? t.variant === 'teams' : kind === 'trix' ? t.variant === 'teams' || t.variant === 'cteams' : kind === 'domino' ? t.dominoTeams !== false : true,
     complex: t.variant === 'complex' || t.variant === 'cteams',
+    twos: t.trixTwos !== false,
     target: kind === 'tarneeb' ? t.tarneebTarget ?? 31 : kind === 'konkan' ? t.konkanTarget ?? 501 : t.dominoTarget ?? (t.variant === 't150' ? 150 : t.variant === 't200' ? 200 : 100),
   };
 }
@@ -1107,7 +1112,7 @@ export interface TableView {
   kind: GameKind;
   variant: GameVariant;
   /** خيارات اللعبة (لصفحة المقاعد): فرق، كمبلكس، هدف الدومينو */
-  options: { teams: boolean; complex: boolean; target: number };
+  options: { teams: boolean; complex: boolean; target: number; twos: boolean };
   /** اسم مالك الطاولة (يتحدث مع تغيّر المالك) */
   ownerName: string;
   /** اسم الطاولة (للمشترك)، فاضي = بدون اسم */

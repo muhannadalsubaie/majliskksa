@@ -61,6 +61,24 @@ describe('التريكس فرق', () => {
   });
 });
 
+describe('التريكس فرق: كشف الثنينات', () => {
+  const twosSeen = (twos?: boolean) => {
+    const rng = seededRng(33);
+    const e = CARD_ENGINES.trix;
+    let s = e.newGame(rng, [0, 1, 2, 3], names, { teams: true, ...(twos === undefined ? {} : { twos }) }).state as import('./trix').TrixState;
+    let seen = false;
+    for (let i = 0; i < 20000 && !e.over(s); i++) {
+      if (s.twos?.length) seen = true;
+      const turn = e.turn(s);
+      if (turn === null) { s = e.auto(s, rng, names).state as typeof s; continue; }
+      s = e.apply(s, turn, e.bot(s, turn, rng)!, rng, names).state as typeof s;
+    }
+    return seen;
+  };
+  it('الافتراضي: تنكشف', () => expect(twosSeen()).toBe(true));
+  it('بدون كشف: ما تنكشف أبداً', () => expect(twosSeen(false)).toBe(false));
+});
+
 describe('التريكس كمبلكس', () => {
   const play = (teams: boolean, seed: number) => {
     const rng = seededRng(seed);
