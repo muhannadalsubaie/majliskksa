@@ -3,8 +3,8 @@ import { type BanType, banMessage } from '../../shared/ban';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
 import { REPORT_REASONS, pushRecent, reportText, verifyReport, type RecentLine } from '../../shared/report';
-import { maskBadWords } from '../../shared/badwords';
-import { usernameKey } from '../../shared/username';
+import { hasBadWord, maskBadWords } from '../../shared/badwords';
+import { cleanTableTitle, usernameKey } from '../../shared/username';
 import { DurableObject } from 'cloudflare:workers';
 import type { Card, Rank, Seat, Suit } from '../../shared/baloot/cards';
 import { RANKS, SUITS } from '../../shared/baloot/cards';
@@ -58,6 +58,7 @@ type ClientMessage =
   | { type: 'ban'; uid: string }
   | { type: 'voiceBlock'; uid: string; blocked: boolean }
   | { type: 'setPrivate'; isPrivate: boolean }
+  | { type: 'setTitle'; title: string }
   /** المالك يرد على طلب انضمام لطاولته الخاصة */
   | { type: 'joinAnswer'; uid: string; accept?: boolean; answer?: 'accept' | 'ignore' | 'reject' }
   | { type: 'setOwner'; uid: string }
@@ -146,6 +147,8 @@ const ERRORS: Record<string, string> = {
   'not-owner': 'هذا الإجراء لمالك الطاولة فقط',
   'not-a-spectator': 'هذا الشخص لم يعد في الطاولة',
   'not-a-member': 'هذا الشخص لم يعد في الطاولة',
+  'bad-title': 'اسم الطاولة من حرفين إلى ٢٤ حرف: حروف وأرقام ومسافات',
+  'bad-title-word': 'اسم الطاولة فيه كلمة غير لائقة، اختر اسماً آخر',
 };
 
 
@@ -1250,6 +1253,20 @@ export class TableRoom extends DurableObject<Env> {
         const next = { ...t, isPrivate: msg.isPrivate === true };
         await this.save(next);
         this.broadcast([next.isPrivate ? 'أصبحت الطاولة خاصة: الدخول بالدعوة فقط' : 'أصبحت الطاولة عامة: تظهر لكل اللاعبين']);
+        await this.publish(next);
+        break;
+      }
+      case 'setTitle': {
+        // المالك يغيّر اسم الطاولة (حتى والمباراة شغالة). الاسم للمشترك (مثل إنشاء الطاولة)، وشيله متاح للكل
+        if (!isOwner) throw new Error('not-owner');
+        const title = cleanTableTitle(msg.title);
+        if (title === undefined) throw new TableError('bad-title');
+        if (title && hasBadWord(title)) throw new TableError('bad-title-word');
+        if (title && this.env.DEV_AUTH !== '1' && !(await this.isPro(uid))) throw new TableError('owner-pro-only');
+        if ((title ?? '') === (t.title ?? '')) break;
+        const next: TableData = { ...t, title: title || undefined };
+        await this.save(next);
+        this.broadcast([title ? `غيّر مالك الطاولة اسمها إلى «${title}»` : 'شال مالك الطاولة اسم الطاولة']);
         await this.publish(next);
         break;
       }
