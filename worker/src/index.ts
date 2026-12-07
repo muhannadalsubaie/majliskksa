@@ -491,6 +491,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({ on: await h.getPrivacy() });
     }
 
+    // الموافقة على الشروط والأحكام وسياسة الخصوصية: رقم النسخة اللي وافق عليها
+    if (pathname === '/profile/terms' && request.method === 'POST') {
+      const b = (await request.json().catch(() => ({}))) as { version?: unknown };
+      const v = Number(b.version);
+      if (!Number.isInteger(v) || v < 1 || v > 1000) return json({ error: 'bad-request' }, 400);
+      await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).update('users', user.uid, { terms: v, termsAt: Date.now() });
+      return json({ ok: true, terms: v });
+    }
+
     if (pathname === '/profile/lang' && request.method === 'POST') {
       const b = (await request.json().catch(() => ({}))) as { lang?: unknown };
       await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).update('users', user.uid, { lang: asLang(b.lang) });
@@ -1088,6 +1097,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const sent = await hub(user.uid).sentRequests().catch(() => [] as string[]);
       await Promise.all(sent.map((u) => hub(u).removeRequest(user.uid).catch(() => {})));
       await support().supportDeleteByUid(user.uid).catch(() => {});
+      // بيانات جهازه تنحذف معه (العقوبة السارية فيها أجهزته وتبقى لين تخلص)
+      await env.PRESENCE.get(env.PRESENCE.idFromName('global')).seenForget(user.uid).catch(() => {});
       const friends = await hub(user.uid).wipe();
       await Promise.all(friends.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
       await db.remove('users', user.uid);

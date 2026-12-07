@@ -217,6 +217,9 @@ export class Presence extends DurableObject<Env> {
     await this.saveBans(addBan(await this.bans(), uid, name, seen, types, days, now, now.toString(36)));
   }
 
+  /** حذف الحساب: آخر أجهزته تنحذف (لو عليه عقوبة سارية، أجهزته محفوظة داخلها وتبقى لين تخلص) */
+  async seenForget(uid: string) { await this.ctx.storage.delete(`seen:${uid}`); }
+
   async banRemove(uid: string) { await this.saveBans(removeBan(await this.bans(), uid, Date.now())); }
 
   async banGet(uid: string): Promise<Partial<Record<BanType, number>>> {
