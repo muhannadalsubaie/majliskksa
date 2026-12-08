@@ -365,9 +365,9 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   return { ...t, turn: nextOf(t, seat), step: 'draw', undid: false, swapped: null };
 }
 
-/** فرق: عدد الفرق (لاعبين في كل فريق: 4 = فريقين، 6 = ثلاثة فرق) */
+/** فرق: عدد الفرق (لاعبين في كل فريق: 4 = فريقين) */
 export const konkanTeamCount = (s: KonkanState) => Math.max(2, Math.floor(s.seats.length / 2));
-/** فرق: شريك اللاعب. الفرق تتناوب في الدور (أ ب أ ب، أو أ ب ج أ ب ج) فالشريك بعده بعدد الفرق */
+/** فرق: شريك اللاعب (اللي قدامه). الفرق تتناوب في الدور فالشريك بعده بعدد الفرق */
 export const konkanPartner = (s: KonkanState, x: number) => s.seats[(s.seats.indexOf(x) + konkanTeamCount(s)) % s.seats.length];
 /** فرق: رقم فريق اللاعب ومجموع كل فريق */
 const teamOfK = (s: KonkanState, x: number) => s.seats.indexOf(x) % konkanTeamCount(s);
@@ -636,9 +636,7 @@ export const konkanEngine: CardEngine<KonkanState> = {
   counts: [2, 3, 4, 5, 6, 7],
   newGame(rng, seats, names, opts) {
     const teams = opts?.teams === true;
-    if (teams && seats.length !== 4 && seats.length !== 6) fail('الكنكان فرق لأربعة لاعبين (فريقين) أو ستة (ثلاثة فرق)');
-    // ثلاثة فرق: في المقاعد الفريق الأول 1 و3، والثاني 2 و4، والثالث 5 و6. الدور يتناوب بين الفرق (أ ب ج أ ب ج)
-    if (teams && seats.length === 6) seats = [seats[0], seats[1], seats[4], seats[2], seats[3], seats[5]];
+    if (teams && seats.length !== 4) fail('الكنكان فرق لأربعة لاعبين');
     // نهاية المباراة: اللي كتبه المالك (50 إلى 5000)، والافتراضي 501
     const want = Number(opts?.target);
     const target = Number.isFinite(want) && want >= 50 && want <= 5000 ? Math.round(want) : 501;
