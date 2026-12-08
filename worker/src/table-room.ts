@@ -397,6 +397,8 @@ export class TableRoom extends DurableObject<Env> {
         // اسم الطاولة (للمشترك): يظهر في القائمة بدل اسم المالك
         title: t.title ?? '',
         players: t.seats.filter(Boolean).length,
+        // عدد كراسي الطاولة (قائمة الطاولات ترسم الكراسي الفاضية)
+        seats: t.seats.length,
         people: peopleCount(t),
         // قائمة الموجودين (ضغطة مطولة على الطاولة في قائمة الانضمام): اللاعبين بالترتيب ثم المشاهدين
         // (نص JSON: [{name, role: player|bot|spectator}])
