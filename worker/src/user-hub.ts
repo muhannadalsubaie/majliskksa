@@ -262,6 +262,13 @@ export class UserHub extends DurableObject<Env> {
     return (await this.ctx.storage.get<string[]>('sentRequests')) ?? [];
   }
 
+  /** نشيل طلبات من القائمة (انقبلت أو انرفضت أو ألغيتها) */
+  async forgetSentRequests(uids: string[]): Promise<void> {
+    if (!uids.length) return;
+    const sent = (await this.ctx.storage.get<string[]>('sentRequests')) ?? [];
+    await this.ctx.storage.put('sentRequests', sent.filter((u) => !uids.includes(u)));
+  }
+
   async addFriend(friend: FriendInfo, notice?: string): Promise<void> {
     const friends = await this.map('friends');
     friends[friend.uid] = friend.username;

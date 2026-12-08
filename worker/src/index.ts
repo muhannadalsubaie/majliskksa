@@ -703,6 +703,29 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({ ok: true });
     }
 
+    // الطلبات اللي أرسلتها وللحين ما انردت (اللي انقبلت أو انرفضت تنشال من القائمة)
+    if (pathname === '/friends/sent' && request.method === 'POST') {
+      const sent = await hub(user.uid).sentRequests();
+      const checked = await Promise.all(sent.slice(-100).map(async (u) => {
+        const pending = await hub(u).hasRequestFrom(user.uid).catch(() => true);
+        const username = pending ? await usernameOf(u).catch(() => '') : '';
+        return { uid: u, pending, username };
+      }));
+      // الطلب انرد: نشيله
+      await hub(user.uid).forgetSentRequests(checked.filter((r) => !r.pending).map((r) => r.uid));
+      const list = checked.filter((r) => r.pending && r.username).map(({ uid, username }) => ({ uid, username })).reverse();
+      return json({ sent: list });
+    }
+
+    // إلغاء طلب صداقة أرسلته: ينشال من عند الطرف الثاني (بدون ما يحسب رفض)
+    if (pathname === '/friends/cancel' && request.method === 'POST') {
+      const other = String((await body()).uid ?? '');
+      if (!other) return json({ error: 'bad-request' }, 400);
+      if (await hub(other).hasRequestFrom(user.uid)) await hub(other).removeRequest(user.uid);
+      await hub(user.uid).forgetSentRequests([other]);
+      return json({ ok: true });
+    }
+
     if (pathname === '/friends/respond' && request.method === 'POST') {
       const b = await body();
       const from = String(b.uid ?? '');
