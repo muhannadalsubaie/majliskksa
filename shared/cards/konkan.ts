@@ -365,12 +365,17 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   return { ...t, turn: nextOf(t, seat), step: 'draw', undid: false, swapped: null };
 }
 
-/** فرق: شريك اللاعب (اللي قدامه) */
-export const konkanPartner = (s: KonkanState, x: number) => s.seats[(s.seats.indexOf(x) + 2) % 4];
-/** فرق: رقم فريق اللاعب (0 أو 1) ومجموع كل فريق */
-const teamOfK = (s: KonkanState, x: number) => s.seats.indexOf(x) % 2;
-export const konkanTeamTotals = (s: KonkanState, scores = s.scores) => [0, 1].map((t) => s.seats.filter((x) => teamOfK(s, x) === t).reduce((a, x) => a + scores[x], 0));
+/** فرق: عدد الفرق (لاعبين في كل فريق: 4 = فريقين، 6 = ثلاثة فرق) */
+export const konkanTeamCount = (s: KonkanState) => Math.max(2, Math.floor(s.seats.length / 2));
+/** فرق: شريك اللاعب. الفرق تتناوب في الدور (أ ب أ ب، أو أ ب ج أ ب ج) فالشريك بعده بعدد الفرق */
+export const konkanPartner = (s: KonkanState, x: number) => s.seats[(s.seats.indexOf(x) + konkanTeamCount(s)) % s.seats.length];
+/** فرق: رقم فريق اللاعب ومجموع كل فريق */
+const teamOfK = (s: KonkanState, x: number) => s.seats.indexOf(x) % konkanTeamCount(s);
+const teamIdx = (s: KonkanState) => [...Array(konkanTeamCount(s)).keys()];
+export const konkanTeamTotals = (s: KonkanState, scores = s.scores) => teamIdx(s).map((t) => s.seats.filter((x) => teamOfK(s, x) === t).reduce((a, x) => a + scores[x], 0));
 export const konkanTeamName = (s: KonkanState, names: string[], t: number) => `فريق ${s.seats.filter((x) => teamOfK(s, x) === t).map((x) => names[x]).join(' و')}`;
+/** فرق: كل الفرق بأسمائها ومجموعها «فريق أ وب 120، فريق ج ود 80» */
+const teamsText = (s: KonkanState, names: string[]) => { const tot = konkanTeamTotals(s); return teamIdx(s).map((t) => `${konkanTeamName(s, names, t)} ${tot[t]}`).join('، '); };
 
 function endRound(s: KonkanState, winner: number, hand: boolean): KonkanState {
   const mult = hand ? 2 : 1;
@@ -387,7 +392,7 @@ function endRound(s: KonkanState, winner: number, hand: boolean): KonkanState {
   if (s.teams) {
     const tot = konkanTeamTotals(s, scores);
     const over = tot.some((x) => x >= s.target);
-    const wt = tot[0] <= tot[1] ? 0 : 1;
+    const wt = tot.indexOf(Math.min(...tot));
     return { ...s, scores, lastRound: { winner, hand, points }, phase: over ? 'over' : 'roundOver', winner: over ? s.seats[wt] : null };
   }
   const done = s.seats.some((x) => scores[x] >= s.target);
@@ -562,7 +567,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     if (!holding && canLayoff(s, me) && s.hands[me]?.some((c) => findSwap(s, c))) buttons.push({ id: 'swap', label: 'بدّل الجوكر', needsSelection: true });
     if (holding) buttons.push({ id: 'returnJoker', label: 'رجّع الجوكر' });
   }
-  const status = s.phase === 'over' ? `انتهت، فاز ${s.teams ? konkanTeamName(s, names, s.seats.indexOf(s.winner ?? s.seats[0]) % 2) : names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
+  const status = s.phase === 'over' ? `انتهت، فاز ${s.teams ? konkanTeamName(s, names, teamOfK(s, s.winner ?? s.seats[0])) : names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
   const note = (x: number) => (s.opened[x] ? 'نازل' : '');
   const turnText = s.phase === 'over' ? status : s.phase === 'roundOver' ? 'انتهت الجولة'
     : s.turn === me ? (s.step === 'draw' ? 'دورك، اسحب' : 'دورك، نزّل أو ارمِ ورقة') : `دور ${names[s.turn]}`;
@@ -573,7 +578,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
       : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: سوّ فيه تنزيل جديد، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
     status,
     // فرق: نتيجة لكل فريق (مجموع الشريكين)
-    scores: s.teams ? [0, 1].map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
+    scores: s.teams ? teamIdx(s).map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
       : s.seats.map((x) => ({ name: names[x], value: s.scores[x] })),
     seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.phase === 'playing' && s.turn === x })),
     // الأرض والسحب صاروا على الطاولة (board)
@@ -616,9 +621,8 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
     out.push(`${names[r.winner]} خلّص${r.hand ? '، هند! النقاط دبل' : ''}`);
     out.push(`نقاط الجولة: ${after.seats.map((x) => `${names[x]} ${r.points[x]}`).join('، ')}`);
     if (after.teams) {
-      const tot = konkanTeamTotals(after);
-      out.push(`المجموع: ${konkanTeamName(after, names, 0)} ${tot[0]}، ${konkanTeamName(after, names, 1)} ${tot[1]}`);
-      if (after.phase === 'over') out.push(`انتهت المباراة، فاز ${konkanTeamName(after, names, after.seats.indexOf(after.winner!) % 2)}`);
+      out.push(`المجموع: ${teamsText(after, names)}`);
+      if (after.phase === 'over') out.push(`انتهت المباراة، فاز ${konkanTeamName(after, names, teamOfK(after, after.winner!))}`);
     } else {
       out.push(`المجموع: ${after.seats.map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
       if (after.phase === 'over') out.push(`انتهت المباراة، فاز ${names[after.winner!]}`);
@@ -632,12 +636,14 @@ export const konkanEngine: CardEngine<KonkanState> = {
   counts: [2, 3, 4, 5, 6, 7],
   newGame(rng, seats, names, opts) {
     const teams = opts?.teams === true;
-    if (teams && seats.length !== 4) fail('الكنكان فرق لأربعة لاعبين');
+    if (teams && seats.length !== 4 && seats.length !== 6) fail('الكنكان فرق لأربعة لاعبين (فريقين) أو ستة (ثلاثة فرق)');
+    // ثلاثة فرق: في المقاعد الفريق الأول 1 و3، والثاني 2 و4، والثالث 5 و6. الدور يتناوب بين الفرق (أ ب ج أ ب ج)
+    if (teams && seats.length === 6) seats = [seats[0], seats[1], seats[4], seats[2], seats[3], seats[5]];
     // نهاية المباراة: اللي كتبه المالك (50 إلى 5000)، والافتراضي 501
     const want = Number(opts?.target);
     const target = Number.isFinite(want) && want >= 50 && want <= 5000 ? Math.round(want) : 501;
     const s: KonkanState = { ...newKonkan(rng, seats, target), ...(teams ? { teams: true } : {}) };
-    const who = teams ? `فرق: ${konkanTeamName(s, names, 0)} ضد ${konkanTeamName(s, names, 1)}` : `بين ${seats.length} لاعبين`;
+    const who = teams ? `فرق: ${teamIdx(s).map((t) => konkanTeamName(s, names, t)).join(' ضد ')}` : `بين ${seats.length} لاعبين`;
     return { state: s, events: [`بدأ الكنكان ${who}. يبدأ ${names[s.turn]}، معه 15 ورقة ويرمي ورقة`] };
   },
   apply(s, seat, a, rng, names): ApplyResult<KonkanState> {

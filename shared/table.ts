@@ -430,18 +430,21 @@ export function assignSeat(t: TableData, seat: Seat, uid: string): TableData {
  * ينختار عدد اللاعبين عشوائياً (٤، والدومينو من ٢ إلى ٤ حسب المختارين) ويتوزعون عشوائياً على المقاعد.
  * الباقي مشاهدين، والروبوتات تنشال.
  */
-export const DRAW_KINDS = ['baloot', 'trix', 'tarneeb', 'domino'] as const;
+export const DRAW_KINDS = ['baloot', 'trix', 'tarneeb', 'domino', 'konkan'] as const;
 export const drawName = (t: TableData) => ((t.kind ?? 'baloot') === 'baloot' ? 'دق ولد' : 'قرعة');
 export function daqWalad(t: TableData, uids: string[], rng: Rng): TableData {
   if (!inLobby(t)) throw new TableError('game-started');
   const domino = t.kind === 'domino';
+  // الكنكان: القرعة في الفرق بس (فريقين من 4، أو ثلاثة فرق لو اختار 6 أو أكثر)
+  const konkan = t.kind === 'konkan';
+  if (konkan && t.variant !== 'teams') throw new TableError('bad-request');
   const present = humanMembers(t);
   const picked = [...new Set(uids)].map((u) => present.find((m) => m.uid === u)).filter((m): m is Member => !!m);
   if (domino ? picked.length < 2 : picked.length < 4) throw new TableError(domino ? 'need-two' : 'need-four');
   // خلط عشوائي (Fisher–Yates) ثم أول أربعة (أو أقل في الدومينو) بالترتيب على المقاعد
   const pool = [...picked];
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  const chosen = pool.slice(0, 4);
+  const chosen = pool.slice(0, konkan && pool.length >= 6 ? 6 : 4);
   const seats = t.seats.map((_, i) => chosen[i] ?? null) as TableData['seats'];
   const spectators = present.filter((m) => !chosen.some((c) => c.uid === m.uid));
   return { ...t, seats, spectators };
@@ -450,6 +453,13 @@ export function daqWalad(t: TableData, uids: string[], rng: Rng): TableData {
 /** نص الإعلان بعد «دق ولد» / «قرعة»: الفريقين إن كانت اللعبة فرق، وإلا ترتيب اللاعبين */
 export function drawAnnouncement(t: TableData): string {
   const names = t.seats.filter((m): m is Member => !!m).map((m) => m.username);
+  // الكنكان: الفريق الأول المقعدين 1 و3، والثاني 2 و4، والثالث 5 و6
+  if (t.kind === 'konkan' && (names.length === 4 || names.length === 6)) {
+    const at = (i: number) => t.seats[i]?.username ?? '';
+    const parts = [`الفريق الأول ${at(0)} و${at(2)}`, `الفريق الثاني ${at(1)} و${at(3)}`];
+    if (names.length === 6) parts.push(`الفريق الثالث ${at(4)} و${at(5)}`);
+    return `${drawName(t)}: ${parts.join('، ')}`;
+  }
   const teams = names.length === 4 && gameOptions(t).teams;
   if (teams) return `${drawName(t)}: الفريق الأول ${names[0]} و${names[2]}، والفريق الثاني ${names[1]} و${names[3]}`;
   return `${drawName(t)}: ${names.join('، ')}`;
@@ -540,6 +550,8 @@ export function start(t: TableData, rng: Rng): TableData {
 /** عدد اللاعبين المسموح لكل لعبة: البلوت 4، الدومينو والجاكارو 2 أو 3 أو 4، اللودو 2 أو 3 أو 4 (الفرق 4) */
 export function allowedPlayers(t: TableData): number[] {
   const kind = t.kind ?? 'baloot';
+  // الكنكان فرق: فريقين (4) أو ثلاثة فرق (6)
+  if (kind === 'konkan' && t.variant === 'teams') return [4, 6];
   // الدومينو: لاعبين أو ثلاثة (كل واحد لنفسه، مع السحب من البنك) أو أربعة (فريقين)
   if (kind === 'domino') return [2, 3, 4];
   if (kind === 'ludo') return t.variant === 'teams' ? [4] : [2, 3, 4];
@@ -549,12 +561,17 @@ export function allowedPlayers(t: TableData): number[] {
   return [4];
 }
 export const seatedCount = (t: TableData) => t.seats.filter(Boolean).length;
-export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount(t));
+/** الكنكان فرق: لازم المقاعد اللي تبان في صفحة المقاعد (1 إلى 4، أو 1 إلى 6 مع الفريق الثالث) كلها مليانة */
+const konkanTeamsSeated = (t: TableData) => t.kind !== 'konkan' || t.variant !== 'teams'
+  || [4, 6].some((n) => t.seats.every((m, i) => (i < n) === !!m));
+export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount(t)) && konkanTeamsSeated(t);
 
 /** نرتّب الجالسين على المقاعد اللي تلعبها اللعبة: الدومينو المقاعد الأولى، واللودو مقعدين متقابلين أو ثلاثة متتالية */
 function compactSeats(t: TableData): TableData {
   const n = seatedCount(t);
   if (n === t.seats.length) return t;
+  // الكنكان فرق: كل لاعب في مقعده (المقعد يحدد فريقه)
+  if (t.kind === 'konkan' && t.variant === 'teams') return t;
   const members = t.seats.filter((m): m is Member => m !== null);
   // اللودو والجاكارو: لاعبين متقابلين أو ثلاثة متتالية
   const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [...Array(n).keys()]);
@@ -569,6 +586,7 @@ export function startAny(t: TableData, rng: Rng): { table: TableData; events: st
     const table = withDealHold(start(t, rng));
     return { table, events: ['بدأت المباراة', dealAnnouncement(table)], voices: ['first'] };
   }
+  if (allowedPlayers(t).includes(seatedCount(t)) && !konkanTeamsSeated(t)) throw new TableError('konkan-teams-seats');
   if (!canStart(t)) throw new TableError('bad-count');
   if (gameActive(t)) throw new TableError('game-started');
   const r = startOther(compactSeats({ ...t, matchNo: (t.matchNo ?? 0) + 1, history: [], lobbyAway: {} }), rng);
