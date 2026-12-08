@@ -614,10 +614,20 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
 }
 
 /** خيارات اللعبة من صفحة المقاعد (قبل البدء): فردي/فرق، عادي/كمبلكس، وهدف الدومينو */
+/**
+ * الكنكان صار فرق (قبل البداية): يبقى اللي في المقاعد 1 إلى 4، واللي بعدها يصيرون مشاهدين (والروبوت ينشال).
+ * المالك بعدين يستبدل اللي يحتاجه
+ */
+function konkanTeamsSeats(t: TableData): TableData {
+  if (t.variant !== 'teams' || !inLobby(t) || t.seats.every((m, i) => i < 4 || !m)) return t;
+  const out = t.seats.slice(4).filter((m): m is Member => !!m && !m.isBot);
+  return { ...t, seats: t.seats.map((m, i) => (i < 4 ? m : null)), spectators: [...t.spectators, ...out] };
+}
+
 export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boolean; target?: number }): TableData {
   const kind = t.kind ?? 'baloot';
   if (kind === 'ludo' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
-  if (kind === 'konkan' && typeof o.teams === 'boolean') return { ...t, variant: o.teams ? 'teams' : 'classic' };
+  if (kind === 'konkan' && typeof o.teams === 'boolean') return konkanTeamsSeats({ ...t, variant: o.teams ? 'teams' : 'classic' });
   // التريكس: فردي أو فرق، وعادي أو كمبلكس (أربع نسخ)
   if (kind === 'trix' && (typeof o.teams === 'boolean' || typeof o.complex === 'boolean')) {
     const cur = gameOptions(t);
@@ -630,7 +640,7 @@ export function setGameOptions(t: TableData, o: { teams?: boolean; complex?: boo
   if (kind === 'tarneeb' && typeof o.target === 'number' && Number.isFinite(o.target)) return { ...t, tarneebTarget: Math.min(500, Math.max(5, Math.round(o.target))) };
   // الكونكان: الرقم اللي تنتهي عنده المباراة (والفردي/الفرق مع بعض)
   if (kind === 'konkan' && typeof o.target === 'number' && Number.isFinite(o.target)) {
-    const next = typeof o.teams === 'boolean' ? { ...t, variant: (o.teams ? 'teams' : 'classic') as GameVariant } : t;
+    const next = typeof o.teams === 'boolean' ? konkanTeamsSeats({ ...t, variant: (o.teams ? 'teams' : 'classic') as GameVariant }) : t;
     return { ...next, konkanTarget: Math.min(5000, Math.max(50, Math.round(o.target))) };
   }
   if (kind === 'domino') {

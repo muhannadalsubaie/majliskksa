@@ -1304,6 +1304,9 @@ export class TableRoom extends DurableObject<Env> {
         if (next === t) break;
         await this.save(next);
         this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant)}${next.kind === 'domino' && gameOptions(next).target !== gameOptions(t).target ? `، نهاية المباراة: ${gameOptions(next).target}` : ''}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
+        // الكنكان صار فرق: اللي بعد المقعد الرابع قاموا
+        const moved = t.seats.filter((m, i) => m && !next.seats[i]).map((m) => m!.username);
+        if (moved.length) this.broadcast([`الفرق أربعة لاعبين: ${moved.join(' و')} ${moved.length === 1 ? 'صار مشاهد' : 'صاروا مشاهدين'}`]);
         await this.publish(next);
         break;
       }
