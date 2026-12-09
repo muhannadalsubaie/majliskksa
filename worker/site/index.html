@@ -7,7 +7,7 @@
 <meta name="description" content="بلوت ودومينو وجاكارو ولودو وطرنيب وتريكس وكنكان وشايب مع أخوياك أونلاين، بالصوت وبدعم كامل لقارئ الشاشة.">
 <meta property="og:title" content="مجلسك: بلوت ودومينو وجاكارو">
 <meta property="og:description" content="ألعاب المجلس مع أخوياك بالصوت، وين ما كنتم.">
-<meta property="og:image" content="/shots/01-home.jpg">
+<meta property="og:image" content="/shots/iphone/01-home.jpg">
 <link rel="icon" href="icon.png">
 <meta name="color-scheme" content="dark">
 <style>
@@ -31,6 +31,14 @@
   .shots { display: flex; gap: 14px; overflow-x: auto; padding: 8px 2px 16px; scroll-snap-type: x mandatory; }
   .shots { scrollbar-color: var(--gold) transparent; }
   .shots img { width: 220px; flex: none; border-radius: 22px; border: 1px solid var(--line); scroll-snap-align: start; }
+  .devr { position: absolute; opacity: 0; pointer-events: none; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+  .tabs label { cursor: pointer; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--dim); font-weight: 700; }
+  .shots { display: none; }
+  #dev-iphone:checked ~ #g-iphone, #dev-ipad:checked ~ #g-ipad, #dev-android:checked ~ #g-android, #dev-tablet:checked ~ #g-tablet { display: flex; }
+  #dev-iphone:checked ~ .tabs label[for=dev-iphone], #dev-ipad:checked ~ .tabs label[for=dev-ipad], #dev-android:checked ~ .tabs label[for=dev-android], #dev-tablet:checked ~ .tabs label[for=dev-tablet] { background: linear-gradient(#f1dda0, #d9b45a); color: #2a1e05; border-color: var(--gold); }
+  .devr:focus-visible ~ .tabs label { outline: 2px solid var(--gold2); }
+  .shots.wide img { width: 300px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
   .card h3 { margin: 0 0 6px; color: var(--gold2); font-size: 1.1rem; }
@@ -57,18 +65,48 @@
   </header>
 
   <section aria-label="صور من التطبيق">
-    <div class="shots">
-      <img src="shots/01-home.jpg" alt="الواجهة الرئيسية">
-      <img src="shots/02-baloot.jpg" alt="طاولة بلوت">
-      <img src="shots/03-domino.jpg" alt="طاولة دومينو">
-      <img src="shots/04-jackaroo.jpg" alt="طاولة جاكارو">
-      <img src="shots/05-ludo.jpg" alt="طاولة لودو">
-      <img src="shots/06-tarneeb.jpg" alt="طاولة طرنيب">
-      <img src="shots/07-trix.jpg" alt="طاولة تريكس">
-      <img src="shots/08-konkan.jpg" alt="طاولة كنكان">
-      <img src="shots/09-shayeb.jpg" alt="طاولة شايب">
-      <img src="shots/10-look.jpg" alt="تخصيص المظهر">
-      <img src="shots/12-pro.jpg" alt="الباقة الاحترافية">
+    <h2>صور من التطبيق</h2>
+    <input type="radio" name="dev" id="dev-iphone" class="devr" checked>
+    <input type="radio" name="dev" id="dev-ipad" class="devr">
+    <input type="radio" name="dev" id="dev-android" class="devr">
+    <input type="radio" name="dev" id="dev-tablet" class="devr">
+    <div class="tabs">
+      <label for="dev-iphone">آيفون</label>
+      <label for="dev-ipad">آيباد</label>
+      <label for="dev-android">جوال أندرويد</label>
+      <label for="dev-tablet">تابلت أندرويد</label>
+    </div>
+    <div class="shots" id="g-iphone">
+      <img src="shots/iphone/01-home.jpg" alt="الواجهة الرئيسية (آيفون)" loading="lazy">
+      <img src="shots/iphone/02-baloot.jpg" alt="طاولة بلوت (آيفون)" loading="lazy">
+      <img src="shots/iphone/04-jackaroo.jpg" alt="طاولة جاكارو (آيفون)" loading="lazy">
+      <img src="shots/iphone/06-tarneeb.jpg" alt="طاولة طرنيب (آيفون)" loading="lazy">
+      <img src="shots/iphone/10-look.jpg" alt="تخصيص المظهر (آيفون)" loading="lazy">
+      <img src="shots/iphone/12-pro.jpg" alt="الباقة الاحترافية (آيفون)" loading="lazy">
+    </div>
+    <div class="shots wide" id="g-ipad">
+      <img src="shots/ipad/11-home-navy.jpg" alt="الواجهة بلون كحلي (آيباد)" loading="lazy">
+      <img src="shots/ipad/03-domino.jpg" alt="طاولة دومينو (آيباد)" loading="lazy">
+      <img src="shots/ipad/05-ludo.jpg" alt="طاولة لودو (آيباد)" loading="lazy">
+      <img src="shots/ipad/07-trix.jpg" alt="طاولة تريكس (آيباد)" loading="lazy">
+      <img src="shots/ipad/09-shayeb.jpg" alt="طاولة شايب (آيباد)" loading="lazy">
+      <img src="shots/ipad/12-pro.jpg" alt="الباقة الاحترافية (آيباد)" loading="lazy">
+    </div>
+    <div class="shots" id="g-android">
+      <img src="shots/android/01-home.jpg" alt="الواجهة الرئيسية (جوال أندرويد)" loading="lazy">
+      <img src="shots/android/02-baloot.jpg" alt="طاولة بلوت (جوال أندرويد)" loading="lazy">
+      <img src="shots/android/03-domino.jpg" alt="طاولة دومينو (جوال أندرويد)" loading="lazy">
+      <img src="shots/android/08-konkan.jpg" alt="طاولة كنكان (جوال أندرويد)" loading="lazy">
+      <img src="shots/android/10-look.jpg" alt="تخصيص المظهر (جوال أندرويد)" loading="lazy">
+      <img src="shots/android/13-home-free.jpg" alt="الواجهة المجانية (جوال أندرويد)" loading="lazy">
+    </div>
+    <div class="shots wide" id="g-tablet">
+      <img src="shots/tablet/11-home-navy.jpg" alt="الواجهة بلون كحلي (تابلت أندرويد)" loading="lazy">
+      <img src="shots/tablet/04-jackaroo.jpg" alt="طاولة جاكارو (تابلت أندرويد)" loading="lazy">
+      <img src="shots/tablet/05-ludo.jpg" alt="طاولة لودو (تابلت أندرويد)" loading="lazy">
+      <img src="shots/tablet/02-baloot.jpg" alt="طاولة بلوت (تابلت أندرويد)" loading="lazy">
+      <img src="shots/tablet/07-trix.jpg" alt="طاولة تريكس (تابلت أندرويد)" loading="lazy">
+      <img src="shots/tablet/12-pro.jpg" alt="الباقة الاحترافية (تابلت أندرويد)" loading="lazy">
     </div>
   </section>
 
