@@ -32,8 +32,8 @@
   .shots { scrollbar-color: var(--gold) transparent; }
   .shots img { width: 220px; flex: none; border-radius: 22px; border: 1px solid var(--line); scroll-snap-align: start; }
   .devr { position: absolute; opacity: 0; pointer-events: none; }
-  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
-  .tabs label { cursor: pointer; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--dim); font-weight: 700; }
+  .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; max-width: 720px; }
+  .tabs label { cursor: pointer; padding: 9px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--dim); font-weight: 700; text-align: center; white-space: nowrap; font-size: clamp(.8rem, 3.2vw, 1rem); }
   .shots { display: none; }
   #dev-iphone:checked ~ #g-iphone, #dev-ipad:checked ~ #g-ipad, #dev-android:checked ~ #g-android, #dev-tablet:checked ~ #g-tablet { display: flex; }
   #dev-iphone:checked ~ .tabs label[for=dev-iphone], #dev-ipad:checked ~ .tabs label[for=dev-ipad], #dev-android:checked ~ .tabs label[for=dev-android], #dev-tablet:checked ~ .tabs label[for=dev-tablet] { background: linear-gradient(#f1dda0, #d9b45a); color: #2a1e05; border-color: var(--gold); }
