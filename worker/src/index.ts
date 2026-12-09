@@ -804,16 +804,21 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const t0 = Date.now();
         // غرفة الصوت مستقلة عن غرفة اللعب: الطاولة تأكد العضوية بس (قراءة)، والباقي كله في غرفة الصوت
         // حظر المطوّر من المحادثة الصوتية: يسمع بس، ما يقدر يفتح الميكروفون
-        if (b.op === 'publish' || (b.op === 'mute' && b.muted !== true)) {
+        // والانضمام (session): نعرف من أوله إذا هو محظور، فتطبيقه يفتح المايك على طول بدون ما ينتظر موافقة كل مرة
+        let micBanned: string | undefined;
+        if (b.op === 'session' || b.op === 'publish' || (b.op === 'mute' && b.muted !== true)) {
           const until = (await env.PRESENCE.get(env.PRESENCE.idFromName('global')).banGet(user.uid).catch(() => ({} as Partial<Record<BanType, number>>))).voice;
           if (until !== undefined) {
             // الطاولة تعرف إنه محظور: يظهر للكل مكتوم (مثل كتم المالك)، وتطبيقه يمنعه يفتح المايك من أول ضغطة
             await env.TABLES.get(env.TABLES.idFromString(voiceMatch[1])).devBan(user.uid, [], true).catch(() => {});
-            return json({ error: 'voice-banned', message: banMessage('voice', until, Date.now()) }, 400);
+            micBanned = banMessage('voice', until, Date.now());
+            // يقدر ينضم ويسمع، بس ما يفتح المايك
+            if (b.op !== 'session') return json({ error: 'voice-banned', message: micBanned }, 400);
           }
         }
         const info = await env.TABLES.get(env.TABLES.idFromString(voiceMatch[1])).voiceInfo(user.uid);
-        const out = await env.VOICES.get(env.VOICES.idFromName(voiceMatch[1])).voice(voiceMatch[1], user.uid, b, info);
+        const res = await env.VOICES.get(env.VOICES.idFromName(voiceMatch[1])).voice(voiceMatch[1], user.uid, b, info);
+        const out = micBanned && res && typeof res === 'object' ? { ...(res as Record<string, unknown>), micBanned } : res;
         // للتشخيص (بلا بيانات مستخدم): نوع الطلب، وهل جاء بعرض من التطبيق، والمدة
         console.log('voice ok', b.op, b.offer ? 'offer' : '-', `${Date.now() - t0}ms`);
         return json(out);
