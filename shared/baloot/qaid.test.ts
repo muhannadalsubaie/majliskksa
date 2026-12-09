@@ -209,6 +209,32 @@ describe('القيد والقطع', () => {
     expect(canShowProject({ ...s, turn: 1 }, 1)).toBe(false);
   });
 
+  it('المقارنة بين الفريقين: معك سرا وشريكك خمسين أقوى من خمسين الخصم: تفرش سراك في دورك حتى قبل ما يفرش شريكك', () => {
+    // الأول (٠) سرا، الثاني (١) خمسين أعلاها ١٠، الثالث (٢، شريك الأول) خمسين أعلاها أكة، الرابع ما عنده
+    const base = hokm(['7C 8C 9C 8S KS KD', '10D 9D 8D 7D 9S AC', 'AH KH QH JH JS 7H', 'AS QS 10C JC 8H 9H'], { manualProjects: true });
+    let s = base;
+    const kinds: Record<number, 'sira' | 'fifty'> = { 0: 'sira', 1: 'fifty', 2: 'fifty' };
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      s = { ...s, turn: seat };
+      if (kinds[seat]) s = applyAction(s, { type: 'declareKind', seat, kind: kinds[seat] });
+      s = applyAction(s, { type: 'play', seat, card: playableCardsFor(s, seat)[0] });
+    }
+    expect(s.trickNo).toBe(1);
+    s = { ...s, turn: 0 };
+    expect(canShowProject(s, 0)).toBe(true); // فريقه معه أقوى مشروع
+    s = applyAction(s, { type: 'showProject', seat: 0, cards: cards('9C 8C 7C') });
+    s = applyAction(s, { type: 'play', seat: 0, card: playableCardsFor(s, 0)[0] });
+    s = { ...s, turn: 1 };
+    expect(canShowProject(s, 1)).toBe(false); // خمسين الشريك أقوى
+    s = applyAction(s, { type: 'play', seat: 1, card: playableCardsFor(s, 1)[0] });
+    s = { ...s, turn: 2 };
+    expect(canShowProject(s, 2)).toBe(true);
+    s = applyAction(s, { type: 'showProject', seat: 2, cards: cards('AH KH QH JH') });
+    expect(qaidCancelled(s, s.qaidProjects!.find((p) => p.seat === 1)!)).toBe(true);
+    expect(qaidCancelled(s, s.qaidProjects!.find((p) => p.seat === 0)!)).toBe(false);
+    expect(s.declared.map((d) => d.seat).sort()).toEqual([0, 2]);
+  });
+
   it('الفرش بالدور: الثالث ما يفرش لو الرابع بعده عنده مشروع أقوى', () => {
     const base = hokm(['7C 8C 9C 7S JD 10D', 'AD KD QD 8S 7H 8H', 'QH JH 10H 9S AC 7D', 'AS KS QS 8C 9D 10C'], { manualProjects: true });
     let s = base;

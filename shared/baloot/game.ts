@@ -772,23 +772,32 @@ function qaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Projec
 }
 
 /**
- * الإعلان اليدوي: مشروعه ممنوع يتفرش الحين لأن عند الخصم مشروع أقوى (والتساوي للأسبق في اللعب):
- * مشروع مفروش صح، أو مشروع معلن لسا ما راح على صاحبه (ما فات دوره وهو يحق له يفرش)
+ * الإعلان اليدوي: أقوى مشروع حي على الطاولة (والتساوي للأسبق في اللعب)، مع مشروعك أنت.
+ * الحي: مفروش صح، أو معلن لسا ما راح على صاحبه وهو فعلاً معه (المشروع الغلط ما يدخل في المقارنة).
+ * المقارنة بين الفريقين: الفريق صاحب أقوى مشروع تنحسب كل مشاريعه (حتى الأضعف من مشروع الخصم).
  */
-function qaidBlocked(s: GameState, d: { seat: Seat; kind: ProjectKind }): boolean {
+function qaidBest(s: GameState, d: { seat: Seat; kind: ProjectKind }): { seat: Seat; shown: boolean } {
   const first = nextSeat(s.dealer);
   const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
-  const mine = qaidProject(s, d);
-  return (s.qaidProjects ?? []).some((o) => {
-    if (teamOf(o.seat) === teamOf(d.seat)) return false;
+  let best = { seat: d.seat, shown: false, p: qaidProject(s, d) };
+  for (const o of s.qaidProjects ?? []) {
     const live = o.shown ? o.ok === true : !(s.qaidForfeit ?? []).includes(o.seat);
-    if (!live) return false;
-    // المشروع الغلط (أعلن شي ما عنده) ما يدخل في المقارنة: المقارنة بين المشاريع الصحيحة بس
+    if (!live) continue;
     const theirs = realQaidProject(s, o);
-    if (!theirs) return false;
-    const cmp = compareProjects(theirs, mine);
-    return cmp > 0 || (cmp === 0 && order(o.seat) < order(d.seat));
-  });
+    if (!theirs) continue;
+    const cmp = compareProjects(theirs, best.p);
+    if (cmp > 0 || (cmp === 0 && order(o.seat) < order(best.seat))) best = { seat: o.seat, shown: !!o.shown, p: theirs };
+  }
+  return { seat: best.seat, shown: best.shown };
+}
+
+/**
+ * الإعلان اليدوي: مشروعه ممنوع يتفرش الحين لأن أقوى مشروع حي عند الخصم.
+ * مثال: معك سرا وشريكك معه خمسين، والخصم معه خمسين وشريكك أسبق منه: فريقك هو الأقوى، فتفرش سراك في دورك
+ * (حتى لو جاك الدور قبل ما يفرش شريكك).
+ */
+function qaidBlocked(s: GameState, d: { seat: Seat; kind: ProjectKind }): boolean {
+  return teamOf(qaidBest(s, d).seat) !== teamOf(d.seat);
 }
 
 /**
@@ -821,13 +830,9 @@ export function qaidCancelled(s: GameState, p: { seat: Seat; kind?: ProjectKind;
   if (p.shown || s.trickNo < 1) return false;
   if ((s.qaidForfeit ?? []).includes(p.seat) || s.trickNo >= 3) return true;
   const d = { seat: p.seat, kind: p.kind ?? (s.qaidProjects ?? []).find((x) => x.seat === p.seat)?.kind ?? 'sira' };
-  // فرش الخصم مشروع أقوى
-  const first = nextSeat(s.dealer);
-  const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
-  const mine = qaidProject(s, d);
-  const beaten = (s.qaidProjects ?? []).some((o) => o.shown && o.ok && teamOf(o.seat) !== teamOf(p.seat)
-    && (() => { const c = compareProjects(qaidProject(s, o), mine); return c > 0 || (c === 0 && order(o.seat) < order(p.seat)); })());
-  if (beaten) return true;
+  // فرش الخصم مشروع أقوى من كل مشاريع فريقك
+  const best = qaidBest(s, d);
+  if (best.shown && teamOf(best.seat) !== teamOf(p.seat)) return true;
   // اللفة الثالثة: دوره راح وهو ممنوع (خصمه أقوى)، أو ممنوع وما بقى له فرصة
   if (s.trickNo === 2 && (qaidBlocked(s, d) || s.trick.some((x) => x.seat === p.seat))) return true;
   return false;
