@@ -3,20 +3,113 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>مجلسك</title>
+<title>مجلسك: بلوت ودومينو وجاكارو</title>
+<meta name="description" content="بلوت ودومينو وجاكارو ولودو وطرنيب وتريكس وكنكان وشايب مع ربعك أونلاين، بالصوت وبدعم كامل لقارئ الشاشة.">
+<meta property="og:title" content="مجلسك: بلوت ودومينو وجاكارو">
+<meta property="og:description" content="ألعاب المجلس مع ربعك بالصوت، وين ما كنتم.">
+<meta property="og:image" content="/shots/01-home.png">
+<link rel="icon" href="/icon.png">
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d2b20; color: #f1ede0; font: 18px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; text-align: center; }
-  main { padding: 24px 16px; }
-  h1 { color: #d4af37; }
-  a { color: #d4af37; }
+  :root { --bg: #0b0f14; --card: #141b22; --line: #26323f; --gold: #d9b45a; --gold2: #f1dda0; --text: #f1ede0; --dim: #a9b0b8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 70% -10%, #2b3a4a, var(--bg)) no-repeat, var(--bg); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  a { color: var(--gold2); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  header { text-align: center; padding: 48px 0 24px; }
+  header img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 10px 30px #0008; }
+  h1 { color: var(--gold2); font-size: 2.2rem; margin: 16px 0 4px; }
+  h2 { color: var(--gold); font-size: 1.5rem; margin: 0 0 12px; }
+  .lead { color: var(--dim); font-size: 1.15rem; margin: 0 auto; max-width: 640px; }
+  .stores { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 24px 0 8px; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 14px; background: linear-gradient(#f1dda0, #d9b45a); color: #2a1e05; font-weight: 800; text-decoration: none; }
+  .btn.off { background: var(--card); color: var(--dim); border: 1px solid var(--line); }
+  section { padding: 28px 0; }
+  .shots { display: flex; gap: 14px; overflow-x: auto; padding: 8px 2px 16px; scroll-snap-type: x mandatory; }
+  .shots img { width: 220px; flex: none; border-radius: 22px; border: 1px solid var(--line); scroll-snap-align: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .card h3 { margin: 0 0 6px; color: var(--gold2); font-size: 1.1rem; }
+  .card p { margin: 0; color: var(--dim); }
+  ul.pro { list-style: none; padding: 0; margin: 0; columns: 2 260px; }
+  ul.pro li { padding: 4px 0; }
+  ul.pro li::before { content: "✓ "; color: var(--gold); font-weight: 900; }
+  footer { text-align: center; color: var(--dim); padding: 32px 0 48px; border-top: 1px solid var(--line); margin-top: 24px; }
 </style>
 </head>
 <body>
-<main>
-  <img src="/icon.png" alt="" width="96" height="96">
-  <h1>مجلسك</h1>
-  <p>نسخة المتصفح متوقفة. العب مجلسك من تطبيق الأندرويد أو الآيفون.</p>
-  <p><a href="/terms.html">الشروط والأحكام</a> · <a href="/privacy.html">سياسة الخصوصية</a> · <a href="/delete-account.html">حذف الحساب</a></p>
-</main>
+<div class="wrap">
+  <header>
+    <img src="/icon.png" alt="">
+    <h1>مجلسك</h1>
+    <p class="lead">مجلس ألعابك مع ربعك، وين ما كنتم. افتح طاولة، اختر اللعبة، وسولفوا بالصوت وأنتم تلعبون.</p>
+    <div class="stores">
+      <a class="btn" href="https://play.google.com/store/apps/details?id=com.majlisk.app">Google Play</a>
+      <!-- رابط App Store يُضاف هنا أول ما ينزل التطبيق -->
+      <span class="btn off">App Store (قريباً)</span>
+    </div>
+  </header>
+
+  <section aria-label="صور من التطبيق">
+    <div class="shots">
+      <img src="/shots/01-home.png" alt="الواجهة الرئيسية">
+      <img src="/shots/02-baloot.png" alt="طاولة بلوت">
+      <img src="/shots/03-domino.png" alt="طاولة دومينو">
+      <img src="/shots/04-jackaroo.png" alt="طاولة جاكارو">
+      <img src="/shots/05-ludo.png" alt="طاولة لودو">
+      <img src="/shots/06-tarneeb.png" alt="طاولة طرنيب">
+      <img src="/shots/10-look.png" alt="تخصيص المظهر">
+      <img src="/shots/12-pro.png" alt="الباقة الاحترافية">
+    </div>
+  </section>
+
+  <section>
+    <h2>الألعاب</h2>
+    <div class="grid">
+      <div class="card"><h3>🃏 بلوت</h3><p>صن وحكم، الدبل والقهوة، المشاريع والبلوت والسوا، بالقوانين المعروفة.</p></div>
+      <div class="card"><h3>🁫 دومينو</h3><p>من لاعبين إلى أربعة، فرق أو فردي، حتى 100 أو 150 أو 200 نقطة.</p></div>
+      <div class="card"><h3>🎯 جاكارو</h3><p>العادي أو الكمبلكس.</p></div>
+      <div class="card"><h3>🎲 لودو</h3><p>فردي أو فرق.</p></div>
+      <div class="card"><h3>♠️ ألعاب الورق</h3><p>طرنيب، تريكس، كنكان، شايب.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>مع ربعك</h2>
+    <div class="grid">
+      <div class="card"><h3>🎙️ محادثة صوتية</h3><p>اضغط على المايك وتكلم مع اللي على الطاولة.</p></div>
+      <div class="card"><h3>👥 أصدقاء ودعوات</h3><p>دعوات فورية توصل حتى والتطبيق مقفل، ودردشة كتابية.</p></div>
+      <div class="card"><h3>🪑 طاولتك على كيفك</h3><p>خاصة لربعك، أو عامة، أو كمّلها بلاعبين آليين.</p></div>
+      <div class="card"><h3>♿ لكل الناس</h3><p>مصمم لقارئ الشاشة من الأساس (VoiceOver وTalkBack): كل حركة تنعلن، وإيماءات سريعة تقرأ لك الطاولة.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>👑 الباقة الاحترافية</h2>
+    <div class="card">
+      <ul class="pro">
+        <li>اللعب بدون عملات طول مدة الاشتراك</li>
+        <li>واجهة ذهبية بألوان وخلفيات تختارها</li>
+        <li>طاولات وألوان وأشكال مميزة لكل الألعاب</li>
+        <li>كشف المشاريع بلوحة كبيرة ثلاثية الأبعاد</li>
+        <li>طاولة ثابتة باسمك وبكلمة مرور</li>
+        <li>إعلان المشاريع يدوي، والقيد والقطع</li>
+        <li>تشغيل وإيقاف المؤقت أثناء اللعب</li>
+        <li>إهداء الباقة لأي لاعب</li>
+      </ul>
+      <p style="color:var(--dim);margin:12px 0 0">اشتراك شهري اختياري يتجدد تلقائياً، وتقدر تلغيه أي وقت من إعدادات حسابك في المتجر.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>🛡️ مجلس محترم</h2>
+    <p>فلترة تلقائية للكلمات المسيئة، وبلاغات نراجعها ونحذف المحتوى المسيء ونحظر صاحبه. الألعاب للتسلية فقط: لا مراهنات، والعملات ما تنصرف بفلوس.</p>
+    <p>الدعم: من داخل التطبيق ← الإعدادات ← المساعدة والدعم.</p>
+  </section>
+
+  <footer>
+    <a href="/terms.html">الشروط والأحكام</a> · <a href="/privacy.html">سياسة الخصوصية</a> · <a href="/delete-account.html">حذف الحساب</a>
+    <p>© مجلسك</p>
+  </footer>
+</div>
 </body>
 </html>
