@@ -9,7 +9,7 @@
 09|voice-hokm2-H|حُكُمْ ثَانِي هَاصْ
 10|voice-hokm2-D|حُكُمْ ثَانِي دِيمَنْ
 11|voice-hokm2-S|حُكُمْ ثَانِي سْبِيتْ
-12|voice-hokm2-C|حكم ثاني شريا (تسجيلك ← صوت أبو فهد)
+12|voice-hokm2-C|حكم ثاني شِرْيا
 13|voice-double|دَبَلْ
 14|voice-three|ثْرِي
 15|voice-four|فُورْ
