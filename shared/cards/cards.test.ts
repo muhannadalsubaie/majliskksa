@@ -43,7 +43,8 @@ describe('ألعاب الورق الجديدة: مباريات كاملة بال
         const r = simulate('konkan', seats, seed, 20000);
         expect(r.over || (r.state as { round: number }).round >= 3).toBe(true);
       }
-    });
+      // الخروج التدريجي في الفردي يطوّل المباراة (يكملون لين يبقى واحد)، وأجهزة GitHub أبطأ
+    }, 30000);
   }
 });
 
