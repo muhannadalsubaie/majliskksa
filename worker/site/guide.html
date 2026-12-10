@@ -24,6 +24,8 @@
   table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-size: 16px; }
   th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: start; vertical-align: top; }
   th { color: var(--gold); background: #0a2219; font-weight: 700; }
+  .tw { overflow-x: auto; }
+  @media (max-width: 480px) { table { font-size: 14px; } th, td { padding: 5px 6px; } }
   footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
 </style>
 </head>
@@ -160,7 +162,7 @@
   </ul>
   <h3>إيماءات القراءة السريعة</h3>
   <p>داخل الطاولة: في <strong>الأندرويد اسحب بإصبعين</strong>، وفي <strong>الآيفون اسحب بثلاث أصابع</strong>، في أي مكان في الشاشة:</p>
-  <table>
+  <div class="tw"><table>
     <thead><tr><th>اللعبة</th><th>لفوق</th><th>لتحت</th><th>من اليمين لليسار</th><th>من اليسار لليمين</th></tr></thead>
     <tbody>
       <tr><td>البلوت</td><td>الدور</td><td>المشاريع</td><td>الأرض</td><td>الشراء والحكم</td></tr>
@@ -172,7 +174,7 @@
       <tr><td>الكنكان</td><td>الدور</td><td>النقاط</td><td>التنزيلات</td><td>أوراق كل لاعب</td></tr>
       <tr><td>الشايب</td><td>الدور</td><td>أوراق كل لاعب</td><td>ورقك</td><td>آخر حركة</td></tr>
     </tbody>
-  </table>
+  </table></div>
 
   <h2 id="coins">6. العملات والإعلانات والباقة الذهبية</h2>
   <ul>
