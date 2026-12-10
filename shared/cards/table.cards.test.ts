@@ -57,7 +57,9 @@ describe('ألعاب الورق على الطاولة', () => {
   it('الشايب والكنكان حتى 7 لاعبين', () => {
     expect(CARD_ENGINES.shayeb.over(playTable('shayeb', 6, 11).cards!.state)).toBe(true);
     const k = playTable('konkan', 6, 12, 8000);
-    expect((k.cards!.state as { seats: number[] }).seats.length).toBe(7);
+    // الفردي فيه خروج تدريجي: seats = اللي باقين، all = الكل
+    const ks = k.cards!.state as { seats: number[]; all?: number[] };
+    expect((ks.all ?? ks.seats).length).toBe(7);
   });
   it('تغيير اللعبة يغير عدد المقاعد', () => {
     const rng = seededRng(9);

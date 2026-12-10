@@ -58,6 +58,14 @@ export interface KonkanState {
   shuffles?: number;
   /** جوكر أخذه بالتبديل في هالدور: لازم ينزل قبل ما يرمي (أو يرجعه مكانه وترجع ورقته) */
   swapped?: { joker: number; meld: number; card: number } | null;
+  /** فردي: كل اللاعبين بترتيبهم (seats = اللي باقين يلعبون) */
+  all?: number[];
+  /** فردي: اللي تعدّوا الحد وطلعوا، بترتيب خروجهم */
+  out?: number[];
+  /** فردي: لاعبين الجولة الجاية (بعد ما يطلع اللي تعدّوا) */
+  next?: number[];
+  /** فردي: الجولة جولة فاصلة بين متعادلين */
+  tie?: boolean;
 }
 
 export const OPEN_MIN = 51;
@@ -395,12 +403,34 @@ function endRound(s: KonkanState, winner: number, hand: boolean): KonkanState {
     const wt = tot.indexOf(Math.min(...tot));
     return { ...s, scores, lastRound: { winner, hand, points }, phase: over ? 'over' : 'roundOver', winner: over ? s.seats[wt] : null };
   }
-  const done = s.seats.some((x) => scores[x] >= s.target);
+  // فردي: اللي يتعدى الحد يطلع والباقين يكملون، وآخر واحد يبقى يفوز.
+  // لو طلعوا كلهم في نفس الجولة: الأقل يفوز، ولو تعادلوا جولة فاصلة بين المتعادلين
+  const base = { ...s, scores, lastRound: { winner, hand, points } };
+  const alive = s.tie ? [] : s.seats.filter((x) => scores[x] < s.target);
+  const busted = s.tie ? [] : s.seats.filter((x) => scores[x] >= s.target).sort((a, b) => scores[b] - scores[a]);
+  const out = [...(s.out ?? []), ...busted];
+  if (alive.length >= 2) return { ...base, out, next: alive, tie: false, phase: 'roundOver', winner: null };
+  if (alive.length === 1) return { ...base, out, next: undefined, tie: false, phase: 'over', winner: alive[0] };
   const best = Math.min(...s.seats.map((x) => scores[x]));
-  return {
-    ...s, scores, lastRound: { winner, hand, points }, phase: done ? 'over' : 'roundOver',
-    winner: done ? s.seats.find((x) => scores[x] === best)! : null,
-  };
+  const tied = s.seats.filter((x) => scores[x] === best);
+  const rest = s.seats.filter((x) => scores[x] !== best).sort((a, b) => scores[b] - scores[a]);
+  if (tied.length === 1) return { ...base, out: [...(s.out ?? []), ...rest], next: undefined, tie: false, phase: 'over', winner: tied[0] };
+  return { ...base, out: [...(s.out ?? []), ...rest], next: tied, tie: true, phase: 'roundOver', winner: null };
+}
+
+/** الجولة الجاية في الفردي: اللي باقين بس، والموزّع يدور على ترتيب الكل */
+function nextRound(s: KonkanState, rng: Rng): KonkanState {
+  const all = s.all ?? s.seats;
+  const seats = s.next ?? s.seats;
+  let d = nextOf(s, s.dealer);
+  if (!seats.includes(d)) {
+    // الموزّع طلع: نختار اللي قبل أول لاعب باقي بعده عشان يبدأ اللي عليه الدور
+    const i = all.indexOf(d);
+    const first = [...all.slice(i), ...all.slice(0, i)].find((x) => seats.includes(x))!;
+    d = seats[(seats.indexOf(first) - 1 + seats.length) % seats.length];
+  }
+  const n = deal(rng, seats, d, s.scores, s.round + 1, s.target);
+  return { ...n, all, out: s.out ?? [], tie: s.tie ?? false };
 }
 
 // ───── الروبوت ─────
@@ -530,14 +560,18 @@ const meldText = (m: Meld) => {
   return `${m.kind === 'set' ? 'مجموعة' : 'سرا'}: ${order.map((c) => (isJoker(c) ? jokerLabel(m, c) : cardName(c))).join('، ')}`;
 };
 
+const ruleText = (s: KonkanState) => (s.teams ? `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`
+  : s.tie ? 'جولة فاصلة، الأقل نقاط يفوز' : `اللي يوصل ${s.target} يطلع، وآخر واحد يبقى يفوز`);
+const allOf = (s: KonkanState) => s.all ?? s.seats;
+
 /** الطاولة: كومة السحب وكومة الأرض، وشريط الفتح (قبل ما تنزل الـ51) */
 function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
   const top = s.pile[s.pile.length - 1];
   const canDraw = s.phase === 'playing' && s.turn === me && s.step === 'draw';
   const stock = { count: s.stock.length, can: canDraw, text: `السحب: ${s.stock.length} ورقة${canDraw ? '، اضغط تسحب' : ''}` };
   const discard = { card: top ? face(top) : null, count: s.pile.length, can: canDraw && !!top && !isJoker(top), text: top ? `الأرض: ${cardName(top)}${canDraw ? '، اضغط تاخذها' : ''}` : 'الأرض فاضية' };
-  const b: CardsBoard = { title: '', sub: `اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`, tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
-  if (me >= 0 && s.phase === 'playing' && !s.opened[me]) {
+  const b: CardsBoard = { title: '', sub: ruleText(s), tone: 'green', stock, discard, read: `${stock.text}. ${discard.text}` };
+  if (me >= 0 && s.phase === 'playing' && s.seats.includes(me) && !s.opened[me]) {
     const v = pendingValue(s.turn === me ? s : { ...s, pending: [] });
     const took = s.turn === me && s.took !== null ? s.hands[me].find((c) => c.id === s.took) : null;
     b.progress = { value: v, need: OPEN_MIN, text: `تنزيلك ${v} من ${OPEN_MIN}${took ? `، ولازم تنزّل ${cardName(took)} اللي أخذتها` : ''}` };
@@ -568,7 +602,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     if (holding) buttons.push({ id: 'returnJoker', label: 'رجّع الجوكر' });
   }
   const status = s.phase === 'over' ? `انتهت، فاز ${s.teams ? konkanTeamName(s, names, teamOfK(s, s.winner ?? s.seats[0])) : names[s.winner ?? 0]}` : `الجولة ${s.round}، السحب ${s.stock.length}${top ? `، في الأرض ${cardName(top)}` : ''}`;
-  const note = (x: number) => (s.opened[x] ? 'نازل' : '');
+  const note = (x: number) => (!s.seats.includes(x) ? 'طلع' : s.opened[x] ? 'نازل' : '');
   const turnText = s.phase === 'over' ? status : s.phase === 'roundOver' ? 'انتهت الجولة'
     : s.turn === me ? (s.step === 'draw' ? 'دورك، اسحب' : 'دورك، نزّل أو ارمِ ورقة') : `دور ${names[s.turn]}`;
   return {
@@ -579,8 +613,8 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     status,
     // فرق: نتيجة لكل فريق (مجموع الشريكين)
     scores: s.teams ? teamIdx(s).map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
-      : s.seats.map((x) => ({ name: names[x], value: s.scores[x] })),
-    seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: s.phase === 'playing' && s.turn === x })),
+      : allOf(s).map((x) => ({ name: names[x], value: s.scores[x] })),
+    seats: allOf(s).map((x) => ({ seat: x, name: names[x], count: s.hands[x]?.length ?? 0, note: note(x), turn: s.phase === 'playing' && s.turn === x })),
     // الأرض والسحب صاروا على الطاولة (board)
     center: [],
     // التنزيلات مجمعة: كل لاعب تنزيلاته تحت اسمه
@@ -592,9 +626,9 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     buttons,
     reads: {
       up: turnText,
-      down: `النقاط: ${s.seats.map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}. اللي يوصل ${s.target} تنتهي المباراة، والأقل يفوز`,
+      down: `النقاط: ${allOf(s).map((x) => `${names[x]} ${s.scores[x]}${s.seats.includes(x) ? '' : '، طلع'}`).join('، ')}. ${ruleText(s)}`,
       left: s.melds.length ? s.melds.map((m, k) => `${k + 1}، ${names[m.owner]}: ${meldText(m)}`).join('. ') : 'ما فيه تنزيلات',
-      right: `${status}. ${s.seats.map((x) => `${names[x]} ${s.hands[x].length} أوراق${s.opened[x] ? '، نازل' : ''}`).join('، ')}`,
+      right: `${status}. ${allOf(s).map((x) => (s.seats.includes(x) ? `${names[x]} ${s.hands[x].length} أوراق${s.opened[x] ? '، نازل' : ''}` : `${names[x]} طلع`)).join('، ')}`,
     },
   };
 }
@@ -625,7 +659,10 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
       if (after.phase === 'over') out.push(`انتهت المباراة، فاز ${konkanTeamName(after, names, teamOfK(after, after.winner!))}`);
     } else {
       out.push(`المجموع: ${after.seats.map((x) => `${names[x]} ${after.scores[x]}`).join('، ')}`);
+      const gone = (after.out ?? []).filter((x) => !(before.out ?? []).includes(x));
+      if (gone.length) out.push(`${gone.map((x) => names[x]).join(' و')} ${gone.length > 1 ? 'تعدّوا' : 'تعدّى'} ${after.target} و${gone.length > 1 ? 'طلعوا' : 'طلع'}`);
       if (after.phase === 'over') out.push(`انتهت المباراة، فاز ${names[after.winner!]}`);
+      else if (after.tie) out.push(`تعادل بين ${after.next!.map((x) => names[x]).join(' و')}، جولة فاصلة`);
     }
   } else if (after.turn !== before.turn && after.phase === 'playing') out.push(`دور ${names[after.turn]}`);
   return out;
@@ -665,10 +702,13 @@ export const konkanEngine: CardEngine<KonkanState> = {
   autoDelay: (s) => (s.phase === 'roundOver' ? 7000 : null),
   auto(s, rng, names) {
     if (s.phase !== 'roundOver') return { state: s, events: [] };
-    const n: KonkanState = { ...deal(rng, s.seats, nextOf(s, s.dealer), s.scores, s.round + 1, s.target), ...(s.teams ? { teams: true } : {}) };
-    return { state: n, events: [`جولة جديدة، يبدأ ${names[n.turn]}`] };
+    const n: KonkanState = s.teams ? { ...deal(rng, s.seats, nextOf(s, s.dealer), s.scores, s.round + 1, s.target), teams: true } : nextRound(s, rng);
+    return { state: n, events: [`${n.tie ? `جولة فاصلة بين ${n.seats.map((x) => names[x]).join(' و')}` : 'جولة جديدة'}، يبدأ ${names[n.turn]}`] };
   },
   over: (s) => s.phase === 'over',
   ui,
   summary: (s, names) => (s.phase === 'over' ? '' : `النتيجة: ${s.seats.map((x) => `${names[x]} ${s.scores[x]}`).join('، ')}`),
 };
+
+/** للاختبارات */
+export const konkanEndRound = endRound;
