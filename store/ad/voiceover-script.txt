@@ -1,7 +1,10 @@
-l1|تبي تلعب بلوت مع أخوياك… وكل واحد في مكان؟
+l1|[curious] تبي تلعب بلوت مع أخوياك… وكل واحد في مكان؟
 l2|مجلسك يجمعكم على طاولة وحدة، وبأفضل جودة.
 l3|بلوت بالقوانين الصحيحة: صن وحكم، دبل وقهوة، ومشاريع.
 l4|وفيه بعد: دومينو، وجاكارو، ولودو.
 l5|افتح المايك، وسولف مع أخوياك وأنتم تلعبون.
-l6|والعرض الحين: ثلاث شهور من النسخة الذهبية… مجاناً!
+l6|[excited] والعرض الحين: ثلاث شهور من النسخة الذهبية… مجاناً!
 l7|حمّل مجلسك الحين، من آب ستور وقوقل بلاي.
+
+# ElevenLabs — voice: Abu Fahad - Warm Saudi (O7RAXQn7KXIEqLr2JNyO), model: eleven_v3, Starter plan (commercial license)
+# sample-faris.mp3 / sample-ali-ahmed.mp3: same opening with two other Saudi voices, for comparison
