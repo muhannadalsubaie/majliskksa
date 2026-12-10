@@ -1,0 +1,26 @@
+01|voice-pass|بَسْ
+02|voice-wala|وَلَا
+03|voice-sun|صَنْ
+04|voice-hokm|حُكُمْ
+05|voice-hokm2|حُكُمْ ثَانِي
+06|voice-ashkal|أَشْكَلْ
+07|voice-qablak|قَبْلَكْ
+08|voice-confirm|أَكِّدْ الحُكُمْ
+09|voice-hokm2-H|حُكُمْ ثَانِي هَاصْ
+10|voice-hokm2-D|حُكُمْ ثَانِي دِيمَنْ
+11|voice-hokm2-S|حُكُمْ ثَانِي سْبِيتْ
+12|voice-hokm2-C|حُكُمْ ثَانِي شِرِيَّا
+13|voice-double|دَبَلْ
+14|voice-three|ثْرِي
+15|voice-four|فُورْ
+16|voice-gahwa|قَهْوَة
+17|voice-locked|مَقْفُولْ
+18|voice-open|مَفْتُوحْ
+19|voice-first|أَوَّلْ
+20|voice-second|ثَانِي
+21|voice-paper|وَرَقْ
+23|proj-sira|سْرَا
+24|proj-fifty|خَمْسِينْ
+25|proj-hundred|مِيَّة
+26|proj-400|أَرْبَعْ مِيَّة
+27|proj-baloot|بَلُوتْ
