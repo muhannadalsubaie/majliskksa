@@ -1,0 +1,31 @@
+# إشعار لكل الحسابات + إعلان داخل التطبيق (النص في scripts/notify-everyone.ts): Actions ← Notify everyone ← Run workflow
+name: Notify everyone
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: تجربة (1) تحسب بس بدون ما ترسل، أو (0) إرسال
+        default: '1'
+
+concurrency: notify-everyone
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix worker
+      - name: Notify
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DRY: ${{ inputs.dry }}
+        shell: bash -eo pipefail {0}
+        run: npx -y tsx@4.19.2 scripts/notify-everyone.ts | tee -a $GITHUB_STEP_SUMMARY
