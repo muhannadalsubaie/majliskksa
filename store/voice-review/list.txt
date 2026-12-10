@@ -24,7 +24,7 @@
 25|proj-hundred|مِيَّة
 26|proj-400|أَرْبَعْ مِيَّة
 27|proj-baloot|بلوت (ملفك من موقع ElevenLabs)
-new|voice-two-cards|كَرْتين
-new|voice-three-cards|ثَلاث كُروت
+new|c-konkan-2|كَرْتين
+new|c-konkan-3|ثَلاث كُروت
 new|voice-sawa|سوا
-new|voice-one-card|كرت
+new|c-konkan-1|كرت
