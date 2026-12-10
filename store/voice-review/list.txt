@@ -27,3 +27,4 @@
 new|voice-two-cards|كَرْتين
 new|voice-three-cards|ثَلاث كُروت
 new|voice-sawa|سوا
+new|voice-one-card|كرت
