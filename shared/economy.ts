@@ -20,7 +20,7 @@ export const KICK_BLOCK_MS = 60 * 60 * 1000;
 export const BOT_THINK_MS = { min: 1200, max: 2600 } as const;
 
 /** حد مشاهدة الإعلانات المكافئة يومياً (يحمي حساب AdMob من الحظر) */
-export const MAX_ADS_PER_DAY = 10;
+export const MAX_ADS_PER_DAY = 20;
 
 /**
  * سقف المحادثة الصوتية الشهري (حماية من تجاوز الحد المجاني في Cloudflare Realtime: 1000 جيجا).
