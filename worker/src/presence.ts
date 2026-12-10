@@ -21,8 +21,9 @@ const MAX_LIST = 1000;
 /** فحص اللي اتصلوا عن طريق مركزهم (كل نسخ التطبيق): هل باقين متصلين؟ (كل 5 دقايق) */
 const HUB_SWEEP_MS = 300_000;
 
+/** watch: فاتح قائمة المتصلين الحين — يوصله اللي دخل واللي طلع بس (onlineDelta) بدل ما يطلب القائمة كاملة */
 /** hidden: مشترك أخفى ظهوره — ينحسب في العدد، بس ما يطلع في قائمة المتصلين */
-interface Who { uid: string; name: string; at: number; hidden?: boolean }
+interface Who { uid: string; name: string; at: number; hidden?: boolean; watch?: boolean }
 
 export class Presence extends DurableObject<Env> {
   private lastSent = -1;
@@ -71,6 +72,7 @@ export class Presence extends DurableObject<Env> {
       const who = ws.deserializeAttachment() as Who | null;
       if (who?.uid === uid) ws.serializeAttachment({ ...who, hidden });
     }
+    await this.soon();
   }
 
   async hubOffline(uid: string) {
@@ -131,10 +133,41 @@ export class Presence extends DurableObject<Env> {
     }
     const n = await this.total();
     if (n !== this.lastSent) await this.broadcast();
+    await this.sendDeltas();
     // انقطعت النبضة عند أحد: نحذف اتصاله
     const alive = new Set(this.live().map((l) => l.ws));
     for (const ws of this.ctx.getWebSockets()) if (!alive.has(ws)) { try { ws.close(4000, 'stale'); } catch { /* مغلق */ } }
     if (this.ctx.getWebSockets().length || Object.keys(m).length) await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+  }
+
+  /**
+   * قائمة المتصلين للي فاتحينها: آخر نسخة أرسلناها (uid ← الاسم)، ونرسل الفرق بس (اللي دخل واللي طلع)
+   * محفوظة عشان لو نامت الغرفة ما يضيع الفرق. ما نحسبها أبداً لو ما فيه أحد فاتح القائمة
+   */
+  private snap: Record<string, string> | null | undefined;
+  private async snapshot(): Promise<Record<string, string> | null> {
+    if (this.snap === undefined) this.snap = (await this.ctx.storage.get<Record<string, string>>('listSnap')) ?? null;
+    return this.snap;
+  }
+  private async saveSnap(v: Record<string, string> | null) {
+    this.snap = v;
+    if (v) await this.ctx.storage.put('listSnap', v); else await this.ctx.storage.delete('listSnap');
+  }
+  private async current(): Promise<Record<string, string>> {
+    return Object.fromEntries((await this.players()).map((p) => [p.uid, p.username]));
+  }
+  private async sendDeltas() {
+    const watchers = this.live().filter((l) => l.who.watch);
+    if (!watchers.length) { if (await this.snapshot()) await this.saveSnap(null); return; }
+    const prev = await this.snapshot();
+    const cur = await this.current();
+    if (!prev) { await this.saveSnap(cur); return; }
+    const add = Object.keys(cur).filter((u) => !(u in prev)).map((uid) => ({ uid, username: cur[uid] }));
+    const remove = Object.keys(prev).filter((u) => !(u in cur));
+    if (!add.length && !remove.length) return;
+    await this.saveSnap(cur);
+    const msg = JSON.stringify({ type: 'onlineDelta', add, remove });
+    for (const { ws } of watchers) { try { ws.send(msg); } catch { /* مغلق */ } }
   }
 
   /** التطبيق يتصل (بعد التحقق من الدخول في الخادم الرئيسي) */
@@ -163,6 +196,15 @@ export class Presence extends DurableObject<Env> {
     let msg: { type?: string };
     try { msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)); } catch { return; }
     // النسخ القديمة تطلب القائمة من هنا: العدد بس، وأسماء المتصلين ما تطلع لأحد
+    // فتح قائمة المتصلين وقفلها: من الحين يوصله الفرق بس (اللي دخل واللي طلع)
+    if (msg.type === 'watch' || msg.type === 'unwatch') {
+      const who = ws.deserializeAttachment() as Who | null;
+      if (!who) return;
+      const watch = msg.type === 'watch';
+      ws.serializeAttachment({ ...who, watch: watch || undefined });
+      if (watch && !(await this.snapshot())) await this.saveSnap(await this.current());
+      return;
+    }
     if (msg.type === 'list') ws.send(JSON.stringify({ type: 'onlineList', count: await this.total(), players: [] }));
   }
 
