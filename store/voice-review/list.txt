@@ -28,3 +28,7 @@ new|c-konkan-2|كَرْتين
 new|c-konkan-3|ثَلاث كُروت
 new|voice-sawa|سوا
 new|c-konkan-1|كرت
+new|domino-ghashim|غشيم (ملفك)
+new|domino-lock-double|دبل (ملفك)
+new|domino-lock-normal|عادي (ملفك)
+new|domino-lock|قفلة (ملفك)
