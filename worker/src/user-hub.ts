@@ -153,6 +153,36 @@ export class UserHub extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(JSON.stringify({ type: 'presence' })); } catch { /* closed */ }
     }
+    await this.sendFriendsOnline();
+  }
+
+  // ───── رقم الأصدقاء المتصلين (على تبويب الأصدقاء) ─────
+  // النسخ الجديدة (counts=1) ياخذونه جاهز من هنا: أول ما يتصلون وكل ما اتصل صديق أو طلع،
+  // بدل ما يطلب التطبيق قائمة الأصدقاء كاملة كل مرة. نحسبه بس لو فيه اتصال مفتوح يحتاجه
+  private counting: Promise<void> | null = null;
+  private countAgain = false;
+  private countSockets(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((w) => (w.deserializeAttachment() as { counts?: boolean } | null)?.counts === true);
+  }
+  private async friendsOnlineNow(): Promise<number> {
+    const friends = Object.keys(await this.map('friends'));
+    const on = await Promise.all(friends.map((f) => this.env.HUBS.get(this.env.HUBS.idFromName(f)).isOnline().catch(() => false)));
+    return on.filter(Boolean).length;
+  }
+  /** يرسل الرقم؛ لو تغيّرت حالة أكثر من صديق بنفس اللحظة نحسبه مرة بعد ما يخلص الحساب الجاري (ما نكرر لكل واحد) */
+  private sendFriendsOnline(): Promise<void> {
+    if (this.counting) { this.countAgain = true; return this.counting; }
+    this.counting = (async () => {
+      do {
+        this.countAgain = false;
+        if (!this.countSockets().length) break;
+        const n = await this.friendsOnlineNow();
+        for (const ws of this.countSockets()) {
+          try { ws.send(JSON.stringify({ type: 'friendsOnline', n })); } catch { /* closed */ }
+        }
+      } while (this.countAgain);
+    })().finally(() => { this.counting = null; });
+    return this.counting;
   }
 
   /** نبلغ كل الأصدقاء أن حالتي تغيّرت */
@@ -276,6 +306,7 @@ export class UserHub extends DurableObject<Env> {
     delete requests[friend.uid];
     await this.ctx.storage.put({ friends, requests });
     await this.push(notice ? { type: 'notice', text: notice } : undefined);
+    this.ctx.waitUntil(this.sendFriendsOnline());
   }
 
   /** صديق تغيّر اسمه: نحدّث الاسم في قائمة الأصدقاء والطلبات */
@@ -299,6 +330,7 @@ export class UserHub extends DurableObject<Env> {
     const ids = Object.keys(await this.map('friends'));
     await this.ctx.storage.put({ friends: {}, requests: {} });
     await this.push();
+    this.ctx.waitUntil(this.sendFriendsOnline());
     return ids;
   }
 
@@ -315,6 +347,7 @@ export class UserHub extends DurableObject<Env> {
     delete friends[uid];
     await this.ctx.storage.put('friends', friends);
     await this.push();
+    this.ctx.waitUntil(this.sendFriendsOnline());
   }
 
   /** رموز إشعارات أجهزة المستخدم (آخر 5 أجهزة) */
@@ -635,12 +668,14 @@ export class UserHub extends DurableObject<Env> {
         return new Response(null, { status: 101, webSocket: pair[0] });
       }
     }
-    pair[1].serializeAttachment({ at: Date.now(), uid, device });
+    const counts = new URL(request.url).searchParams.get('counts') === '1';
+    pair[1].serializeAttachment({ at: Date.now(), uid, device, ...(counts ? { counts: true } : {}) });
     // عدد المتصلين في التطبيق كله: كل نسخ التطبيق تتصل هنا (حتى القديمة اللي ما تعرف غرفة المتصلين)
     // (المخفي ما ينحسب: الباقة الاحترافية)
     if (uid && await this.ctx.storage.get<string>('uid') !== uid) await this.ctx.storage.put('uid', uid);
     if (uid && !(await this.isHidden())) void this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).hubOnline(uid).catch(() => {});
     pair[1].send(JSON.stringify({ type: 'state', ...(await this.getState()) }));
+    if (counts) this.ctx.waitUntil(this.sendFriendsOnline());
     // صار متصلاً: أصدقاؤه يشوفونه متصل فوراً
     if (!wasOnline) this.notifyFriends();
     return new Response(null, { status: 101, webSocket: pair[0] });
