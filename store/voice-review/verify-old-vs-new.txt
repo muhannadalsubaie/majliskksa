@@ -1,0 +1,38 @@
+FILE                 | OLD              | NEW              | NEW-FMT          | OLD-FMT
+c-konkan-1.mp3       | كارت.        | كرت.          | mp3/44100/1      | mp3/44100/1 
+c-konkan-2.mp3       | كرتين.      | كارتين.    | mp3/44100/1      | mp3/44100/1 
+c-konkan-3.mp3       | ثلاث كروت. | ثلاث كروت. | mp3/44100/1      | mp3/44100/1 
+domino-ghashim.mp3   | غشيم.        | غشيم.        | mp3/44100/1      | mp3/44100/1 
+domino-last.mp3      | كرت.          | كرت.          | mp3/44100/1      | mp3/44100/1 
+domino-lock-double.mp3 | Double.          | double.          | mp3/44100/1      | mp3/44100/1 
+domino-lock-normal.mp3 | عادي.        | عادي.        | mp3/44100/1      | mp3/44100/1 
+domino-lock.mp3      | قفلة.        | قفلة.        | mp3/44100/1      | mp3/44100/1 
+domino-pass.mp3      | جلى.          | جلى.          | mp3/44100/1      | mp3/44100/1 
+proj-400.mp3         | أربعمية.  | 400.             | mp3/44100/1      | mp3/44100/1 
+proj-baloot.mp3      | بلوت.        | بلوط.        | mp3/44100/1      | mp3/44100/1 
+proj-fifty.mp3       | 50.              | 50.              | mp3/44100/1      | mp3/44100/1 
+proj-hundred.mp3     | مي.            | ميّة.        | mp3/44100/1      | mp3/44100/1 
+proj-sira.mp3        | سيرة.        | سيرة.        | mp3/44100/1      | mp3/44100/1 
+voice-ashkal.mp3     | أشكال.      | أشكال.      | mp3/44100/1      | mp3/44100/1 
+voice-confirm.mp3    | أكد الحكم. | أكد الحكم. | mp3/44100/1      | mp3/44100/1 
+voice-double.mp3     | Double.          | دبل.          | mp3/44100/1      | mp3/44100/1 
+voice-ekka.mp3       | إيه.          | إكة.          | mp3/44100/1      | mp3/44100/1 
+voice-first.mp3      | أول.          | أول.          | mp3/44100/1      | mp3/44100/1 
+voice-four.mp3       | Four.            | 4.               | mp3/44100/1      | mp3/44100/1 
+voice-gahwa.mp3      | قهوة.        | قهوة.        | mp3/44100/1      | mp3/44100/1 
+voice-hokm.mp3       | حكم.          | حكم.          | mp3/44100/1      | mp3/44100/1 
+voice-hokm2-C.mp3    | حكم ثاني، شريعة. | حكم ثاني، شريعة. | mp3/44100/1      | mp3/44100/1 
+voice-hokm2-D.mp3    | حكم ثاني، Diamond. | حكم ثاني، دايمًا. | mp3/44100/1      | mp3/44100/1 
+voice-hokm2-H.mp3    | حكم ثاني، خاص. | حكم ثاني خاص. | mp3/44100/1      | mp3/44100/1 
+voice-hokm2-S.mp3    | حكم ثاني، Speed. | حكم ثاني، تبيت. | mp3/44100/1      | mp3/44100/1 
+voice-hokm2.mp3      | حكم ثاني. | حكم ثاني. | mp3/44100/1      | mp3/44100/1 
+voice-locked.mp3     | مقفلة.      | مقفل.        | mp3/44100/1      | mp3/44100/1 
+voice-open.mp3       | مفتوح.      | مفتوح.      | mp3/44100/1      | mp3/44100/1 
+voice-paper.mp3      | ورق.          | ورق.          | mp3/44100/1      | mp3/44100/1 
+voice-pass.mp3       | بس.            | بس.            | mp3/44100/1      | mp3/44100/1 
+voice-qablak.mp3     | قبلك.        | قبلك.        | mp3/44100/1      | mp3/44100/1 
+voice-sawa.mp3       | سوى.          | سوى.          | mp3/44100/1      | mp3/44100/1 
+voice-second.mp3     | ثاني.        | ثاني.        | mp3/44100/1      | mp3/44100/1 
+voice-sun.mp3        | Sun.             | Sun.             | mp3/44100/1      | mp3/44100/1 
+voice-three.mp3      | Three.           | Three.           | mp3/44100/1      | mp3/44100/1 
+voice-wala.mp3       | ولا.          | ولا.          | mp3/44100/1      | mp3/44100/1 
