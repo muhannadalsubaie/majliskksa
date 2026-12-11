@@ -1,4 +1,5 @@
 import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
+import { configureStaging } from './staging';
 import { type BanType, banMessage } from '../../shared/ban';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
@@ -207,6 +208,7 @@ export class TableRoom extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    configureStaging(env);
     // النبضة يرد عليها النظام دون إيقاظ الطاولة، ونقرأ وقتها لنعرف أن الاتصال حي
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }

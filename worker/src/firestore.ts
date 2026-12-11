@@ -1,5 +1,6 @@
 import { isPro } from '../../shared/pro';
 import { SignJWT, importPKCS8 } from 'jose';
+import { STAGING, coll, canWrite } from './staging';
 
 interface ServiceAccount { client_email: string; private_key: string; project_id: string }
 
@@ -121,7 +122,8 @@ export class Firestore {
 
   /** ينشئ مستنداً فقط إن لم يكن موجوداً. يرجع false إن كان موجوداً مسبقاً. */
   async createIfMissing(collection: string, id: string, data: Record<string, string | number | Date>): Promise<boolean> {
-    const res = await fetch(`${this.base()}/${collection}?documentId=${encodeURIComponent(id)}`, {
+    if (!canWrite(collection)) return false; // الخادم التجريبي: ما ينشئ شي في القاعدة المشتركة
+    const res = await fetch(`${this.base()}/${coll(collection)}?documentId=${encodeURIComponent(id)}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: fields(data) }),
@@ -133,8 +135,9 @@ export class Firestore {
 
   /** يحدّث حقولاً محددة فقط في مستند موجود. */
   async update(collection: string, id: string, data: Record<string, string | number | Date | boolean>): Promise<void> {
+    if (!canWrite(collection)) return; // الخادم التجريبي: قراءة بس
     const mask = Object.keys(data).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
-    const res = await fetch(`${this.base()}/${collection}/${encodeURIComponent(id)}?${mask}&currentDocument.exists=true`, {
+    const res = await fetch(`${this.base()}/${coll(collection)}/${encodeURIComponent(id)}?${mask}&currentDocument.exists=true`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: fields(data) }),
@@ -144,7 +147,7 @@ export class Firestore {
 
   /** يقرأ مستنداً (الحقول النصية والرقمية فقط). يرجع null إن لم يوجد. */
   async get(collection: string, id: string): Promise<Record<string, string | number> | null> {
-    const res = await fetch(`${this.base()}/${collection}/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${this.base()}/${coll(collection)}/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
     });
     if (res.status === 404) return null;
@@ -158,12 +161,32 @@ export class Firestore {
     return out;
   }
 
+  /** يقرأ مستنداً بكل أنواع الحقول (نص، رقم، صح/خطأ، وقت كـ ISO) — لقائمة الطاولات في الخادم التجريبي */
+  async getFull(collection: string, id: string): Promise<Record<string, string | number | boolean> | null> {
+    const res = await fetch(`${this.base()}/${coll(collection)}/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`firestore ${res.status}`);
+    const doc = (await res.json()) as { fields?: Record<string, { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; timestampValue?: string }> };
+    const out: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(doc.fields ?? {})) {
+      if (v.stringValue !== undefined) out[k] = v.stringValue;
+      else if (v.integerValue !== undefined) out[k] = Number(v.integerValue);
+      else if (v.doubleValue !== undefined) out[k] = v.doubleValue;
+      else if (v.booleanValue !== undefined) out[k] = v.booleanValue;
+      else if (v.timestampValue !== undefined) out[k] = v.timestampValue;
+    }
+    return out;
+  }
+
   /**
    * يضيف/يخصم عملات بأمان ضد السباق (قراءة ثم كتابة مشروطة بوقت آخر تعديل).
    * يرمي 'not-enough-coins' إن كان الرصيد لا يكفي.
    */
   /** عنده عملات تكفي (أو حساب المطوّر بلا حد)؟ بدون خصم */
   async canPay(uid: string, amount: number): Promise<boolean> {
+    if (STAGING) return true; // الخادم التجريبي: كل شي مجاني
     const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
     });
@@ -175,6 +198,7 @@ export class Firestore {
 
   /** يخصم عملات لو عليه (المشترك وحساب المطوّر مجاناً): true = انخصمت فعلاً (فتنرجع لو تراجعنا) */
   async charge(uid: string, amount: number): Promise<boolean> {
+    if (STAGING) return false; // الخادم التجريبي: ما ينخصم شي (false = ما فيه شي يترجع)
     const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
     });
@@ -186,6 +210,8 @@ export class Firestore {
   }
 
   async adjustCoins(uid: string, delta: number): Promise<number> {
+    // الخادم التجريبي: الرصيد الحقيقي ما يتغير أبداً (نرجع الرصيد الحالي بس)
+    if (STAGING) return Number((await this.get('users', uid))?.coins ?? 0);
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
         headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
@@ -219,7 +245,8 @@ export class Firestore {
   }
 
   async remove(collection: string, id: string): Promise<void> {
-    const res = await fetch(`${this.base()}/${collection}/${encodeURIComponent(id)}`, {
+    if (!canWrite(collection)) return;
+    const res = await fetch(`${this.base()}/${coll(collection)}/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
     });
@@ -228,7 +255,8 @@ export class Firestore {
 
   /** ينشئ أو يستبدل مستنداً بالكامل. */
   async set(collection: string, id: string, data: Record<string, string | number | Date | boolean>): Promise<void> {
-    const res = await fetch(`${this.base()}/${collection}/${encodeURIComponent(id)}`, {
+    if (!canWrite(collection)) return;
+    const res = await fetch(`${this.base()}/${coll(collection)}/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields: fields(data) }),
@@ -238,7 +266,7 @@ export class Firestore {
 
   /** معرّفات مستندات مجموعة (حتى 300) */
   async listIds(collection: string): Promise<string[]> {
-    const res = await fetch(`${this.base()}/${collection}?pageSize=300&mask.fieldPaths=status`, {
+    const res = await fetch(`${this.base()}/${coll(collection)}?pageSize=300&mask.fieldPaths=status`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
     });
     if (!res.ok) throw new Error(`firestore ${res.status}`);
@@ -249,6 +277,7 @@ export class Firestore {
 
 /** يحذف حساب Firebase Auth نهائياً (بصلاحية حساب الخدمة) */
 export async function deleteAuthUser(projectId: string, serviceAccountJson: string, uid: string): Promise<void> {
+  if (STAGING) throw new Error('staging'); // الخادم التجريبي ما يحذف حسابات حقيقية
   const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:delete`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await accessToken(serviceAccountJson)}`, 'Content-Type': 'application/json' },

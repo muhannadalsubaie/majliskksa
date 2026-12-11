@@ -108,9 +108,31 @@ jobs:
         run: |
           if [ -z "$APPSTORE_IAP_KEY" ]; then echo "App Store purchase key not set yet"; exit 0; fi
           for n in APPSTORE_IAP_KEY APPSTORE_IAP_KEY_ID APPSTORE_IAP_ISSUER_ID; do printf '%s' "${!n}" | npx wrangler secret put $n; done
+      # الخادم التجريبي السري (majlisk-api-staging): نفس الكود، منعزل عن الناس (worker/src/staging.ts)
+      - name: Deploy staging (secret test server)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: worker
+          command: deploy --env staging
+          secrets: |
+            FIREBASE_SERVICE_ACCOUNT
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Staging voice chat secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          REALTIME_APP_SECRET: ${{ secrets.REALTIME_APP_SECRET }}
+        working-directory: worker
+        run: |
+          if [ -z "$REALTIME_APP_SECRET" ]; then exit 0; fi
+          printf '%s' "$REALTIME_APP_SECRET" | npx wrangler secret put REALTIME_APP_SECRET --env staging
       - name: Smoke test
         run: |
           sleep 5
+          # التجريبي: يرد، ويرفض أي أحد بدون حساب مسموح
+          curl -s https://majlisk-api-staging.majlisk.workers.dev/api/health; echo
+          curl -s -o /dev/null -w "staging /me/features without login: %{http_code}\n" https://majlisk-api-staging.majlisk.workers.dev/api/me/features
           curl -s https://majlisk-api.majlisk.workers.dev/api/health; echo
           curl -s -X POST -H "Content-Type: application/json" --data '{"username":"test_check"}' https://majlisk-api.majlisk.workers.dev/api/username/available; echo
 

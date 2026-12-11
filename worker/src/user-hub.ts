@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { configureStaging } from './staging';
 import type { Env } from './env';
 
 /**
@@ -27,6 +28,7 @@ const GAME_LOG_MAX = 20000;
 export class UserHub extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    configureStaging(env);
     // النبضة يرد عليها النظام مباشرة دون إيقاظ المركز، ونقرأ وقتها لنعرف أن الاتصال حي
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }

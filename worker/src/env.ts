@@ -31,4 +31,8 @@ export interface Env {
   APPSTORE_IAP_KEY?: string;
   APPSTORE_IAP_KEY_ID?: string;
   APPSTORE_IAP_ISSUER_ID?: string;
+  /** "1" = هذا الخادم التجريبي السري (staging.ts) */
+  STAGING?: string;
+  /** أسماء المستخدمين المسموح لهم بالخادم التجريبي (مفصولة بفاصلة): في الأساسي يطلع لهم زر التحويل، وفي التجريبي بس هم يدخلون */
+  STAGING_USERS?: string;
 }

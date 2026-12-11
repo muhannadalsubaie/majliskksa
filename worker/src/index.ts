@@ -1,4 +1,5 @@
 import { sendPush } from './push';
+import { configureStaging, STAGING, STAGING_API, MAIN_API, blockedInStaging, inStagingList, stagingAllowed } from './staging';
 import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n';
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '../../shared/username';
@@ -42,6 +43,7 @@ const APP_VERSION_SEED = { android: 10224, ios: 1249 };
 export default {
   /** تنظيف دوري: إزالة الطاولات المغلقة/المهجورة من قائمة الانضمام */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    configureStaging(env);
     const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
     const ids = await db.listIds('tables');
     for (const id of ids) {
@@ -52,6 +54,7 @@ export default {
   },
 
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    configureStaging(env);
     try {
       return await handle(request, env, ctx);
     } catch (e) {
@@ -71,6 +74,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     // الصورة الشخصية لأي لاعب (عامة مثل اسمه): تظهر في الملف الشخصي والطاولة
     const avatarMatch = pathname.match(/^\/avatar\/([A-Za-z0-9_-]{1,128})$/);
     if (avatarMatch && request.method === 'GET') {
+      if (STAGING) return Response.redirect(`${MAIN_API}/avatar/${avatarMatch[1]}${url.search}`, 302);
       const a = await env.HUBS.get(env.HUBS.idFromName(avatarMatch[1])).getAvatar();
       if (!a) return new Response(null, { status: 404, headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } });
       return new Response(a.data, { headers: { ...CORS, 'Content-Type': a.type, 'Cache-Control': 'public, max-age=60', ETag: `"${a.at}"` } });
@@ -108,12 +112,17 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     }
 
     const devAuth = env.DEV_AUTH === '1';
+    // الخادم التجريبي: مسارات الفلوس والحسابات مقفلة، والدخول بس للحسابات المسموحة
+    if (blockedInStaging(pathname)) return json({ error: 'staging' }, 403);
+    const nameOf = async (uid: string) => String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', uid))?.username ?? '');
+    const stagingDenied = async (uid: string) => STAGING && !(await stagingAllowed(env, uid, nameOf));
 
     // اتصال مباشر بالطاولة (WebSocket) — التوكن في الرابط لأن المتصفح لا يرسل ترويسات هنا
     const wsMatch = pathname.match(/^\/tables\/([0-9a-f]{64})\/ws$/);
     if (wsMatch) {
       const wsUser = await verifyToken(url.searchParams.get('token') ?? '', env.FIREBASE_PROJECT_ID, devAuth);
       if (!wsUser) return json({ error: 'unauthenticated' }, 401);
+      if (await stagingDenied(wsUser.uid)) return json({ error: 'staging' }, 403);
       const stub = env.TABLES.get(env.TABLES.idFromString(wsMatch[1]));
       if (!(await stub.isMember(wsUser.uid))) return json({ error: 'not-a-member' }, 403);
       const headers = new Headers(request.headers);
@@ -208,6 +217,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (pathname === '/me/ws') {
       const me = await verifyToken(url.searchParams.get('token') ?? '', env.FIREBASE_PROJECT_ID, devAuth);
       if (!me) return json({ error: 'unauthenticated' }, 401);
+      if (await stagingDenied(me.uid)) return json({ error: 'staging' }, 403);
       // المركز يعرف صاحبه (عشان يبلغ عدد المتصلين لما يدخل ويطلع)
       const inner = new Request(request);
       inner.headers.set('X-Uid', me.uid);
@@ -235,6 +245,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (pathname === '/presence/ws') {
       const me = await verifyToken(url.searchParams.get('token') ?? '', env.FIREBASE_PROJECT_ID, devAuth);
       if (!me) return json({ error: 'unauthenticated' }, 401);
+      if (await stagingDenied(me.uid)) return json({ error: 'staging' }, 403);
       // الاسم من ملفه (ما نصدّق اسم يرسله التطبيق)
       let name = '';
       try { name = String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', me.uid))?.username ?? ''); } catch { /* بدون اسم: ينحسب بس ما يطلع في القائمة */ }
@@ -316,6 +327,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
 
     const user = await verifyUser(request, env.FIREBASE_PROJECT_ID, devAuth);
     if (!user) return json({ error: 'unauthenticated' }, 401);
+    if (await stagingDenied(user.uid)) return json({ error: 'staging' }, 403);
     const hub = (uid: string) => env.HUBS.get(env.HUBS.idFromName(uid));
 
     /** اسم المستخدم الفريد من ملف اللاعب (إلزامي لدخول الطاولات) */
@@ -327,7 +339,21 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
 
     // المزايا المفتوحة لهالمستخدم: الألعاب التجريبية (تطلع في إنشاء الطاولة وتغيير اللعبة)
     if (pathname === '/me/features' && request.method === 'GET') {
-      return json({ betaGames: isBetaUser(env.BETA_GAME_USERS, await usernameOf(user.uid)) ? BETA_KINDS : [] });
+      const uname = await usernameOf(user.uid);
+      return json({
+        betaGames: isBetaUser(env.BETA_GAME_USERS, uname) ? BETA_KINDS : [],
+        // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
+        ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
+      });
+    }
+
+    // الخادم التجريبي: قائمة طاولاته (التطبيق يقراها من هنا بدل Firestore، فما تحتاج قواعد ولا تنكشف لأحد)
+    if (pathname === '/tables/list' && request.method === 'GET') {
+      if (!STAGING) return json({ error: 'not-found' }, 404);
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      const ids = (await db.listIds('tables')).filter((x) => /^[0-9a-f]{64}$/.test(x)).slice(0, 60);
+      const rows = await Promise.all(ids.map(async (id) => ({ id, ...((await db.getFull('tables', id).catch(() => null)) ?? {}) })));
+      return json({ tables: rows.filter((r) => Object.keys(r).length > 1) });
     }
 
     // إنشاء طاولة: عملتان من المنشئ

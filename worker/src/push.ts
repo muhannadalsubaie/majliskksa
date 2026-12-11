@@ -1,6 +1,7 @@
 // إشعارات الجوال (Firebase Cloud Messaging) — نفس حساب الخدمة المستخدم لـ Firestore.
 // تُستخدم لدعوات الأصدقاء: تصل حتى لو كان الصديق غير متصل، والضغط عليها يدخله الطاولة.
 import { accessToken } from './firestore';
+import { STAGING } from './staging';
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 
@@ -8,6 +9,8 @@ export interface PushMessage { title: string; body: string; data: Record<string,
 
 /** يرسل الإشعار لكل أجهزة المستخدم، ويرجع الرموز المنتهية (للحذف) */
 export async function sendPush(projectId: string, serviceAccountJson: string, tokens: string[], msg: PushMessage): Promise<string[]> {
+  // الخادم التجريبي: ولا إشعار يطلع لأحد
+  if (STAGING) return [];
   if (!tokens.length || !serviceAccountJson) return [];
   const auth = await accessToken(serviceAccountJson, FCM_SCOPE);
   const dead: string[] = [];
