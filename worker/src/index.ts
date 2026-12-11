@@ -353,7 +353,9 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       const ids = (await db.listIds('tables')).filter((x) => /^[0-9a-f]{64}$/.test(x)).slice(0, 60);
       const rows = await Promise.all(ids.map(async (id) => ({ id, ...((await db.getFull('tables', id).catch(() => null)) ?? {}) })));
-      return json({ tables: rows.filter((r) => Object.keys(r).length > 1) });
+      const live = rows.filter((r) => Object.keys(r).length > 1) as Record<string, unknown>[];
+      live.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+      return json({ tables: live.slice(0, 50) });
     }
 
     // إنشاء طاولة: عملتان من المنشئ
