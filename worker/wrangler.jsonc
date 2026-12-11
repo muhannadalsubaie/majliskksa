@@ -42,7 +42,7 @@
     // المحادثة الصوتية: معرّف تطبيق Cloudflare Realtime (ليس سرياً)
     "REALTIME_APP_ID": "b9dc7cb41b0be4a33dfb022a20110f94",
     // الخادم التجريبي السري: أسماء المستخدمين اللي يطلع لهم زر التحويل (مفصولة بفاصلة). فاضي = ولا أحد
-    "STAGING_USERS": ""
+    "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور"
   },
   // الخادم التجريبي السري (worker/src/staging.ts): عامل منفصل majlisk-api-staging بنفس الكود وحسابات Firebase.
   // طاولاته ومتصلينه وأصدقاؤه منفصلة تماماً، والقاعدة المشتركة قراءة بس (إلا stg_tables)، والعملات والإشعارات مقفلة.
@@ -74,7 +74,7 @@
       ],
       "vars": {
         "STAGING": "1",
-        "STAGING_USERS": "",
+        "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور",
         "FIREBASE_PROJECT_ID": "majlisk-87eef",
         "ADS_TEST_REWARDS": "0",
         "ALLOW_SANDBOX_PURCHASES": "0",
