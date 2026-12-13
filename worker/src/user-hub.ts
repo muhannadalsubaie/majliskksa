@@ -9,7 +9,11 @@ import type { Env } from './env';
  */
 
 export interface FriendInfo { uid: string; username: string }
-export interface TableInvite { tableId: string; code: string; fromUid: string; fromName: string; at: number; /** اسم اللعبة: بلوت، لودو… */ game?: string }
+export interface TableInvite {
+  tableId: string; code: string; fromUid: string; fromName: string; at: number; /** اسم اللعبة: بلوت، لودو… */ game?: string;
+  /** دعوة للتفرج (البولينج): يدخل مشاهد */
+  watch?: boolean;
+}
 
 export interface HubState {
   friends: FriendInfo[];

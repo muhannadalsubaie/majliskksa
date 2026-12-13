@@ -11,24 +11,36 @@ import { type Card, FULL, applyResult, newCard, nextTurn } from './bowling-rules
  */
 
 const MAX_PLAYERS = 4;
+/** كم واحد يقدر يتفرج */
+const MAX_WATCHERS = 12;
 /** مهلة الدور: لو ما رمى خلالها يرمي عنه السيرفر */
 export const AFK_MS = 70_000;
 /** لو انقطع اتصاله: مهلة أقصر */
 export const DROPPED_MS = 20_000;
 /** الغرفة تنمسح بعد ما تخلص المباراة (أو لو ظلت فاضية) */
 const CLEANUP_MS = 15 * 60_000;
+/** أقصى عمر لغرفة الانتظار (ما بدأت المباراة) */
+const LOBBY_MAX_MS = 60 * 60_000;
 /** أقصى انتظار لنتيجة رمية صاحبها متصل (بعدها السيرفر يحسمها) */
 export const ROLL_MAX_MS = 3 * 60_000;
 /** رمية السيرفر عن الغايب: كورة بطيئة على الطرف (قناة) */
 export const AUTO_THROW = { a: 420, g: 4000, w: 400, s: 0 };
 
-export interface Seat { uid: string; name: string; ball: string; on: boolean; left?: boolean }
+export interface Seat { uid: string; name: string; ball: string; on: boolean; left?: boolean; /** مكانه بين المقاعد الأربعة (0..3) */ slot?: number }
+/** دعوة صديق لمقعد (يلعب) أو للتفرج: تحجز المقعد لين يدخل أو تنتهي */
+export interface RoomInvite { uid: string; name: string; slot: number; watch: boolean; at: number }
+export interface Watcher { uid: string; name: string }
+/** الدعوة صالحة لعشر دقائق (مثل دعوات الطاولات) */
+export const INVITE_TTL_MS = 10 * 60_000;
 export interface RoomState {
   code: string;
   phase: 'lobby' | 'playing' | 'over';
   host: number;
   theme: string;
+  /** اللاعبين مرتبين بمقاعدهم (هذا ترتيب الأدوار) */
   seats: Seat[];
+  invites?: RoomInvite[];
+  watchers?: Watcher[];
   cards: Card[];
   turn: number;
   /** الرمية الحالية: idle = ما رمى، rolling = رمى وننتظر النتيجة */
@@ -86,10 +98,56 @@ export class BowlingRoom extends DurableObject<Env> {
 
   private sendTo(ws: WebSocket, o: unknown) { try { ws.send(JSON.stringify(o)); } catch { /* انقطع */ } }
 
+  private watcherOf(uid: string): number { return (this.s?.watchers ?? []).findIndex((w) => w.uid === uid); }
+
+  /** الدعوات اللي ما انتهت */
+  private liveInvites(): RoomInvite[] {
+    const s = this.s!;
+    s.invites = (s.invites ?? []).filter((i) => Date.now() - i.at < INVITE_TTL_MS && this.seatOf(i.uid) < 0 && this.watcherOf(i.uid) < 0);
+    return s.invites;
+  }
+
+  private slotTaken(slot: number, exceptUid = ''): boolean {
+    const s = this.s!;
+    return s.seats.some((p) => p.slot === slot) || this.liveInvites().some((i) => !i.watch && i.slot === slot && i.uid !== exceptUid);
+  }
+
+  /** يرتب اللاعبين بمقاعدهم ويحافظ على صاحب الغرفة */
+  private sortSeats() {
+    const s = this.s!;
+    const hostUid = s.seats[s.host]?.uid;
+    s.seats.forEach((p, i) => { if (p.slot === undefined) p.slot = i; });
+    s.seats.sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+    s.host = Math.max(0, s.seats.findIndex((p) => p.uid === hostUid));
+  }
+
   private lobbyFor(uid: string) {
     const s = this.s!;
-    return { t: 'lobby', code: s.code, host: s.host, you: this.seatOf(uid), theme: s.theme,
-      players: s.seats.map((p) => ({ name: p.name, ball: p.ball, on: p.on ? 1 : 0 })) };
+    return { t: 'lobby', code: s.code, host: s.host, you: this.seatOf(uid), theme: s.theme, watching: this.watcherOf(uid) >= 0 ? 1 : 0,
+      players: s.seats.map((p) => ({ name: p.name, ball: p.ball, on: p.on ? 1 : 0, slot: p.slot ?? 0 })),
+      invites: this.liveInvites().map((i) => ({ slot: i.slot, name: i.name, watch: i.watch ? 1 : 0 })),
+      watchers: (s.watchers ?? []).map((w) => w.name) };
+  }
+
+  /**
+   * دعوة صديق (من index.ts بعد ما يتأكد إنهم أصدقاء): يلعب في مقعد فاضي، أو يتفرج.
+   * اللي يدعو لازم يكون لاعب في الغرفة.
+   */
+  async invite(fromUid: string, toUid: string, toName: string, slot: number, watch: boolean): Promise<{ ok: true } | { error: string }> {
+    const s = await this.state();
+    if (!s || s.phase === 'over') return { error: 'not-found' };
+    if (this.seatOf(fromUid) < 0) return { error: 'not-in-room' };
+    if (this.seatOf(toUid) >= 0 || this.watcherOf(toUid) >= 0) return { error: 'already-in-room' };
+    if (!watch) {
+      if (s.phase !== 'lobby') return { error: 'started' };
+      if (!Number.isInteger(slot) || slot < 0 || slot >= MAX_PLAYERS || this.slotTaken(slot, toUid)) return { error: 'seat-taken' };
+    }
+    const invites = this.liveInvites().filter((i) => i.uid !== toUid);
+    invites.push({ uid: toUid, name: [...toName].slice(0, 24).join('') || 'لاعب', slot: watch ? -1 : slot, watch, at: Date.now() });
+    s.invites = invites;
+    await this.save();
+    this.broadcastLobby();
+    return { ok: true };
   }
 
   private broadcastLobby() {
@@ -101,7 +159,17 @@ export class BowlingRoom extends DurableObject<Env> {
 
   private startFor(uid: string) {
     const s = this.s!;
+    // المشاهد: you = -1 (كل الرميات تجيه من القناة)
     return { t: 'start', names: s.seats.map((p) => p.name), balls: s.seats.map((p) => p.ball), theme: s.theme, you: this.seatOf(uid), q: 0 };
+  }
+
+  /** يرسل للي دخل الحين حالة الغرفة: الانتظار، أو البداية واللي فاته من المباراة */
+  private async catchUp(ws: WebSocket, uid: string, since: number) {
+    const s = this.s!;
+    if (s.phase === 'lobby') { this.broadcastLobby(); return; }
+    this.sendTo(ws, this.startFor(uid));
+    const log = await this.ctx.storage.list<string>({ prefix: 'l:', start: `l:${String(since + 1).padStart(8, '0')}` });
+    for (const text of log.values()) { try { ws.send(text); } catch { return; } }
   }
 
   /** رسالة لعب: رقم تسلسل، تنحفظ (للي يرجع بعد انقطاع) وتوصل للكل */
@@ -139,11 +207,30 @@ export class BowlingRoom extends DurableObject<Env> {
 
     if (t === 'hello') {
       const ball = String(m.ball ?? '').replace(/[^a-z_]/g, '').slice(0, 32) || 'black_gold_marble';
+      const since = Math.max(0, Number(m.since) || 0);
       if (seat < 0) {
-        if (s.phase !== 'lobby') { this.sendTo(ws, { t: 'error', e: 'started' }); ws.close(4000, 'started'); return; }
-        if (s.seats.length >= MAX_PLAYERS) { this.sendTo(ws, { t: 'error', e: 'full' }); ws.close(4000, 'full'); return; }
-        s.seats.push({ uid: me.uid, name: me.name, ball, on: true });
-        seat = s.seats.length - 1;
+        const inv = this.liveInvites().find((i) => i.uid === me.uid);
+        const watch = m.watch === 1 || m.watch === true || inv?.watch === true;
+        // مقعده المحجوز بالدعوة، وإلا أول مقعد فاضي
+        let slot = inv && !inv.watch && !this.slotTaken(inv.slot, me.uid) ? inv.slot : -1;
+        for (let k = 0; slot < 0 && k < MAX_PLAYERS; k++) if (!this.slotTaken(k, me.uid)) slot = k;
+        s.invites = (s.invites ?? []).filter((i) => i.uid !== me.uid);
+        if (watch || s.phase !== 'lobby' || slot < 0) {
+          // يتفرج: مدعو للتفرج، أو المباراة بدأت، أو المقاعد كلها محجوزة
+          if (s.phase === 'over') { this.sendTo(ws, { t: 'error', e: 'over' }); ws.close(4000, 'over'); return; }
+          s.watchers = s.watchers ?? [];
+          if (this.watcherOf(me.uid) < 0) {
+            if (s.watchers.length >= MAX_WATCHERS) { this.sendTo(ws, { t: 'error', e: 'full' }); ws.close(4000, 'full'); return; }
+            s.watchers.push({ uid: me.uid, name: me.name });
+          }
+          await this.save();
+          await this.catchUp(ws, me.uid, since);
+          if (s.phase !== 'lobby') this.broadcastLobby();
+          return;
+        }
+        s.seats.push({ uid: me.uid, name: me.name, ball, on: true, slot });
+        this.sortSeats();
+        seat = this.seatOf(me.uid);
       } else {
         const p = s.seats[seat];
         const was = p.on;
@@ -155,22 +242,35 @@ export class BowlingRoom extends DurableObject<Env> {
         }
       }
       await this.save();
-      if (s.phase === 'lobby') { this.broadcastLobby(); return; }
       // المباراة شغالة: نرسل له البداية واللي فاته
-      this.sendTo(ws, this.startFor(me.uid));
-      const since = Math.max(0, Number(m.since) || 0);
-      const log = await this.ctx.storage.list<string>({ prefix: 'l:', start: `l:${String(since + 1).padStart(8, '0')}` });
-      for (const text of log.values()) { try { ws.send(text); } catch { return; } }
+      await this.catchUp(ws, me.uid, since);
       return;
     }
 
-    if (seat < 0) return;
+    if (seat < 0) {
+      // المشاهد: يقدر يطلع بس
+      const w = this.watcherOf(me.uid);
+      if (t === 'leave' && w >= 0) {
+        s.watchers!.splice(w, 1);
+        await this.save();
+        ws.close(1000, 'left');
+        this.broadcastLobby();
+      }
+      return;
+    }
+
+    // صاحب الغرفة يلغي دعوة مقعد
+    if (t === 'uninvite' && s.phase === 'lobby' && seat === s.host) {
+      const slot = Number(m.slot);
+      s.invites = this.liveInvites().filter((i) => i.watch || i.slot !== slot);
+      await this.save(); this.broadcastLobby(); return;
+    }
 
     if (t === 'leave') {
       if (s.phase === 'lobby') {
+        const hostUid = seat === s.host ? s.seats.find((_, i) => i !== seat)?.uid : s.seats[s.host]?.uid;
         s.seats.splice(seat, 1);
-        if (s.host >= s.seats.length || s.host === seat) s.host = 0;
-        else if (seat < s.host) s.host--;
+        s.host = Math.max(0, s.seats.findIndex((p) => p.uid === hostUid));
         await this.save();
         ws.close(1000, 'left');
         this.broadcastLobby();
@@ -193,6 +293,8 @@ export class BowlingRoom extends DurableObject<Env> {
       if (s.seats.length < 2) { this.sendTo(ws, { t: 'error', e: 'need-two' }); return; }
       s.theme = cleanTheme(m.theme ?? s.theme);
       s.phase = 'playing';
+      this.sortSeats();
+      s.invites = [];
       s.cards = s.seats.map(() => newCard());
       s.turn = 0; s.roll = 'idle';
       await this.save();
@@ -255,13 +357,9 @@ export class BowlingRoom extends DurableObject<Env> {
     const s = await this.state();
     if (!s) return;
     if (s.phase !== 'playing') {
-      // انتهت أو ظلت في الانتظار طويل: نمسحها
-      if (s.phase === 'over' || Date.now() - s.createdAt > CLEANUP_MS - 1000) {
+      // انتهت، أو غرفة انتظار ما فيها أحد، أو ظلت تنتظر أكثر من ساعة: نمسحها
+      if (s.phase === 'over' || this.ctx.getWebSockets().length === 0 || Date.now() - s.createdAt > LOBBY_MAX_MS) {
         for (const ws of this.ctx.getWebSockets()) { try { ws.close(4000, 'closed'); } catch { /* */ } }
-        await this.ctx.storage.deleteAll();
-        this.s = null;
-      } else if (this.ctx.getWebSockets().length === 0) {
-        // غرفة انتظار ما فيها أحد: نمسحها
         await this.ctx.storage.deleteAll();
         this.s = null;
       } else await this.ctx.storage.setAlarm(Date.now() + CLEANUP_MS);
@@ -301,9 +399,14 @@ export class BowlingRoom extends DurableObject<Env> {
     const me = ws.deserializeAttachment() as { uid: string } | null;
     if (!me) return;
     const seat = this.seatOf(me.uid);
-    if (seat < 0) return;
     // عنده اتصال ثاني مفتوح (رجع قبل ما يتسكر القديم)
     if (this.socketsOf(me.uid).some((w) => w !== ws && w.readyState === WebSocket.OPEN)) return;
+    if (seat < 0) {
+      // مشاهد طلع: يرجع لو اتصل من جديد
+      const w = this.watcherOf(me.uid);
+      if (w >= 0) { s.watchers!.splice(w, 1); await this.save(); this.broadcastLobby(); }
+      return;
+    }
     if (!s.seats[seat].on) return;
     s.seats[seat].on = false;
     await this.save();
