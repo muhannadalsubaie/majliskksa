@@ -37,6 +37,9 @@ on:
       rig_aces:
         description: أول توزيع جديد فيه هاللاعب (اسم المستخدم) يعطيه الأكات الأربع مرة وحدة بدل النشر
         default: ''
+      staging_only:
+        description: ينشر الخادم التجريبي بس ويترك الأساسي مثل ما هو (yes)
+        default: ''
 
 concurrency: worker-deploy
 
@@ -69,6 +72,7 @@ jobs:
           done
           echo "could not register a workers.dev subdomain" && exit 1
       - name: Deploy
+        if: inputs.staging_only != 'yes'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -78,6 +82,7 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       - name: Voice chat secret
+        if: inputs.staging_only != 'yes'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           REALTIME_APP_SECRET: ${{ secrets.REALTIME_APP_SECRET }}
@@ -86,6 +91,7 @@ jobs:
           if [ -z "$REALTIME_APP_SECRET" ]; then echo "REALTIME_APP_SECRET not set — voice chat disabled"; exit 0; fi
           printf '%s' "$REALTIME_APP_SECRET" | npx wrangler secret put REALTIME_APP_SECRET
       - name: Google Play purchase secret
+        if: inputs.staging_only != 'yes'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -99,6 +105,7 @@ jobs:
           fi
           printf '%s' "$PLAY_SERVICE_ACCOUNT" | npx wrangler secret put PLAY_SERVICE_ACCOUNT
       - name: App Store purchase secrets
+        if: inputs.staging_only != 'yes'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           APPSTORE_IAP_KEY: ${{ secrets.APPSTORE_IAP_KEY }}

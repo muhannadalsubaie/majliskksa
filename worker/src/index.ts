@@ -23,6 +23,8 @@ export { UserHub } from './user-hub';
 import { SUPPORT_REPLY_MAX_CHARS } from './user-hub';
 export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
+export { BowlingRoom } from './bowling-room';
+import { ROOM_CODE, roomCode } from './bowling-rules';
 
 
 const CORS = {
@@ -116,6 +118,22 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (blockedInStaging(pathname)) return json({ error: 'staging' }, 403);
     const nameOf = async (uid: string) => String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', uid))?.username ?? '');
     const stagingDenied = async (uid: string) => STAGING && !(await stagingAllowed(env, uid, nameOf));
+
+    // البولينج أونلاين (الخادم التجريبي بس): اتصال بغرفة بكودها
+    if (pathname === '/bowling/ws') {
+      if (!STAGING || !env.BOWLING) return json({ error: 'not-found' }, 404);
+      const me = await verifyToken(url.searchParams.get('token') ?? '', env.FIREBASE_PROJECT_ID, devAuth);
+      if (!me) return json({ error: 'unauthenticated' }, 401);
+      if (await stagingDenied(me.uid)) return json({ error: 'staging' }, 403);
+      const code = (url.searchParams.get('code') ?? '').toUpperCase();
+      if (!ROOM_CODE.test(code)) return json({ error: 'not-found' }, 404);
+      const stub = env.BOWLING.get(env.BOWLING.idFromName(code));
+      if (!(await stub.exists())) return json({ error: 'not-found' }, 404);
+      const headers = new Headers(request.headers);
+      headers.set('X-Uid', me.uid);
+      headers.set('X-Name', devAuth ? me.uid.slice(0, 12) : await nameOf(me.uid).catch(() => ''));
+      return stub.fetch(new Request(request, { headers }));
+    }
 
     // اتصال مباشر بالطاولة (WebSocket) — التوكن في الرابط لأن المتصفح لا يرسل ترويسات هنا
     const wsMatch = pathname.match(/^\/tables\/([0-9a-f]{64})\/ws$/);
@@ -345,6 +363,16 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
+    }
+
+    // البولينج أونلاين: غرفة جديدة بكود (الخادم التجريبي بس)
+    if (pathname === '/bowling/create' && request.method === 'POST') {
+      if (!STAGING || !env.BOWLING) return json({ error: 'not-found' }, 404);
+      for (let i = 0; i < 8; i++) {
+        const code = roomCode();
+        if (await env.BOWLING.get(env.BOWLING.idFromName(code)).init(code)) return json({ code });
+      }
+      return json({ error: 'busy' }, 503);
     }
 
     // الخادم التجريبي: قائمة طاولاته (التطبيق يقراها من هنا بدل Firestore، فما تحتاج قواعد ولا تنكشف لأحد)
