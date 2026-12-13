@@ -13,8 +13,9 @@ function bowlingTable() {
 
 describe('bowling tables', () => {
   it('is a staging-only kind, not a beta game', () => {
-    expect(STAGING_KINDS).toContain('bowling');
+    expect(STAGING_KINDS).toEqual(['bowling', 'chess']);
     expect(BETA_KINDS).not.toContain('bowling');
+    expect(BETA_KINDS).not.toContain('chess');
   });
 
   it('starts with humans and bots, keeps the turn order and has no table auto steps', () => {

@@ -25,7 +25,7 @@ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'bowling' | C
  * ألعاب الخادم التجريبي بس (ما تنشأ ولا تنختار في الخادم الأساسي أبداً): البولينج.
  * اللعب نفسه (الرميات) في غرفة البولينج (worker/src/bowling-room.ts)، والطاولة تحفظ بس رقم المباراة والنتيجة.
  */
-export const STAGING_KINDS: GameKind[] = ['bowling'];
+export const STAGING_KINDS: GameKind[] = ['bowling', 'chess'];
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
@@ -42,7 +42,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], bowling: ['classic'],
-  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'],
+  tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], chess: ['classic'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
@@ -67,7 +67,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
   const kind = kindOf(t);
   if (isCardKind(kind)) {
     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget });
+    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel });
     return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
   }
   if (kindOf(t) === 'domino') {
