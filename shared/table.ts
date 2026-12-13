@@ -23,6 +23,9 @@ import { BOT_REPLACE_AFTER_MS, KICK_BLOCK_MS, LOBBY_LEAVE_AFTER_MS, SPECTATOR_LE
 
 export interface Member { uid: string; username: string; isBot: boolean }
 
+/** مباراة البولينج على الطاولة: no = رقم المباراة (اسم غرفتها)، totals بترتيب اللاعبين الجالسين */
+export interface BowlingTable { no: number; over: boolean; totals: number[]; theme: string; /** غرفة المباراة (BowlingRoom) اللي تتصل فيها الأجوال */ room: string; /** اللاعبين بترتيب الأدوار (أسماءهم ومقاعدهم وقت البداية) */ names: string[]; seats: number[] }
+
 export interface TableData {
   id: string;
   ownerUid: string;
@@ -109,6 +112,10 @@ export interface TableData {
   ludo?: LudoState | null;
   /** ألعاب الورق الجديدة (طرنيب، تريكس، كنكان، شايب) */
   cards?: CardsTable | null;
+  /** البولينج (الخادم التجريبي بس): المباراة نفسها في غرفة البولينج، وهنا رقمها ونتيجتها */
+  bowling?: BowlingTable | null;
+  /** كورة كل لاعب في طاولة البولينج (من «المظهر» في جواله): uid → معرّف الكورة */
+  bowlingBalls?: Record<string, string>;
   /** سجل الدومينو: حركات كل جولة (صكة) بالترتيب ونتيجتها */
   dominoLog?: { hand: number; lines: string[] }[];
   /** سجل اللودو: الرميات والحركات بالترتيب */
@@ -139,7 +146,7 @@ export interface HandRecord {
 
 const gameActive = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t);
 /** بدأت لعبة على الطاولة (حتى لو انتهت المباراة) */
-export const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.cards);
+export const hasGame = (t: TableData) => Boolean(t.game || t.domino || t.jackaroo || t.ludo || t.cards || t.bowling);
 
 /** انقطع اتصال لاعب جالس أثناء المباراة: نحجز مقعده */
 export function markAway(t: TableData, uid: string, now: number): TableData {
@@ -491,7 +498,7 @@ export function replaceSeat(t: TableData, seat: Seat, spectatorUid: string): Tab
 export function stopGame(t: TableData): TableData {
   const humans = t.seats.filter((m): m is Member => m !== null && !m.isBot);
   return {
-    ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {},
+    ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {},
     seats: emptySeats(t.kind),
     spectators: [...humans, ...t.spectators.filter((s) => !humans.some((h) => h.uid === s.uid))],
   };
@@ -550,6 +557,8 @@ export function allowedPlayers(t: TableData): number[] {
   if (kind === 'ludo') return t.variant === 'teams' ? [4] : [2, 3, 4];
   // الجاكارو: لاعبين أو ثلاثة (كل واحد لنفسه) أو أربعة (فريقين)
   if (kind === 'jackaroo') return [2, 3, 4];
+  // البولينج: من 2 إلى 4، كل واحد لنفسه
+  if (kind === 'bowling') return [2, 3, 4];
   if (isCardKind(kind)) return CARD_ENGINES[kind].counts;
   return [4];
 }
@@ -563,8 +572,8 @@ export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount
 function compactSeats(t: TableData): TableData {
   const n = seatedCount(t);
   if (n === t.seats.length) return t;
-  // الكنكان فرق: كل لاعب في مقعده (المقعد يحدد فريقه)
-  if (t.kind === 'konkan' && t.variant === 'teams') return t;
+  // الكنكان فرق: كل لاعب في مقعده (المقعد يحدد فريقه)، والبولينج: كل واحد في المقعد اللي اختاره
+  if ((t.kind === 'konkan' && t.variant === 'teams') || t.kind === 'bowling') return t;
   const members = t.seats.filter((m): m is Member => m !== null);
   // اللودو والجاكارو: لاعبين متقابلين أو ثلاثة متتالية
   const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [...Array(n).keys()]);
@@ -608,7 +617,7 @@ function resizeSeats(t: TableData, n: number): TableData {
 export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): TableData {
   return {
     ...resizeSeats(t, seatCount(kind)), kind, variant,
-    game: null, domino: null, jackaroo: null, ludo: null, cards: null, history: [], matchNo: 0, away: {}, hold: undefined,
+    game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {}, hold: undefined,
     dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
   };
 }
@@ -1153,6 +1162,9 @@ export interface TableView {
   ludo: LudoState | null;
   /** ألعاب الورق الجديدة: اللعبة وما يشوفه هالاعب بس (أوراقه وأزراره ونصوص قارئ الشاشة) */
   cards: { game: string; over: boolean; ui: CardsUi; fx?: CardsFx } | null;
+  /** البولينج: المباراة (رقمها لغرفة الرميات) وكورة كل مقعد */
+  bowling: BowlingTable | null;
+  bowlingBalls: string[];
   /** مساعدات العرض للدومينو والجاكارو واللودو (التطبيقات الأصلية) */
   ui: DominoUi | JackarooUi | LudoUi | null;
   /** كم لاعب يقدر يبدأ اللعبة (البلوت والجاكارو 4، الدومينو 2 أو 4، اللودو 2 أو 3 أو 4) */
@@ -1270,6 +1282,8 @@ export function viewFor(t: TableData, uid: string): TableView {
     jackaroo: t.jackaroo ? jackarooViewFor(t.jackaroo, mySeat) : null,
     ludo: t.ludo ?? null,
     cards: t.cards ? { game: t.cards.game, over: CARD_ENGINES[t.cards.game].over(t.cards.state), ui: CARD_ENGINES[t.cards.game].ui(t.cards.state, mySeat, seatNames(t)), ...(t.cards.fx ? { fx: t.cards.fx } : {}) } : null,
+    bowling: t.bowling ?? null,
+    bowlingBalls: (t.kind ?? 'baloot') === 'bowling' ? t.seats.map((m) => (m && t.bowlingBalls?.[m.uid]) || '') : [],
     // للتطبيقات الأصلية: الحركات المسموحة ونصوصها وقراءات اللوحة
     startCounts: allowedPlayers(t),
     clock: clockView(t),
@@ -1296,10 +1310,10 @@ function heldUi(t: TableData, ui: DominoUi | JackarooUi | LudoUi | null): Domino
 }
 
 /** للعميل: هل بدأت لعبة على الطاولة (أي نوع)، وهل هي جارية الآن */
-export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo || v.cards);
+export const viewHasGame = (v: TableView) => Boolean(v.game || v.domino || v.jackaroo || v.ludo || v.cards || v.bowling);
 export const viewPlaying = (v: TableView) => Boolean(
   (v.game && v.game.phase !== 'matchOver') || (v.domino && v.domino.phase !== 'matchOver') || v.jackaroo?.phase === 'playing' || (v.ludo && v.ludo.phase !== 'over')
-  || (v.cards && !v.cards.over),
+  || (v.cards && !v.cards.over) || (v.bowling && !v.bowling.over),
 );
 
 /** خيارات المباراة تنكتب على حالة اللعب (كل صكة جديدة تبدأ بحالة نظيفة، فنرجّعها عليها) */

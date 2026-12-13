@@ -6,6 +6,7 @@ vi.mock('cloudflare:workers', () => ({ DurableObject: class { ctx: unknown; env:
 (globalThis as Record<string, unknown>).WebSocket = { OPEN: 1 };
 
 const { BowlingRoom } = await import('./bowling-room');
+const { bowlingTotal, knocked } = await import('./bowling-rules');
 
 class FakeWs {
   sent: Record<string, unknown>[] = [];
@@ -21,7 +22,9 @@ class FakeWs {
 function room() {
   const store = new Map<string, unknown>();
   const sockets: FakeWs[] = [];
+  const progress: any[] = [];
   const ctx = {
+    id: { toString: () => 'room' },
     storage: {
       get: async (k: string) => store.get(k),
       put: async (k: string | Record<string, unknown>, v?: unknown) => {
@@ -35,71 +38,83 @@ function room() {
     getWebSockets: (tag?: string) => sockets.filter((w) => !w.closed && (!tag || w.uid === tag)),
     setWebSocketAutoResponse: () => {},
   };
-  const r = new BowlingRoom(ctx as never, {} as never);
-  const join = async (uid: string, extra: Record<string, unknown> = {}) => {
+  const env = { TABLES: { idFromString: (x: string) => x, get: () => ({ bowlingProgress: async (p: unknown) => { progress.push(p); } }) } };
+  const r = new BowlingRoom(ctx as never, env as never);
+  const join = async (uid: string) => {
     const ws = new FakeWs(uid, uid.toUpperCase());
     sockets.push(ws);
-    await r.webSocketMessage(ws as never, JSON.stringify({ t: 'hello', ball: 'red', ...extra }));
+    await r.webSocketMessage(ws as never, JSON.stringify({ t: 'hello' }));
     return ws;
   };
   const say = (ws: FakeWs, m: Record<string, unknown>) => r.webSocketMessage(ws as never, JSON.stringify(m));
-  return { r, join, say };
+  const start = (players: { uid: string; name: string; bot?: boolean }[]) =>
+    r.startTable({ tableId: 'a'.repeat(64), room: 'm1', no: 1, players: players.map((p) => ({ ...p, ball: 'red_ball' })), theme: 'violet' });
+  return { r, join, say, start, progress };
 }
 
-describe('BowlingRoom seats, invites and watchers', () => {
-  it('reserves the invited seat, orders turns by seat, and lets watchers follow', async () => {
-    const { r, join, say } = room();
-    await r.init('ABCDE');
+/** رمية كاملة: throw ثم done ثم result */
+async function bowl(say: (ws: FakeWs, m: Record<string, unknown>) => Promise<void>, ws: FakeWs, standing: number) {
+  await say(ws, { t: 'throw', a: 0, g: 0, w: 600, s: 0 });
+  await say(ws, { t: 'done', n: 10 });
+  await say(ws, { t: 'result', m: standing });
+}
+
+describe('BowlingRoom inside a table', () => {
+  it('seats table players in order, lets members watch, and only the turn holder throws', async () => {
+    const { join, say, start } = room();
+    expect(await start([{ uid: 'host', name: 'هوست' }, { uid: 'ali', name: 'علي' }])).toBe(true);
+    expect(await start([{ uid: 'x', name: 'x' }, { uid: 'y', name: 'y' }])).toBe(false);
     const host = await join('host');
-    expect(host.last('lobby')?.you).toBe(0);
-    expect(await r.invite('host', 'sara', 'سارة', 2, false)).toEqual({ ok: true });
-    expect(await r.invite('host', 'omar', 'عمر', 2, false)).toEqual({ error: 'seat-taken' });
-    expect(await r.invite('stranger', 'omar', 'عمر', 1, false)).toEqual({ error: 'not-in-room' });
-    expect(host.last('lobby')?.invites).toEqual([{ slot: 2, name: 'سارة', watch: 0 }]);
-    // someone else with the code takes the first free seat (1), not Sara's
     const ali = await join('ali');
-    const sara = await join('sara');
-    const lobby = sara.last('lobby')!;
-    expect(lobby.players.map((p: any) => [p.name, p.slot])).toEqual([['HOST', 0], ['ALI', 1], ['SARA', 2]]);
-    expect(lobby.invites).toEqual([]);
-    expect(lobby.host).toBe(0);
-    // a watcher by invitation
-    expect(await r.invite('ali', 'noor', 'نور', -1, true)).toEqual({ ok: true });
     const noor = await join('noor');
-    expect(noor.last('lobby')?.watching).toBe(1);
-    expect(noor.last('lobby')?.you).toBe(-1);
-    expect(host.last('lobby')?.watchers).toEqual(['NOOR']);
-    // a watcher can't start or throw
-    await say(noor, { t: 'start' });
-    expect(noor.last('start')).toBeUndefined();
-    await say(host, { t: 'start', theme: 'dark' });
-    expect(host.last('start')?.names).toEqual(['HOST', 'ALI', 'SARA']);
-    expect(sara.last('start')?.you).toBe(2);
+    expect(host.last('start')).toMatchObject({ you: 0, names: ['هوست', 'علي'], theme: 'violet', balls: ['red_ball', 'red_ball'], bots: [0, 0] });
+    expect(ali.last('start')?.you).toBe(1);
     expect(noor.last('start')?.you).toBe(-1);
     await say(noor, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
+    await say(ali, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
     expect(host.last('throw')).toBeUndefined();
     await say(host, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
     expect(noor.last('throw')?.p).toBe(0);
-    // joining after the start: watcher who catches up from the log
     const late = await join('late');
     expect(late.last('start')?.you).toBe(-1);
     expect(late.last('throw')?.p).toBe(0);
   });
 
-  it('host can cancel a seat invite, and leaving hands the room over', async () => {
-    const { r, join, say } = room();
-    await r.init('FGHJK');
+  it('a connected player throws for the bot, and the table gets totals', async () => {
+    const { join, say, start, progress } = room();
+    await start([{ uid: 'host', name: 'هوست' }, { uid: 'bot-1', name: 'روبوت', bot: true }]);
+    const host = await join('host');
+    expect(host.last('driver')?.d).toBe(0);
+    // strike for the host, then the bot's throw comes from the host's phone
+    await bowl(say, host, 0);
+    expect(progress.at(-1)).toMatchObject({ room: 'm1', totals: [10, 0], over: false });
+    await bowl(say, host, 0b1111111000);
+    expect(host.last('result')?.p).toBe(1);
+    await bowl(say, host, 0);
+    expect(progress.at(-1)).toMatchObject({ totals: [10, 10], over: false });
+  });
+
+  it('a player who leaves the table turns into a bot that another phone throws for', async () => {
+    const { r, join, say, start } = room();
+    await start([{ uid: 'host', name: 'هوست' }, { uid: 'ali', name: 'علي' }]);
     const host = await join('host');
     const ali = await join('ali');
-    await r.invite('host', 'sara', 'سارة', 3, false);
-    await say(ali, { t: 'uninvite', slot: 3 });  // not the host: ignored
-    expect(host.last('lobby')?.invites).toHaveLength(1);
-    await say(host, { t: 'uninvite', slot: 3 });
-    expect(host.last('lobby')?.invites).toHaveLength(0);
-    await say(host, { t: 'leave' });
-    const l = ali.last('lobby')!;
-    expect(l.players.map((p: any) => p.name)).toEqual(['ALI']);
-    expect(l.host).toBe(0);
-    expect(l.you).toBe(0);
+    await r.toBot('host', 'روبوت');
+    expect(ali.last('bot')).toMatchObject({ p: 0, name: 'روبوت' });
+    expect(ali.last('driver')?.d).toBe(1);
+    // the old player can't throw any more; Ali throws for the bot
+    await say(host, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
+    expect(ali.last('throw')).toBeUndefined();
+    await say(ali, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
+    expect(ali.last('throw')?.p).toBe(0);
+  });
+
+  it('scores strikes and spares like ten-pin bowling', () => {
+    expect(bowlingTotal(Array(12).fill(10))).toBe(300);
+    expect(bowlingTotal(Array(21).fill(5))).toBe(150);
+    expect(bowlingTotal([10, 3, 4])).toBe(24);
+    expect(bowlingTotal([7, 3, 4])).toBe(18);
+    expect(knocked(0x3ff, 0)).toBe(10);
+    expect(knocked(0b111, 0b100)).toBe(2);
   });
 });

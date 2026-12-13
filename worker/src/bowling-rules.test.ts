@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { FULL, ROOM_CODE, applyResult, newCard, nextTurn, roomCode } from './bowling-rules';
+import { FULL, applyResult, newCard, nextTurn } from './bowling-rules';
 
 /** يلعب رميات لاعب واحد لين تخلص بطاقته ويرجع عددها */
 function play(results: number[]) {
@@ -54,7 +54,3 @@ it('a result cannot stand up pins that already fell', () => {
   expect(c.frame).toBe(1);
 });
 
-it('room codes are 5 unambiguous characters', () => {
-  for (let i = 0; i < 200; i++) expect(ROOM_CODE.test(roomCode())).toBe(true);
-  expect(ROOM_CODE.test('ABC1O')).toBe(false);
-});

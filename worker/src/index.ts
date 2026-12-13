@@ -4,7 +4,7 @@ import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '../../shared/username';
 import { hasBadWord } from '../../shared/badwords';
-import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
@@ -24,7 +24,6 @@ import { SUPPORT_REPLY_MAX_CHARS } from './user-hub';
 export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
 export { BowlingRoom } from './bowling-room';
-import { ROOM_CODE, roomCode } from './bowling-rules';
 
 
 const CORS = {
@@ -119,16 +118,17 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     const nameOf = async (uid: string) => String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', uid))?.username ?? '');
     const stagingDenied = async (uid: string) => STAGING && !(await stagingAllowed(env, uid, nameOf));
 
-    // البولينج أونلاين (الخادم التجريبي بس): اتصال بغرفة بكودها
+    // مباراة البولينج في طاولة (الخادم التجريبي بس): لأعضاء الطاولة (لاعبين ومشاهدين)
     if (pathname === '/bowling/ws') {
       if (!STAGING || !env.BOWLING) return json({ error: 'not-found' }, 404);
       const me = await verifyToken(url.searchParams.get('token') ?? '', env.FIREBASE_PROJECT_ID, devAuth);
       if (!me) return json({ error: 'unauthenticated' }, 401);
       if (await stagingDenied(me.uid)) return json({ error: 'staging' }, 403);
-      const code = (url.searchParams.get('code') ?? '').toUpperCase();
-      if (!ROOM_CODE.test(code)) return json({ error: 'not-found' }, 404);
-      const stub = env.BOWLING.get(env.BOWLING.idFromName(code));
-      if (!(await stub.exists())) return json({ error: 'not-found' }, 404);
+      const tableId = url.searchParams.get('table') ?? '';
+      const no = Number(url.searchParams.get('no'));
+      if (!/^[0-9a-f]{64}$/.test(tableId) || !Number.isInteger(no) || no < 1) return json({ error: 'not-found' }, 404);
+      if (!(await env.TABLES.get(env.TABLES.idFromString(tableId)).isMember(me.uid))) return json({ error: 'not-member' }, 403);
+      const stub = env.BOWLING.get(env.BOWLING.idFromName(`t:${tableId}:${no}`));
       const headers = new Headers(request.headers);
       headers.set('X-Uid', me.uid);
       // الترويسات ما تقبل إلا ASCII: نرمّز الاسم العربي
@@ -361,53 +361,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const uname = await usernameOf(user.uid);
       return json({
         betaGames: isBetaUser(env.BETA_GAME_USERS, uname) ? BETA_KINDS : [],
+        // ألعاب الخادم التجريبي (تطلع بس لما يكون التطبيق متصل فيه)
+        stagingGames: STAGING ? STAGING_KINDS : [],
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
-    }
-
-    // البولينج أونلاين: غرفة جديدة بكود (الخادم التجريبي بس)
-    if (pathname === '/bowling/create' && request.method === 'POST') {
-      if (!STAGING || !env.BOWLING) return json({ error: 'not-found' }, 404);
-      for (let i = 0; i < 8; i++) {
-        const code = roomCode();
-        if (await env.BOWLING.get(env.BOWLING.idFromName(code)).init(code)) return json({ code });
-      }
-      return json({ error: 'busy' }, 503);
-    }
-
-    // البولينج أونلاين: دعوة صديق لمقعد في الغرفة (يلعب) أو يتفرج — مثل دعوات الطاولات (الخادم التجريبي بس)
-    if (pathname === '/bowling/invite' && request.method === 'POST') {
-      if (!STAGING || !env.BOWLING) return json({ error: 'not-found' }, 404);
-      const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-      const code = String(b.code ?? '').toUpperCase();
-      const friend = String(b.uid ?? '');
-      const watch = b.watch === true;
-      const slot = typeof b.seat === 'number' ? b.seat : -1;
-      if (!ROOM_CODE.test(code) || !friend) return json({ error: 'bad-request' }, 400);
-      if (!(await hub(user.uid).isFriend(friend)) || !(await hub(friend).isFriend(user.uid))) return json({ error: 'not-friends' }, 400);
-      // البولينج للحسابات التجريبية بس
-      if (await stagingDenied(friend)) return json({ error: 'staging' }, 403);
-      const online = await hub(friend).isOnline();
-      const tokens = await hub(friend).pushTokens();
-      if (!online && !tokens.length) return json({ error: 'offline' }, 400);
-      const wait = await hub(user.uid).inviteCooldown(friend, false);
-      if (wait > 0) return json({ error: 'invite-wait', minutes: Math.ceil(wait / 60) }, 429);
-      const toName = await usernameOf(friend).catch(() => '');
-      const r = await env.BOWLING.get(env.BOWLING.idFromName(code)).invite(user.uid, friend, toName, slot, watch);
-      if ('error' in r) return json(r, 400);
-      const fromName = await usernameOf(user.uid);
-      const tableId = `bowling-${code}`;
-      await hub(friend).pushInvite({ tableId, code, fromUid: user.uid, fromName, at: Date.now(), game: 'بولينج', watch });
-      await hub(user.uid).inviteCooldown(friend);
-      if (tokens.length) {
-        const lang = asLang((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', friend).catch(() => null))?.lang);
-        const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, {
-          ...invitePush(lang, fromName, 'بولينج'), data: { type: 'invite', tableId },
-        }).catch((e) => { console.log('push failed', String(e)); return []; });
-        await hub(friend).removePushTokens(dead);
-      }
-      return json({ ok: true });
     }
 
     // الخادم التجريبي: قائمة طاولاته (التطبيق يقراها من هنا بدل Firestore، فما تحتاج قواعد ولا تنكشف لأحد)
@@ -429,6 +387,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!username) return json({ error: 'no-username' }, 400);
       // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
       if (BETA_KINDS.includes(kind) && !isBetaUser(env.BETA_GAME_USERS, username)) return json({ error: 'bad-request' }, 400);
+      // ألعاب الخادم التجريبي (البولينج): ما تنشأ في الخادم العام أبداً
+      if (STAGING_KINDS.includes(kind) && !STAGING) return json({ error: 'bad-request' }, 400);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       // طاولة ثابتة بكلمة مرور: للمشترك في الباقة الاحترافية بس (طاولة وحدة لكل مشترك)
       const password = typeof body.password === 'string' ? body.password.trim() : '';
@@ -1262,13 +1222,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (pathname === '/invites/respond' && request.method === 'POST') {
       const b = await body();
       const tableId = String(b.tableId ?? '');
-      const bowling = tableId.match(/^bowling-([A-Z0-9]{5})$/);
-      if (!bowling && !/^[0-9a-f]{64}$/.test(tableId)) return json({ error: 'bad-request' }, 400);
+      if (!/^[0-9a-f]{64}$/.test(tableId)) return json({ error: 'bad-request' }, 400);
       const invite = await hub(user.uid).takeInvite(tableId);
       if (!invite) return json({ error: 'no-invite' }, 400);
       if (b.accept !== true) return json({ ok: true });
-      // البولينج: التطبيق يفتح الغرفة بكودها (والمقعد محجوز له فيها)
-      if (bowling) return json({ ok: true, bowling: bowling[1], watch: invite.watch === true });
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
       const r = await env.TABLES.get(env.TABLES.idFromString(tableId)).joinTable({ uid: user.uid, username }, invite.code);

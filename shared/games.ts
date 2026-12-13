@@ -20,13 +20,18 @@ import { type CardAction, CARD_ENGINES, CARD_NAMES, isCardKind } from './cards';
 import { cardsFx } from './cards/sfx';
 import type { CardGameKind } from './cards/types';
 
-export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | CardGameKind;
+export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'bowling' | CardGameKind;
+/**
+ * ألعاب الخادم التجريبي بس (ما تنشأ ولا تنختار في الخادم الأساسي أبداً): البولينج.
+ * اللعب نفسه (الرميات) في غرفة البولينج (worker/src/bowling-room.ts)، والطاولة تحفظ بس رقم المباراة والنتيجة.
+ */
+export const STAGING_KINDS: GameKind[] = ['bowling'];
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
 export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
-export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', ...CARD_NAMES };
+export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', bowling: 'بولينج', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
@@ -36,7 +41,7 @@ export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
 export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150 : variant === 't200' ? 200 : 100);
 /** النسخ الصالحة لكل لعبة (الأولى هي الافتراضية) */
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
-  baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'],
+  baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], bowling: ['classic'],
   tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'],
 };
 
@@ -50,6 +55,7 @@ export const kindOf = (t: TableData): GameKind => t.kind ?? 'baloot';
 
 /** هل المباراة جارية (للدومينو والجاكارو) */
 export function otherActive(t: TableData): boolean {
+  if (t.bowling) return !t.bowling.over;
   if (t.cards) return !CARD_ENGINES[t.cards.game].over(t.cards.state);
   if (t.domino) return t.domino.phase !== 'matchOver';
   if (t.jackaroo) return t.jackaroo.phase === 'playing';
@@ -85,6 +91,15 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
         `بدأت لودو${t.variant === 'teams' ? ' فرق' : ''}. ${ludo.seats.map((i) => `${names(t)[i]} ${COLOR_NAMES[i]}`).join('، ')}`,
         `يبدأ ${names(t)[ludo.turn]}`,
       ],
+    };
+  }
+  if (kindOf(t) === 'bowling') {
+    // البولينج: الرميات في غرفة البولينج، والطاولة تعرف بس إن المباراة شغالة (ترتيب الأدوار = ترتيب المقاعد)
+    const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
+    const players = seats.map((i) => t.seats[i]!.username);
+    return {
+      table: { ...t, bowling: { no: t.matchNo ?? 1, over: false, totals: [], theme: t.bowling?.theme ?? 'dark', names: players, seats, room: `${Date.now().toString(36)}${Math.floor(rng() * 2 ** 40).toString(36)}` }, domino: null, jackaroo: null, ludo: null, cards: null, game: null },
+      events: [`بدأت مباراة البولينج: ${players.join('، ')}`, `يبدأ ${players[0] ?? ''}`],
     };
   }
   // لاعبين أو ثلاثة: كل واحد لنفسه؛ أربعة: فريقين
@@ -340,6 +355,7 @@ export function jackarooViewFor(s: JackarooState, mySeat: number | null): Jackar
 
 /** حالة الطاولة في قائمة الطاولات */
 export function otherStatus(t: TableData): 'waiting' | 'playing' | 'finished' {
+  if (t.bowling) return t.bowling.over ? 'finished' : 'playing';
   if (t.cards) return CARD_ENGINES[t.cards.game].over(t.cards.state) ? 'finished' : 'playing';
   if (t.domino) return t.domino.phase === 'matchOver' ? 'finished' : 'playing';
   if (t.jackaroo) return t.jackaroo.phase === 'over' ? 'finished' : 'playing';
@@ -352,6 +368,10 @@ export { teamOf as jackarooTeamOf };
 /** نتيجة اللعب الجاري لقائمة الطاولات (ضغطة مطولة على الطاولة العامة)؛ فاضي إذا ما فيه لعب */
 export function scoreSummary(t: TableData): string {
   const n = names(t);
+  if (t.bowling && !t.bowling.over) {
+    const b = t.bowling;
+    return b.totals.length ? `النتيجة: ${b.names.map((name, k) => `${name} ${b.totals[k] ?? 0}`).join('، ')}` : '';
+  }
   if (t.cards) return CARD_ENGINES[t.cards.game].summary(t.cards.state, n);
   const team = (a: number, b: number) => `${n[a]} و${n[b]}`;
   if (t.game && t.game.phase !== 'matchOver') {

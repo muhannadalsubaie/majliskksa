@@ -1,5 +1,6 @@
 import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
-import { configureStaging } from './staging';
+import { STAGING, configureStaging } from './staging';
+import { type BowlingProgress, bowlingTheme } from './bowling-room';
 import { type BanType, banMessage } from '../../shared/ban';
 import { DEV_USERNAMES, SUPPORT_USERNAMES, isPro } from '../../shared/pro';
 import { qaidSnapshot } from '../../shared/baloot/qaidReport';
@@ -16,7 +17,7 @@ import {
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
-import { type GameKind, type GameVariant, BETA_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
 import { LudoError } from '../../shared/ludo/engine';
@@ -41,7 +42,9 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean }
+  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
+  /** البولينج: كورة اللاعب (من اختياره في التطبيق) */
+  | { type: 'bowlingBall'; ball: string }
   | { type: 'setPassword'; password?: unknown }
   | { type: 'removePassword' }
   | { type: 'deleteTable' }
@@ -609,6 +612,63 @@ export class TableRoom extends DurableObject<Env> {
     return t ? GAME_NAMES[kindOf(t)] : '';
   }
 
+  // ───── البولينج: الرميات في غرفة المباراة (BowlingRoom)، والطاولة تحفظ المقاعد والنتيجة ─────
+  private bowlingStub(room: string) {
+    const ns = this.env.BOWLING!;
+    return ns.get(ns.idFromName(`t:${this.ctx.id.toString()}:${room}`));
+  }
+
+  /** ينشئ غرفة المباراة باللاعبين (والروبوتات) بترتيب المقاعد */
+  private async startBowling(t: TableData) {
+    const b = t.bowling!;
+    const players = b.seats.map((i) => {
+      const m = t.seats[i]!;
+      return { uid: m.uid, name: m.username, ball: t.bowlingBalls?.[m.uid] ?? '', ...(m.isBot ? { bot: true } : {}) };
+    });
+    const ok = await this.bowlingStub(b.room).startTable({ tableId: this.ctx.id.toString(), room: b.room, no: b.no, players, theme: b.theme });
+    if (!ok) throw new Error('bad-request');
+  }
+
+  /** صار روبوت مكان لاعب أثناء مباراة البولينج: نخبر غرفة المباراة */
+  private async bowlingBots(before: TableData, after: TableData) {
+    const b = after.bowling;
+    if (!b || b.over || !this.env.BOWLING) return;
+    for (const i of b.seats) {
+      const was = before.seats[i], now = after.seats[i];
+      if (was && !was.isBot && now?.isBot) await this.bowlingStub(b.room).toBot(was.uid, now.username).catch(() => {});
+    }
+  }
+
+  /** البولينج شغال: المقاعد ثابتة لين تخلص المباراة (إلا الروبوت مكان اللي يطلع) */
+  private bowlingLocked(t: TableData): boolean { return !!t.bowling && !t.bowling.over; }
+
+  /** المالك أوقف اللعبة: توقف المباراة عند الكل */
+  private async abortBowling(t: TableData) {
+    if (!t.bowling || t.bowling.over || !this.env.BOWLING) return;
+    await this.bowlingStub(t.bowling.room).abort().catch(() => {});
+  }
+
+  /** غرفة المباراة تخبر الطاولة بالمجموع (بعد كل إطار) وبنهاية المباراة */
+  async bowlingProgress(p: BowlingProgress): Promise<void> {
+    await this.serial(async () => {
+      const t = await this.load();
+      if (!t?.bowling || t.bowling.room !== p.room || t.bowling.over) return;
+      const totals = p.totals.slice(0, 4).map((x) => Math.max(0, Math.min(300, Math.floor(Number(x) || 0))));
+      const next: TableData = { ...t, bowling: { ...t.bowling, totals, over: p.over } };
+      await this.save(next);
+      if (p.over) {
+        if (p.aborted) this.broadcast(['توقفت مباراة البولينج: ما أحد من اللاعبين متصل']);
+        else {
+          const best = Math.max(...totals);
+          const winners = next.bowling!.names.filter((_, k) => totals[k] === best);
+          this.broadcast([`انتهت مباراة البولينج: ${next.bowling!.names.map((n, k) => `${n} ${totals[k] ?? 0}`).join('، ')}`,
+            winners.length > 1 ? `تعادل ${winners.join(' و')}` : `الفائز ${winners[0] ?? ''}`]);
+        }
+      } else this.broadcast([]);
+      await this.publish(next);
+    }, 'bowling');
+  }
+
   async isMember(uid: string): Promise<boolean> {
     const t = await this.load();
     return !!t && (seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid));
@@ -1072,7 +1132,11 @@ export class TableRoom extends DurableObject<Env> {
         this.matchNo++;
         // التريكس فرق: كشف أوراق ٢ أو بدون (يختاره المالك مع المؤقت)
         const twos = kindOf(t) === 'trix' && typeof msg.twos === 'boolean' ? { trixTwos: msg.twos } : {};
-        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
+        // البولينج: الثيم من المالك، وتنشأ غرفة المباراة بعد الحفظ
+        const bowlingKind = kindOf(t) === 'bowling';
+        if (bowlingKind && (!STAGING || !this.env.BOWLING)) throw new Error('bad-request');
+        const themed = bowlingKind ? { bowling: { ...(t.bowling ?? { no: 0, over: true, totals: [], room: '', names: [], seats: [] }), theme: bowlingTheme(msg.theme ?? t.bowling?.theme) } } : {};
+        const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
@@ -1081,9 +1145,17 @@ export class TableRoom extends DurableObject<Env> {
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
         const next = stampMatchOptions(started.table);
+        if (next.bowling) await this.startBowling(next);
         await this.save(next);
         this.broadcast(events, undefined, voices);
         await this.publish(next);
+        break;
+      }
+      case 'bowlingBall': {
+        // كورة اللاعب في البولينج (تنحفظ له، وتنرسل مع بداية المباراة)
+        const ball = String(msg.ball ?? '').replace(/[^a-z_]/g, '').slice(0, 32);
+        if (!ball || kindOf(t) !== 'bowling' || t.bowlingBalls?.[uid] === ball) break;
+        await this.save({ ...t, bowlingBalls: { ...(t.bowlingBalls ?? {}), [uid]: ball } });
         break;
       }
       case 'removePassword':
@@ -1164,6 +1236,7 @@ export class TableRoom extends DurableObject<Env> {
         if (msg.uid === 'bot') {
           if (before?.isBot) break;
           const withBot = seatBot(t, msg.seat, rng);
+          await this.bowlingBots(t, withBot);
           await this.db().adjustCoins(uid, -COINS.addBot);
           await this.save(withBot);
           const bot = withBot.seats[msg.seat]!.username;
@@ -1171,6 +1244,7 @@ export class TableRoom extends DurableObject<Env> {
           await this.publish(withBot);
           break;
         }
+        if (this.bowlingLocked(t)) throw new TableError('game-started');
         let next = assignSeat(t, msg.seat, msg.uid);
         const incoming = next.seats[msg.seat]!.username;
         const events = [before ? `${incoming} جلس مكان ${before.username}` : `${incoming} جلس في المقعد ${msg.seat + 1}`];
@@ -1193,6 +1267,7 @@ export class TableRoom extends DurableObject<Env> {
         if (!who || who.isBot || t.away?.[who.uid] === undefined) throw new Error('bad-request');
         await this.db().adjustCoins(uid, -COINS.addBot);
         const next = replaceWithBot(t, who.uid, rng);
+        await this.bowlingBots(t, next);
         await this.save(next);
         this.broadcast([`حلّ ${next.seats[msg.seat]!.username} مكان ${who.username}`]);
         await this.publish(next);
@@ -1291,8 +1366,11 @@ export class TableRoom extends DurableObject<Env> {
         if (!Object.hasOwn(GAME_NAMES, kind)) throw new Error('bad-request');
         // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
         if (BETA_KINDS.includes(kind) && !isBetaUser(this.env.BETA_GAME_USERS, memberName(t, uid) ?? '')) throw new Error('bad-request');
+        // البولينج: الخادم التجريبي بس
+        if (STAGING_KINDS.includes(kind) && (!STAGING || !this.env.BOWLING)) throw new Error('bad-request');
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
+        await this.abortBowling(t);
         await this.save(next);
         this.broadcast([`غيّر مالك الطاولة اللعبة إلى ${gameTitle(kind, variant)}`]);
         await this.publish(next);
@@ -1316,6 +1394,7 @@ export class TableRoom extends DurableObject<Env> {
         // المالك يوقف اللعبة نهائياً: النتيجة صفر صفر والمقاعد فارغة، ثم يختار من يلعب
         if (!isOwner) throw new Error('not-owner');
         const next = stopGame(t);
+        await this.abortBowling(t);
         await this.save(next);
         this.broadcast(['أوقف مالك الطاولة اللعبة. النتيجة صفر صفر والمقاعد فارغة، والمالك يختار من يلعب']);
         await this.publish(next);
@@ -1335,6 +1414,7 @@ export class TableRoom extends DurableObject<Env> {
       case 'vacate': {
         if (!isOwner) throw new Error('not-owner');
         if (!seatIn(t, msg.seat)) throw new Error('bad-request');
+        if (this.bowlingLocked(t)) throw new TableError('game-started');
         const who = t.seats[msg.seat];
         const next = vacateSeat(t, msg.seat);
         await this.save(next);
@@ -1351,7 +1431,8 @@ export class TableRoom extends DurableObject<Env> {
         // الحاضرون غير المتصلين (مشاهد قفل التطبيق) لا يُبقونها، ولا يُبقيها إلا لاعب جالس أو متصل آخر
         const humanSeated = r.table.seats.some((s) => s && !s.isBot);
         const othersConnected = this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid !== uid);
-        if (!hasHumans(r.table) || (!humanSeated && !othersConnected)) { await this.closeTable(); return; }
+        if (!hasHumans(r.table) || (!humanSeated && !othersConnected)) { await this.abortBowling(t); await this.closeTable(); return; }
+        await this.bowlingBots(t, r.table);
         await this.save(r.table);
         this.broadcast([
           r.botReplaced && seat !== null ? `غادر ${who} وحلّ مكانه ${r.table.seats[seat]!.username}` : `غادر ${who}`,
@@ -1448,6 +1529,7 @@ export class TableRoom extends DurableObject<Env> {
   private async closeTable() {
     this.glFlush();
     const current = this.table ?? (await this.load());
+    if (current) await this.abortBowling(current);
     // الطاولة الثابتة: ما تنقفل طول ما صاحبها مشترك وهي طاولته الثابتة — ترجع فاضية بانتظار أحد
     if (current?.pinned && await this.keepPinned(current)) {
       for (const ws of this.ctx.getWebSockets()) {
@@ -1589,7 +1671,9 @@ export class TableRoom extends DurableObject<Env> {
     for (const uid of awayExpired(cur, Date.now())) {
       const seat = seatOf(cur, uid);
       const name = memberName(cur, uid) ?? 'لاعب';
+      const prev = cur;
       cur = replaceWithBot(cur, uid, rng);
+      await this.bowlingBots(prev, cur);
       // ما رجع خلال حجز المقعد: ما يبقى اسمه معلقاً بين الحاضرين، يخرج من الطاولة الآن (لو رجع يدخل من جديد)
       cur = markLobbyAway(cur, uid, Date.now() - LOBBY_LEAVE_AFTER_MS);
       await this.save(cur);

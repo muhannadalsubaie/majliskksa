@@ -36,10 +36,19 @@ export function nextTurn(cards: Card[], from: number): number {
 }
 
 
-/** كود الغرفة: 5 حروف وأرقام بدون المتشابهة (O و0 و I و1 و L) */
-export function roomCode(): string {
-  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  const b = crypto.getRandomValues(new Uint8Array(5));
-  return Array.from(b, (x) => abc[x % abc.length]).join('');
+const pins = (m: number) => { let n = 0; for (let x = m & FULL; x; x &= x - 1) n++; return n; };
+/** كم دبوس طاح في رمية (من الواقفة قبلها وبعدها) */
+export function knocked(before: number, after: number): number { return pins(before) - pins(after & before); }
+
+/** مجموع البولينج من الدبابيس اللي طاحت في كل رمية (السترايك والسبير ياخذون رميات بعدها) */
+export function bowlingTotal(rolls: number[]): number {
+  let total = 0;
+  let i = 0;
+  for (let frame = 0; frame < 10 && i < rolls.length; frame++) {
+    const a = rolls[i] ?? 0, b = rolls[i + 1] ?? 0, c = rolls[i + 2] ?? 0;
+    if (a === 10) { total += 10 + b + c; i += 1; }
+    else if (a + b === 10) { total += 10 + c; i += 2; }
+    else { total += a + b; i += 2; }
+  }
+  return total;
 }
-export const ROOM_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/;
