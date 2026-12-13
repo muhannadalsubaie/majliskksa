@@ -17,6 +17,8 @@ export const AFK_MS = 70_000;
 export const DROPPED_MS = 20_000;
 /** الغرفة تنمسح بعد ما تخلص المباراة (أو لو ظلت فاضية) */
 const CLEANUP_MS = 15 * 60_000;
+/** أقصى انتظار لنتيجة رمية صاحبها متصل (بعدها السيرفر يحسمها) */
+export const ROLL_MAX_MS = 3 * 60_000;
 /** رمية السيرفر عن الغايب: كورة بطيئة على الطرف (قناة) */
 export const AUTO_THROW = { a: 420, g: 4000, w: 400, s: 0 };
 
@@ -32,6 +34,8 @@ export interface RoomState {
   /** الرمية الحالية: idle = ما رمى، rolling = رمى وننتظر النتيجة */
   roll: 'idle' | 'rolling';
   lastK: number;
+  /** متى بدأت الرمية الحالية تتدحرج */
+  rollAt?: number;
   q: number;
   createdAt: number;
 }
@@ -66,7 +70,9 @@ export class BowlingRoom extends DurableObject<Env> {
     if (!s) return new Response('not-found', { status: 404 });
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
     const uid = request.headers.get('X-Uid') ?? '';
-    const name = (request.headers.get('X-Name') ?? '').slice(0, 24) || 'لاعب';
+    let name = request.headers.get('X-Name') ?? '';
+    try { name = decodeURIComponent(name); } catch { /* اسم قديم بلا ترميز */ }
+    name = [...name].slice(0, 24).join('') || 'لاعب';
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [uid]);
@@ -104,7 +110,8 @@ export class BowlingRoom extends DurableObject<Env> {
     s.q++;
     const out = { ...msg, q: s.q };
     const text = JSON.stringify(out);
-    await this.ctx.storage.put(`l:${String(s.q).padStart(8, '0')}`, text);
+    // الحالة (ومعها q) والسجل في كتابة وحدة: ما يرجع الرقم بعد إعادة تشغيل الغرفة
+    await this.ctx.storage.put({ s, [`l:${String(s.q).padStart(8, '0')}`]: text });
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(text); } catch { /* */ } }
   }
 
@@ -112,7 +119,11 @@ export class BowlingRoom extends DurableObject<Env> {
     const s = this.s!;
     if (s.phase !== 'playing') return;
     const p = s.seats[s.turn];
-    await this.ctx.storage.setAlarm(Date.now() + (p.on ? AFK_MS : DROPPED_MS));
+    // يتدحرج وصاحبه متصل: نعطيه وقت يكمل (لين الحد الأقصى) بدل ما نحسمها عنه
+    const wait = !p.on ? DROPPED_MS
+      : s.roll === 'rolling' ? Math.max(1000, Math.min(AFK_MS, (s.rollAt ?? 0) + ROLL_MAX_MS - Date.now()))
+      : AFK_MS;
+    await this.ctx.storage.setAlarm(Date.now() + wait);
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -197,7 +208,7 @@ export class BowlingRoom extends DurableObject<Env> {
     if (t === 'throw') {
       if (s.roll !== 'idle') return;
       const n = (k: string, lo: number, hi: number, d: number) => { const v = Math.round(Number(m[k])); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
-      s.roll = 'rolling'; s.lastK = 0;
+      s.roll = 'rolling'; s.lastK = 0; s.rollAt = Date.now();
       await this.relay({ t: 'throw', p: seat, a: n('a', -420, 420, 0), g: n('g', -4000, 4000, 0), w: n('w', 0, 1000, 650), s: n('s', -1000, 1000, 0) });
       await this.save();
       await this.armTurnAlarm();
@@ -249,6 +260,10 @@ export class BowlingRoom extends DurableObject<Env> {
         for (const ws of this.ctx.getWebSockets()) { try { ws.close(4000, 'closed'); } catch { /* */ } }
         await this.ctx.storage.deleteAll();
         this.s = null;
+      } else if (this.ctx.getWebSockets().length === 0) {
+        // غرفة انتظار ما فيها أحد: نمسحها
+        await this.ctx.storage.deleteAll();
+        this.s = null;
       } else await this.ctx.storage.setAlarm(Date.now() + CLEANUP_MS);
       return;
     }
@@ -260,9 +275,14 @@ export class BowlingRoom extends DurableObject<Env> {
     }
     const seat = s.turn;
     const standing = s.cards[seat].standing;
+    // صاحب الرمية متصل وما خلص الوقت الأقصى: ننتظره
+    if (s.roll === 'rolling' && s.seats[seat].on && Date.now() < (s.rollAt ?? 0) + ROLL_MAX_MS) {
+      await this.armTurnAlarm();
+      return;
+    }
     if (s.roll === 'idle') {
       // تأخر بدوره: نرمي عنه في القناة
-      s.roll = 'rolling';
+      s.roll = 'rolling'; s.rollAt = Date.now();
       await this.relay({ t: 'throw', p: seat, ...AUTO_THROW, auto: 1 });
       await this.relay({ t: 'done', p: seat, n: 0 });
     } else {

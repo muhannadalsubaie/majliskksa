@@ -131,7 +131,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!(await stub.exists())) return json({ error: 'not-found' }, 404);
       const headers = new Headers(request.headers);
       headers.set('X-Uid', me.uid);
-      headers.set('X-Name', devAuth ? me.uid.slice(0, 12) : await nameOf(me.uid).catch(() => ''));
+      // الترويسات ما تقبل إلا ASCII: نرمّز الاسم العربي
+      headers.set('X-Name', encodeURIComponent(devAuth ? me.uid.slice(0, 12) : await nameOf(me.uid).catch(() => '')));
       return stub.fetch(new Request(request, { headers }));
     }
 
