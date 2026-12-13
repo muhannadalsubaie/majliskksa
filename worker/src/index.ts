@@ -125,10 +125,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!me) return json({ error: 'unauthenticated' }, 401);
       if (await stagingDenied(me.uid)) return json({ error: 'staging' }, 403);
       const tableId = url.searchParams.get('table') ?? '';
-      const no = Number(url.searchParams.get('no'));
-      if (!/^[0-9a-f]{64}$/.test(tableId) || !Number.isInteger(no) || no < 1) return json({ error: 'not-found' }, 404);
+      const room = url.searchParams.get('room') ?? '';
+      if (!/^[0-9a-f]{64}$/.test(tableId) || !/^[0-9a-z]{4,24}$/.test(room)) return json({ error: 'not-found' }, 404);
       if (!(await env.TABLES.get(env.TABLES.idFromString(tableId)).isMember(me.uid))) return json({ error: 'not-member' }, 403);
-      const stub = env.BOWLING.get(env.BOWLING.idFromName(`t:${tableId}:${no}`));
+      const stub = env.BOWLING.get(env.BOWLING.idFromName(`t:${tableId}:${room}`));
       const headers = new Headers(request.headers);
       headers.set('X-Uid', me.uid);
       // الترويسات ما تقبل إلا ASCII: نرمّز الاسم العربي
