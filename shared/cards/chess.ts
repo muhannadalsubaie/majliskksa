@@ -35,7 +35,8 @@ export interface ChessState {
 }
 
 const FILES = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
-export const sqName = (i: number) => `${FILES[i % 8]}${Math.floor(i / 8) + 1}`;
+// «ز-1»: الشرطة تفصل الحرف عن الرقم فيوضح نطقه بقارئ الشاشة (ما ينقرأ، يعطي وقفة بس)
+export const sqName = (i: number) => `${FILES[i % 8]}-${Math.floor(i / 8) + 1}`;
 const UCI_FILES = 'abcdefgh';
 const uciSq = (i: number) => `${UCI_FILES[i % 8]}${Math.floor(i / 8) + 1}`;
 const parseSq = (s: string) => { const f = UCI_FILES.indexOf(s[0]); const r = Number(s[1]) - 1; return f < 0 || !(r >= 0 && r < 8) ? -1 : r * 8 + f; };
