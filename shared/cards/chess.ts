@@ -39,7 +39,7 @@ export const sqName = (i: number) => `${FILES[i % 8]}${Math.floor(i / 8) + 1}`;
 const UCI_FILES = 'abcdefgh';
 const uciSq = (i: number) => `${UCI_FILES[i % 8]}${Math.floor(i / 8) + 1}`;
 const parseSq = (s: string) => { const f = UCI_FILES.indexOf(s[0]); const r = Number(s[1]) - 1; return f < 0 || !(r >= 0 && r < 8) ? -1 : r * 8 + f; };
-export const PIECE_NAMES: Record<string, string> = { K: 'ملك', Q: 'وزير', R: 'طابية', B: 'فيل', N: 'حصان', P: 'جندي' };
+export const PIECE_NAMES: Record<string, string> = { K: 'ملك', Q: 'وزير', R: 'قلعة', B: 'فيل', N: 'حصان', P: 'جندي' };
 export const COLOR_NAMES = ['الأبيض', 'الأسود'];
 const colorOf = (p: Piece) => (p[0] === 'w' ? 0 : 1);
 const typeOf = (p: Piece) => p[1];
@@ -138,7 +138,7 @@ function pseudo(s: ChessState): ChessMove[] {
         }
       }
     }
-    // التبييت: الملك والطابية ما تحركوا، والمربعات بينهم فاضية، والملك مو مكشوف ولا يمر على مربع مهدد
+    // التبييت: الملك والقلعة ما تحركوا، والمربعات بينهم فاضية، والملك مو مكشوف ولا يمر على مربع مهدد
     if (t === 'K') {
       const home = me === 0 ? 4 : 60;
       const opp = (1 - me) as 0 | 1;
