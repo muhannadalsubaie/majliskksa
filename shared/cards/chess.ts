@@ -333,11 +333,11 @@ function ui(s: ChessState, mySeat: number | null, names: string[]): CardsUi {
     center: [], piles: [], hand: [], select: false,
     buttons: s.phase === 'playing' && mine !== null ? [{ id: 'resign', label: 'استسلام' }] : [],
     reads: {
-      // نفس ترتيب باقي الألعاب: فوق الدور، تحت النقاط، يسار اللي على الأرض (آخر نقلة)، يمين الباقي (القطع)
+      // فوق: الدور. تحت: آخر نقلة. من اليمين لليسار: قطع الخصم. من اليسار لليمين: قطعك
       up: status,
-      down: `النقاط: ${s.seats.map((x, i) => `${names[x]} (${COLOR_NAMES[i]}) ${taken[1 - i].reduce((a, t) => a + ({ P: 1, N: 3, B: 3, R: 5, Q: 9 } as Record<string, number>)[t], 0)}`).join('، ')}`,
-      left: s.last ? `آخر نقلة: ${s.last.text}` : 'ما فيه نقلات بعد',
-      right: `قطع ${COLOR_NAMES[0]}: ${pieceList(0)}. قطع ${COLOR_NAMES[1]}: ${pieceList(1)}`,
+      down: s.last ? `آخر نقلة: ${s.last.text}` : 'ما فيه نقلات بعد',
+      left: mine === null ? `قطع ${COLOR_NAMES[1]}: ${pieceList(1)}` : `قطع الخصم (${COLOR_NAMES[1 - mine]}): ${pieceList((1 - mine) as 0 | 1)}`,
+      right: mine === null ? `قطع ${COLOR_NAMES[0]}: ${pieceList(0)}` : `قطعك (${COLOR_NAMES[mine]}): ${pieceList(mine)}`,
     },
     chess,
   };
