@@ -94,6 +94,34 @@ describe('BowlingRoom inside a table', () => {
     expect(progress.at(-1)).toMatchObject({ totals: [10, 10], over: false });
   });
 
+  it('bots play alone: a watching phone throws for them, and the match is not stopped', async () => {
+    const { r, join, say, start, progress } = room();
+    await start([{ uid: 'b1', name: 'روبوت ١', bot: true }, { uid: 'b2', name: 'روبوت ٢', bot: true }, { uid: 'b3', name: 'روبوت ٣', bot: true }]);
+    const host = await join('host');
+    expect(host.last('start')?.you).toBe(-1);
+    expect(host.last('driver')).toMatchObject({ d: -1, u: 'host' });
+    await bowl(say, host, 0);
+    expect(host.last('result')?.p).toBe(0);
+    await bowl(say, host, 0);
+    expect(host.last('result')?.p).toBe(1);
+    // another watcher can't throw for the bots
+    const noor = await join('noor');
+    const before = noor.sent.length;
+    await say(noor, { t: 'throw', a: 0, g: 0, w: 500, s: 0 });
+    expect(noor.sent.length).toBe(before);
+    // the time passes with nobody seated: the watcher keeps it going
+    const real = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(real + 120_000);
+    await r.alarm();
+    clock.mockRestore();
+    expect(host.last('over')).toBeUndefined();
+    // the watcher leaves: the other watcher takes over
+    await say(host, { t: 'leave' });
+    expect(noor.last('driver')).toMatchObject({ u: 'noor' });
+    await bowl(say, noor, 0);
+    expect(progress.at(-1)?.totals?.length).toBe(3);
+  });
+
   it('a player who leaves the table turns into a bot that another phone throws for', async () => {
     const { r, join, say, start } = room();
     await start([{ uid: 'host', name: 'هوست' }, { uid: 'ali', name: 'علي' }]);

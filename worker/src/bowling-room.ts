@@ -49,8 +49,10 @@ export interface RoomState {
   lastK: number;
   /** متى بدأت الرمية الحالية تتدحرج */
   rollAt?: number;
-  /** الجهاز (مقعد لاعب متصل) اللي يرمي عن الروبوتات، -1 = ما فيه */
+  /** الجهاز (مقعد لاعب متصل) اللي يرمي عن الروبوتات، -1 = ما فيه، -2 = مشاهد (du) */
   driver: number;
+  /** صاحب الجهاز اللي يرمي عن الروبوتات (لاعب أو مشاهد): الروبوتات تلعب لحالها والمالك يتفرج */
+  du?: string;
   q: number;
   createdAt: number;
 }
@@ -143,7 +145,7 @@ export class BowlingRoom extends DurableObject<Env> {
     // المشاهد: you = -1 (كل الرميات تجيه من القناة)
     return {
       t: 'start', names: s.seats.map((p) => p.name), balls: s.seats.map((p) => p.ball), bots: s.seats.map((p) => (p.bot ? 1 : 0)),
-      theme: s.theme, you: this.seatOf(uid), driver: s.driver, no: s.no, over: s.phase === 'over' ? 1 : 0, q: 0,
+      theme: s.theme, you: this.seatOf(uid), uid, driver: s.driver, no: s.no, over: s.phase === 'over' ? 1 : 0, q: 0,
     };
   }
 
@@ -165,23 +167,38 @@ export class BowlingRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(text); } catch { /* */ } }
   }
 
-  /** يختار جهاز يرمي عن الروبوتات: يبقى نفسه لو متصل، وإلا أول لاعب متصل */
+  /** مشاهد متصل يقدر يرمي عن الروبوتات (لو ما فيه لاعب متصل) */
+  private watching(uid: string | undefined): boolean {
+    return !!uid && this.watcherOf(uid) >= 0;
+  }
+
+  /**
+   * يختار جهاز يرمي عن الروبوتات: يبقى نفسه لو متصل، وإلا أول لاعب متصل،
+   * وإلا مشاهد متصل (الروبوتات تلعب لحالها والمالك يتفرج)
+   */
   private async pickDriver() {
     const s = this.s!;
     if (s.phase !== 'playing' || !s.seats.some((p) => p.bot)) return;
     const ok = (i: number) => i >= 0 && !s.seats[i].bot && s.seats[i].on;
     if (ok(s.driver)) return;
     const next = s.seats.findIndex((_, i) => ok(i));
-    if (next === s.driver) return;
-    s.driver = next;
-    await this.relay({ t: 'driver', p: Math.max(0, next), d: next });
+    let driver = next, du = next >= 0 ? s.seats[next].uid : '';
+    if (next < 0) {
+      // ما فيه لاعب متصل: نفس المشاهد لو باقي، وإلا أول مشاهد
+      const w = s.driver === -2 && this.watching(s.du) ? s.du! : (s.watchers ?? [])[0]?.uid;
+      if (w) { driver = -2; du = w; } else { driver = -1; du = ''; }
+    }
+    if (driver === s.driver && du === (s.du ?? '')) return;
+    s.driver = driver; s.du = du;
+    // d = المقعد (القديم يقارنه بمقعده)، u = صاحب الجهاز (الجديد يقارنه بنفسه، والمشاهد كذلك)
+    await this.relay({ t: 'driver', p: Math.max(0, next), d: next, u: du });
   }
 
   /** صاحب الدور حاضر؟ (الروبوت حاضر لو فيه جهاز يرمي عنه) */
   private present(seat: number): boolean {
     const s = this.s!;
     const p = s.seats[seat];
-    return p.bot ? s.driver >= 0 : p.on;
+    return p.bot ? s.driver >= 0 || (s.driver === -2 && this.watching(s.du)) : p.on;
   }
 
   private async armTurnAlarm() {
@@ -228,6 +245,8 @@ export class BowlingRoom extends DurableObject<Env> {
         }
         await this.save();
         await this.catchUp(ws, me.uid, since);
+        // الروبوتات لحالها: المشاهد يرمي عنها
+        if (s.phase === 'playing' && s.driver === -1) { await this.pickDriver(); await this.armTurnAlarm(); }
         return;
       }
       const p = s.seats[seat];
@@ -245,13 +264,16 @@ export class BowlingRoom extends DurableObject<Env> {
     }
 
     if (seat < 0) {
-      // المشاهد: يقدر يطلع بس
       const w = this.watcherOf(me.uid);
       if (t === 'leave' && w >= 0) {
         s.watchers!.splice(w, 1);
         await this.save();
         ws.close(1000, 'left');
+        if (s.du === me.uid) { await this.pickDriver(); await this.armTurnAlarm(); }
+        return;
       }
+      // المشاهد اللي يرمي عن الروبوتات (ما فيه لاعب متصل)
+      if (s.phase === 'playing' && s.driver === -2 && s.du === me.uid && w >= 0 && s.seats[s.turn].bot) await this.play(t, m, s.turn);
       return;
     }
 
@@ -268,6 +290,12 @@ export class BowlingRoom extends DurableObject<Env> {
     // يرمي عن نفسه، أو عن الروبوت لو هو الجهاز اللي يرمي عن الروبوتات
     const actor = seat === s.turn ? seat : s.seats[s.turn].bot && seat === s.driver ? s.turn : -1;
     if (actor < 0) return;
+    await this.play(t, m, actor);
+  }
+
+  /** رسالة رمية من صاحب الدور (أو الجهاز اللي يرمي عن الروبوت) */
+  private async play(t: string, m: Record<string, unknown>, actor: number) {
+    const s = this.s!;
     if (t === 'throw') {
       if (s.roll !== 'idle') return;
       const n = (k: string, lo: number, hi: number, d: number) => { const v = Math.round(Number(m[k])); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -334,7 +362,7 @@ export class BowlingRoom extends DurableObject<Env> {
       return;
     }
     // ما أحد من اللاعبين متصل أبد (بعد وقت البداية): نوقف المباراة وترجع الطاولة للانتظار
-    if (s.seats.every((p) => p.bot || !p.on) && Date.now() >= s.createdAt + START_GRACE_MS) {
+    if (s.seats.every((p) => p.bot || !p.on) && !(s.driver === -2 && this.watching(s.du)) && Date.now() >= s.createdAt + START_GRACE_MS) {
       s.phase = 'over'; await this.save();
       await this.relay({ t: 'over', p: 0, aborted: 1 });
       await this.ctx.storage.setAlarm(Date.now() + CLEANUP_MS);
@@ -375,6 +403,7 @@ export class BowlingRoom extends DurableObject<Env> {
       // مشاهد طلع: يرجع لو اتصل من جديد
       const w = this.watcherOf(me.uid);
       if (w >= 0) { s.watchers!.splice(w, 1); await this.save(); }
+      if (s.du === me.uid && s.phase === 'playing') { await this.pickDriver(); await this.armTurnAlarm(); }
       return;
     }
     if (!s.seats[seat].on) return;
