@@ -211,7 +211,8 @@ function doMove(s: ChessState, m: ChessMove, names: string[]): ApplyResult<Chess
   const text = describe(s, m, after);
   after = { ...after, seen, last: { from: m.from, to: m.to, text }, log: [...s.log, `${COLOR_NAMES[s.side]}: ${text}`].slice(-300) };
   const who = names[s.seats[s.side]];
-  const events = [`${who}: ${text}`];
+  // للكل (وقارئ الشاشة يقرأها): «فيصل حرّك حصان من ز1 إلى و3»، والتبييت «فيصل سوّى تبييت قصير»
+  const events = [`${who} ${m.castle ? 'سوّى' : 'حرّك'} ${text}`];
   const moves = legalMoves(after);
   let result: ChessState['result'] = null;
   if (!moves.length) result = inCheck(after) ? { winner: s.side, reason: 'كش مات' } : { winner: null, reason: 'تعادل بالجمود (ما عنده نقلة وهو مو مكشوف)' };
