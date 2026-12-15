@@ -40,12 +40,15 @@ on:
       staging_only:
         description: ينشر الخادم التجريبي بس ويترك الأساسي مثل ما هو (yes)
         default: ''
+      public_guide_on:
+        description: ينشر دليل الاستخدام بس على الخادم الأساسي فوق هالنسخة (رقم commit المنشورة على الأساسي)، والكود والتجريبي ما يتغيرون
+        default: ''
 
 concurrency: worker-deploy
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_dispatch' || (inputs.tail_minutes == '' && inputs.grant_gift == '' && inputs.rename_from == '' && inputs.rig_aces == '' && inputs.probe_seconds == '')
+    if: github.event_name != 'workflow_dispatch' || (inputs.tail_minutes == '' && inputs.grant_gift == '' && inputs.rename_from == '' && inputs.rig_aces == '' && inputs.probe_seconds == '' && inputs.public_guide_on == '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -145,6 +148,42 @@ jobs:
           curl -s -o /dev/null -w "staging /me/features without login: %{http_code}\n" https://majlisk-api-staging.majlisk.workers.dev/api/me/features
           curl -s https://majlisk-api.majlisk.workers.dev/api/health; echo
           curl -s -X POST -H "Content-Type: application/json" --data '{"username":"test_check"}' https://majlisk-api.majlisk.workers.dev/api/username/available; echo
+
+
+  # دليل الاستخدام بس على الخادم الأساسي: نفس الكود المنشور هناك (public_guide_on) ومعه guide.html من هالفرع
+  public-guide:
+    if: github.event_name == 'workflow_dispatch' && inputs.public_guide_on != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.public_guide_on }}
+      - name: Take the guide from this branch
+        run: |
+          git fetch --depth=1 origin ${{ github.sha }}
+          git checkout FETCH_HEAD -- worker/site/guide.html
+          git status --short
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install deps
+        run: npm ci && npm ci --prefix worker
+      - name: Tests
+        run: npm test
+      - name: Deploy (public server only)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: worker
+          secrets: |
+            FIREBASE_SERVICE_ACCOUNT
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Check
+        run: |
+          sleep 5
+          curl -s https://majlisk-api.majlisk.workers.dev/api/health; echo
+          curl -sL https://majlisk-api.majlisk.workers.dev/guide.html | grep -c "فكرة اللعبة"
 
   tail:
     if: github.event_name == 'workflow_dispatch' && inputs.tail_minutes != ''
