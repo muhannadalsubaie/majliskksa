@@ -162,6 +162,7 @@ jobs:
         run: |
           git fetch --depth=1 origin ${{ github.sha }}
           git checkout FETCH_HEAD -- worker/site/guide.html
+          for g in baloot tarneeb trix konkan shayeb domino ludo jackaroo; do git checkout FETCH_HEAD -- worker/site/howto/$g.html; done
           git status --short
       - uses: actions/setup-node@v4
         with:
@@ -183,7 +184,8 @@ jobs:
         run: |
           sleep 5
           curl -s https://majlisk-api.majlisk.workers.dev/api/health; echo
-          curl -sL https://majlisk-api.majlisk.workers.dev/guide.html | grep -c "فكرة اللعبة"
+          curl -sL https://majlisk-api.majlisk.workers.dev/guide.html | grep -c "كيفية اللعب"
+          curl -sL https://majlisk-api.majlisk.workers.dev/howto/baloot.html | grep -c "فكرة اللعبة"
 
   tail:
     if: github.event_name == 'workflow_dispatch' && inputs.tail_minutes != ''
