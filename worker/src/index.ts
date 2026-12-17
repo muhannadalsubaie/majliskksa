@@ -877,7 +877,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const code = (e as Error).message;
         console.error('voice', code);
         // آخر خطأ صوتي (بلا بيانات مستخدم) للتشخيص عبر /api/voice-status
-        if (code.startsWith('realtime:')) {
+        // وأخطاء الانضمام كلها (حتى رموز الخادم): عشان رمز الخطأ اللي يطلع للاعب نلقاه هنا بوقته
+        if (code.startsWith('realtime:') || b.op === 'session') {
           await env.HUBS.get(env.HUBS.idFromName('__voice__')).setNote(`${new Date().toISOString()} ${b.op} ${code}`).catch(() => {});
         }
         return json({ error: code.startsWith('realtime:') ? 'voice-failed' : code }, 400);

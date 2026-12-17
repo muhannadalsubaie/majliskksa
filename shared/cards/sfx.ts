@@ -181,9 +181,9 @@ function scopa(b: ScopaState | null, a: ScopaState): { keys: string[]; win?: num
   else if (b.seats.every((x) => b.hands[x].length <= 1) && a.seats.some((x) => a.hands[x].length === 3)) keys.push('sc-deal@0.6');
   if (b && a.last && a.last !== b.last && a.last.cards) {
     if (a.last.text.startsWith('أكل')) {
-      keys.push('sc-capture');
+      // سكوبا: صوتها بروحه بدل صوت الأكل (ما يشتغلون مع بعض)
+      keys.push(a.last.scopa ? 'sc-scopa' : 'sc-capture');
       if (a.last.cards.some((c) => c.r === '7' && c.s === 'D')) keys.push('sc-settebello@0.3');
-      if (a.last.scopa) keys.push('sc-scopa@0.4');
     } else keys.push('sc-play');
   }
   if (b && (a.phase === 'dealOver' || a.phase === 'over') && b.phase !== a.phase) keys.push('sc-score@0.8');

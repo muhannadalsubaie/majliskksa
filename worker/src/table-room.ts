@@ -58,7 +58,7 @@ type ClientMessage =
   | { type: 'stop' }
   /** المالك يغيّر لعبة الطاولة (ينتقل الكل للعبة الجديدة) */
   | { type: 'changeGame'; kind: string; variant?: string }
-  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number; level?: number }
+  | { type: 'setOptions'; teams?: boolean; complex?: boolean; target?: number; level?: number; key?: string; value?: unknown }
   | { type: 'kick'; uid: string }
   | { type: 'ban'; uid: string }
   | { type: 'voiceBlock'; uid: string; blocked: boolean }
