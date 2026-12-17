@@ -33,11 +33,9 @@ export interface ChessState {
   /** مستوى الروبوت 1-3 */
   level: number;
 }
-
-const FILES = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
-// «ز-1»: الشرطة تفصل الحرف عن الرقم فيوضح نطقه بقارئ الشاشة (ما ينقرأ، يعطي وقفة بس)
-// الفاصلة: وقفة بين الحرف والرقم (قارئ الشاشة ما يقرأها، الشرطة كان يقرأها «سالب»)
-export const sqName = (i: number) => `${FILES[i % 8]}، ${Math.floor(i / 8) + 1}`;
+// قارئ الشاشة يقرأ الحرف لحاله غلط، فنكتب اسمه: «باء 1» بدل «ب 1»
+const FILE_NAMES = ['ألف', 'باء', 'جيم', 'دال', 'هاء', 'واو', 'زاي', 'حاء'];
+export const sqName = (i: number) => `${FILE_NAMES[i % 8]} ${Math.floor(i / 8) + 1}`;
 const UCI_FILES = 'abcdefgh';
 const uciSq = (i: number) => `${UCI_FILES[i % 8]}${Math.floor(i / 8) + 1}`;
 const parseSq = (s: string) => { const f = UCI_FILES.indexOf(s[0]); const r = Number(s[1]) - 1; return f < 0 || !(r >= 0 && r < 8) ? -1 : r * 8 + f; };
