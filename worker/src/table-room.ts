@@ -17,6 +17,7 @@ import {
   awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
+import { optText, setOpt } from '../../shared/gameopts';
 import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
@@ -1380,10 +1381,10 @@ export class TableRoom extends DurableObject<Env> {
         // خيارات اللعبة من صفحة المقاعد (المالك، وقبل ما تبدأ اللعبة)
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
-        const next = setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
+        const next = typeof msg.key === 'string' ? setOpt(t, msg.key, msg.value) : setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
         if (next === t) break;
         await this.save(next);
-        this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant)}${next.kind === 'domino' && gameOptions(next).target !== gameOptions(t).target ? `، نهاية المباراة: ${gameOptions(next).target}` : ''}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
+        this.broadcast([`اللعبة: ${gameTitle(kindOf(next), next.variant)}${optText(next) ? `، ${optText(next)}` : ''}${next.kind === 'domino' && gameOptions(next).target !== gameOptions(t).target ? `، نهاية المباراة: ${gameOptions(next).target}` : ''}${next.kind === 'domino' && t.dominoTeams !== next.dominoTeams ? (next.dominoTeams === false ? '، فردي' : '، فرق') : ''}`]);
         // الكنكان صار فرق: اللي بعد المقعد الرابع قاموا
         const moved = t.seats.filter((m, i) => m && !next.seats[i]).map((m) => m!.username);
         if (moved.length) this.broadcast([`الفرق أربعة لاعبين: ${moved.join(' و')} ${moved.length === 1 ? 'صار مشاهد' : 'صاروا مشاهدين'}`]);

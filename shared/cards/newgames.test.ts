@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { seededRng } from '../baloot/testing';
 import type { CardEngine } from './types';
 import { lonoEngine, lonoLegal, newLono, type LonoState } from './lono';
+import { n99Engine, n99After, bidOf, type N99Count } from './n99';
+import { farkleEngine, farkleScore } from './farkle';
+import { scopaEngine, captures, newScopa } from './scopa';
+import { cardsFx } from './sfx';
+import type { Card } from './deck';
 
 const names = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
 
@@ -22,7 +27,9 @@ export function simulate<S>(e: CardEngine<S>, seats: number[], opts: Record<stri
     }
     const a = e.bot(s, who, rng);
     expect(a, `step ${steps}`).not.toBeNull();
+    const before = s;
     s = e.apply(s, who, a!, rng, names).state;
+    cardsFx(e.kind, before, s, a, who);
     for (const x of [...seats, null]) e.ui(s, x, names);
   }
   return { state: s, steps };
@@ -72,4 +79,77 @@ describe('لونو', () => {
       expect(r.state.winner).not.toBeNull();
     });
   }
+});
+
+describe('99 مجلسك', () => {
+  const c = (r: Card['r']): Card => ({ id: 0, r, s: 'S' });
+  it('القيم', () => {
+    expect(n99After(50, c('K'))).toBe(99);
+    expect(n99After(5, c('10'))).toBe(0);
+    expect(n99After(50, c('4'))).toBe(50);
+    expect(n99After(50, c('9'))).toBe(50);
+    expect(n99After(50, c('A'), 11)).toBe(61);
+    expect(n99After(50, c('Q'))).toBe(60);
+  });
+  it('مباريات كاملة (العدّ)', () => {
+    for (const [n, seed] of [[2, 1], [3, 2], [6, 3]] as const) {
+      const { state } = simulate(n99Engine, [...Array(n).keys()], { lives: 2 }, seed);
+      const s = state as N99Count;
+      expect(s.phase).toBe('over');
+      expect(s.seats.filter((x) => s.lives[x] > 0).length).toBe(1);
+    }
+  });
+  it('التوقع من النقش', () => {
+    expect(bidOf([{ id: 1, r: 'A', s: 'C' }, { id: 2, r: '6', s: 'H' }, { id: 3, r: '7', s: 'D' }])).toBe(5);
+  });
+  it('مباريات كاملة (الأكلات)', () => {
+    for (const seed of [4, 5]) {
+      const { state } = simulate(n99Engine, [0, 1, 2], { tricks: true }, seed);
+      expect(n99Engine.over(state)).toBe(true);
+    }
+  });
+});
+
+describe('فاركل', () => {
+  it('النقاط', () => {
+    expect(farkleScore([1])).toBe(100);
+    expect(farkleScore([5, 5])).toBe(100);
+    expect(farkleScore([2, 2, 2])).toBe(200);
+    expect(farkleScore([1, 1, 1])).toBe(1000);
+    expect(farkleScore([1, 2, 3, 4, 5, 6])).toBe(1500);
+    expect(farkleScore([2, 2, 3, 3, 4, 4])).toBe(1500);
+    expect(farkleScore([3, 3, 3, 4, 4, 4])).toBe(2500);
+    expect(farkleScore([6, 6, 6, 6, 6, 6])).toBe(3000);
+    expect(farkleScore([2, 2, 2, 2, 3, 3])).toBe(1500);
+    expect(farkleScore([2, 3])).toBeNull();
+    expect(farkleScore([1, 2])).toBeNull();
+  });
+  it('مباريات كاملة', () => {
+    for (const [n, seed] of [[2, 1], [4, 2], [6, 3]] as const) {
+      const { state } = simulate(farkleEngine, [...Array(n).keys()], { target: 3000, entry: 500, three: true }, seed);
+      expect(farkleEngine.over(state)).toBe(true);
+    }
+  });
+});
+
+describe('سكوبا', () => {
+  it('المفردة أولى في سكوبا', () => {
+    const s = { spanish: false, ground: [{ id: 1, r: '3', s: 'S' }, { id: 2, r: '2', s: 'H' }, { id: 3, r: '5', s: 'C' }] as Card[] };
+    expect(captures(s, { id: 9, r: '5', s: 'D' })).toEqual([[2]]);
+  });
+  it('الإسبانية مجموع 15', () => {
+    const s = { spanish: true, ground: [{ id: 1, r: '3', s: 'S' }, { id: 2, r: 'K', s: 'H' }, { id: 3, r: '5', s: 'C' }] as Card[] };
+    expect(captures(s, { id: 9, r: '2', s: 'D' })).toEqual([[1, 0].sort()]);
+  });
+  it('40 ورقة', () => {
+    const s = newScopa(seededRng(3), [0, 1]);
+    const all = s.deck.length + s.ground.length + Object.values(s.hands).reduce((a, h) => a + h.length, 0) + s.taken.flat().length;
+    expect(all).toBe(40);
+  });
+  it('مباريات كاملة', () => {
+    for (const [n, opts, seed] of [[2, {}, 1], [3, {}, 2], [4, { teams: true }, 3], [2, { spanish: true }, 4], [4, { spanish: true, teams: true, doubles: true }, 5], [3, { spanish: true }, 6]] as const) {
+      const { state } = simulate(scopaEngine, [...Array(n).keys()], opts, seed);
+      expect(scopaEngine.over(state)).toBe(true);
+    }
+  });
 });

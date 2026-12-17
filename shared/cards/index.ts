@@ -7,6 +7,9 @@ import { trixEngine } from './trix';
 import { konkanEngine } from './konkan';
 import { chessEngine } from './chess';
 import { lonoEngine } from './lono';
+import { n99Engine } from './n99';
+import { farkleEngine } from './farkle';
+import { scopaEngine } from './scopa';
 
 export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
   tarneeb: tarneebEngine as CardEngine<unknown>,
@@ -15,6 +18,9 @@ export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
   shayeb: shayebEngine as CardEngine<unknown>,
   chess: chessEngine as CardEngine<unknown>,
   lono: lonoEngine as CardEngine<unknown>,
+  n99: n99Engine as CardEngine<unknown>,
+  farkle: farkleEngine as CardEngine<unknown>,
+  scopa: scopaEngine as CardEngine<unknown>,
 };
 export const CARD_KINDS = Object.keys(CARD_ENGINES) as CardGameKind[];
 export const isCardKind = (k: string): k is CardGameKind => k in CARD_ENGINES;

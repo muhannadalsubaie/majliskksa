@@ -13,7 +13,7 @@ function bowlingTable() {
 
 describe('bowling tables', () => {
   it('is a staging-only kind, not a beta game', () => {
-    expect(STAGING_KINDS).toEqual(['bowling', 'chess']);
+    expect(STAGING_KINDS).toEqual(['bowling', 'chess', 'lono', 'n99', 'farkle', 'scopa']);
     expect(BETA_KINDS).not.toContain('bowling');
     expect(BETA_KINDS).not.toContain('chess');
   });

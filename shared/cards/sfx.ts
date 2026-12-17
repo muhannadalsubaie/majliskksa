@@ -8,6 +8,11 @@ import type { TrixState } from './trix';
 import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
 import type { ShayebState } from './shayeb';
 import type { ChessState } from './chess';
+import type { LonoState } from './lono';
+import type { N99State } from './n99';
+import type { FarkleState } from './farkle';
+import { type ScopaState, scopaValue } from './scopa';
+import { farkleScore } from './farkle';
 
 /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
 export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
@@ -101,10 +106,91 @@ function chess(b: ChessState | null, a: ChessState): { keys: string[]; win?: num
   if (!b) keys.push('c-shuffle');
   if (b && a.last && a.last !== b.last) {
     const cap = b.board[a.last.to] !== null || a.last.text.includes('ياخذ');
-    keys.push(a.last.text.startsWith('تبييت') ? 'c-row' : cap ? 'c-collect' : 'c-card');
-    if (a.last.text.includes('كش')) keys.push('c-trump@0.2');
+    const promo = a.last.text.includes('ترقية') || a.last.text.includes('يترقى');
+    keys.push(a.last.text.startsWith('تبييت') ? 'ch-castle' : promo ? 'ch-promote' : cap ? 'ch-capture' : 'ch-move');
+    if (a.last.text.includes('كش مات')) keys.push('ch-mate@0.2');
+    else if (a.last.text.includes('كش')) keys.push('ch-check@0.2');
   }
   if (b && a.phase === 'over' && b.phase !== 'over' && a.result) return { keys, win: a.result.winner === null ? [] : [a.seats[a.result.winner]] };
+  return { keys };
+}
+
+// ───── الألعاب الجديدة (أصوات اختارها صاحب التطبيق) ─────
+function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys: string[]; win?: number[] } {
+  const keys: string[] = [];
+  if (!b || a.round !== b.round) keys.push(...DEAL);
+  if (b && act) {
+    if (act.op === 'card') {
+      const c = b.hands[b.turn]?.find((x) => x.id === act.id);
+      keys.push(c?.v === 'skip' ? 'lono-skip' : c?.v === 'rev' ? 'lono-reverse' : c?.v === 'd2' || c?.v === 'w4' ? 'lono-penalty' : c?.v === 'wild' ? 'lono-wild' : 'lono-play');
+    } else if (act.id === 'draw' || act.id === 'accept') keys.push(a.penalty === 0 && b.penalty > 0 ? 'lono-penalty' : 'lono-draw');
+    else if (act.id.startsWith('color:')) keys.push('lono-wild');
+    else if (act.id === 'challenge') keys.push('lono-challenge');
+    else if (act.id === 'lono') keys.push('lono-call');
+    else if (act.id === 'catch') keys.push('lono-caught');
+  }
+  if (b && a.phase === 'roundOver' && b.phase !== 'roundOver') keys.push('c-round@0.8');
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) {
+    const team = a.seats.indexOf(a.winner) % 2;
+    return { keys, win: a.teams ? a.seats.filter((x) => a.seats.indexOf(x) % 2 === team) : [a.winner] };
+  }
+  return { keys };
+}
+
+function n99(b: N99State | null, a: N99State, act: CardAction | null): { keys: string[]; win?: number[] } {
+  const keys: string[] = [];
+  if (!b || a.round !== b.round) keys.push(...DEAL);
+  if (a.mode === 'count' && (!b || b.mode === 'count')) {
+    const bb = b as typeof a | null;
+    if (bb && act && a.pile.length > bb.pile.length) {
+      const c = a.pile[a.pile.length - 1];
+      keys.push(c.r === 'K' ? 'n99-king' : c.r === '9' ? 'n99-pass' : c.r === '10' ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : 'n99-play');
+      if (a.total >= 90 && a.total < 99 && c.r !== 'K') keys.push('n99-danger@0.3');
+    }
+    if (bb && a.phase === 'roundOver' && bb.phase === 'bust') keys.push('n99-bust');
+    if (bb && bb.phase === 'bust' && (a.phase === 'roundOver' || a.phase === 'over') && a.bust !== null && a.lives[a.bust] === 0) keys.push('n99-out@0.5');
+  } else if (a.mode === 'tricks' && b && b.mode === 'tricks') {
+    if (act?.op === 'button') keys.push(act.id === 'bid' ? 'c-bid' : 'c-trump');
+    if (act?.op === 'card') keys.push('c-card');
+    if (a.lastTrick !== b.lastTrick && a.lastTrick) keys.push('c-collect');
+    if (a.phase === 'roundOver' && b.phase !== 'roundOver') keys.push('c-round@0.8');
+  }
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: [a.winner] };
+  return { keys };
+}
+
+function farkle(b: FarkleState | null, a: FarkleState, act: CardAction | null): { keys: string[]; win?: number[] } {
+  const keys: string[] = [];
+  if (!b) return { keys };
+  if (act?.op === 'button' && act.id.startsWith('die:')) keys.push('fk-select');
+  if (a.rolls > b.rolls || (a.turn === b.turn && a.rolls === 1 && b.phase === 'roll')) {
+    keys.push('fk-roll');
+    if (a.phase === 'farkled') keys.push('fk-farkle@0.9');
+    else if (a.hot) keys.push('fk-hot@0.9');
+    else if ((farkleScore(a.dice) ?? 0) >= 1000 && a.dice.length >= 3) keys.push('fk-combo@0.9');
+  }
+  if (a.last !== b.last && a.last?.text.startsWith('حفظ')) keys.push(a.last.text.includes('ودخل') ? 'fk-entry' : 'fk-bank');
+  if (a.finalBy !== null && b.finalBy === null) keys.push('fk-final@0.5');
+  if (a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: [a.winner] };
+  return { keys };
+}
+
+function scopa(b: ScopaState | null, a: ScopaState): { keys: string[]; win?: number[] } {
+  const keys: string[] = [];
+  if (!b || a.deal !== b.deal) keys.push('c-shuffle', 'sc-deal@1.2');
+  else if (b.seats.every((x) => b.hands[x].length <= 1) && a.seats.some((x) => a.hands[x].length === 3)) keys.push('sc-deal@0.6');
+  if (b && a.last && a.last !== b.last && a.last.cards) {
+    if (a.last.text.startsWith('أكل')) {
+      keys.push('sc-capture');
+      if (a.last.cards.some((c) => c.r === '7' && c.s === 'D')) keys.push('sc-settebello@0.3');
+      if (a.last.scopa) keys.push('sc-scopa@0.4');
+    } else keys.push('sc-play');
+  }
+  if (b && (a.phase === 'dealOver' || a.phase === 'over') && b.phase !== a.phase) keys.push('sc-score@0.8');
+  if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) {
+    return { keys, win: a.teams ? a.seats.filter((x) => a.seats.indexOf(x) % 2 === a.winner) : [a.seats[a.winner]] };
+  }
+  void scopaValue;
   return { keys };
 }
 
@@ -117,6 +203,10 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     case 'konkan': r = konkan(before as KonkanState | null, after as KonkanState, act, seat); break;
     case 'shayeb': r = shayeb(before as ShayebState | null, after as ShayebState); break;
     case 'chess': r = chess(before as ChessState | null, after as ChessState); break;
+    case 'lono': r = lono(before as LonoState | null, after as LonoState, act); break;
+    case 'n99': r = n99(before as N99State | null, after as N99State, act); break;
+    case 'farkle': r = farkle(before as FarkleState | null, after as FarkleState, act); break;
+    case 'scopa': r = scopa(before as ScopaState | null, after as ScopaState); break;
     default: return prev;
   }
   if (!r.keys.length && !r.win) return prev;

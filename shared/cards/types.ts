@@ -39,6 +39,18 @@ export interface CardsBoard {
   draw?: { seat: number; name: string; count: number };
   /** لونو: اللون المطلوب والاتجاه والعقوبة المتجمعة */
   lono?: { color: string; dir: 1 | -1; penalty: number };
+  /** 99 مجلسك (العدّ): المجموع والاتجاه وعدد الأرواح في البداية */
+  total?: { value: number; dir: 1 | -1; lives: number };
+  /** فاركل: نرد اللي عليه الدور (فاضي = ما رمى)، المحدد، اللي يجيب نقاط، والمحفوظ في هالدور */
+  dice?: {
+    seat: number; name: string; values: number[]; held: boolean[]; scoring: boolean[]; kept: number[];
+    turnPts: number; sel: number; can: boolean; farkle: boolean; hot: boolean; rolls: number; labels: string[];
+  };
+  /** سكوبا: أوراق الأرض، واللي تقدر تاكلها الحين (وقت الاختيار)، والمأكول لكل جهة */
+  ground?: CardFace[];
+  groundSel?: number[];
+  taken?: { name: string; count: number; scopas: number; text: string }[];
+  lastCap?: { seat: number; scopa: boolean };
   /** كل اللوحة بجملة وحدة لقارئ الشاشة */
   read: string;
 }

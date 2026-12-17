@@ -17,6 +17,7 @@ import { type LudoAction, type LudoState, DEFAULT_RULES as LUDO_SOLO, TEAM_RULES
 import { ludoBotAction } from './ludo/bot';
 import { COLOR_NAMES, moveAnnouncement as ludoMoveText, rollName } from './ludo/labels';
 import { type CardAction, CARD_ENGINES, CARD_NAMES, isCardKind } from './cards';
+import { newGameOpts } from './gameopts';
 import { cardsFx } from './cards/sfx';
 import type { CardGameKind } from './cards/types';
 
@@ -25,15 +26,16 @@ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'bowling' | C
  * ألعاب الخادم التجريبي بس (ما تنشأ ولا تنختار في الخادم الأساسي أبداً): البولينج.
  * اللعب نفسه (الرميات) في غرفة البولينج (worker/src/bowling-room.ts)، والطاولة تحفظ بس رقم المباراة والنتيجة.
  */
-export const STAGING_KINDS: GameKind[] = ['bowling', 'chess'];
+export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'farkle', 'scopa'];
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
-export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams';
+export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams' | 'tricks' | 'spanish';
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', bowling: 'بولينج', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
+  kind === 'n99' && variant === 'tricks' ? '99 الأكلات' : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
     : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
     : '');
@@ -43,6 +45,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], bowling: ['classic'],
   tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], chess: ['classic'],
+  lono: ['classic', 'teams'], n99: ['classic', 'tricks'], farkle: ['classic'], scopa: ['classic', 'spanish'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
@@ -67,7 +70,7 @@ export function startOther(t: TableData, rng: Rng): { table: TableData; events: 
   const kind = kindOf(t);
   if (isCardKind(kind)) {
     const seats = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel });
+    const r = CARD_ENGINES[kind].newGame(rng, seats, names(t), newGameOpts(t));
     return { table: { ...t, cards: { game: kind, state: r.state, fx: cardsFx(kind, null, r.state, null, -1, t.cards?.fx) }, domino: null, jackaroo: null, ludo: null, game: null }, events: r.events };
   }
   if (kindOf(t) === 'domino') {

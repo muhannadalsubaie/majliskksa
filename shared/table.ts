@@ -16,6 +16,7 @@ import { human } from './botPace';
 import { type TurnClock, clockView } from './turnClock';
 import { type DominoUi, type JackarooUi, type LudoUi, dominoUi, jackarooUi, ludoUi } from './gameUi';
 import { type CardsFx, type CardsTable, type CardsUi, CARD_ENGINES, isCardKind } from './cards';
+import { type OptControl, optControls, optCounts } from './gameopts';
 
 /** أسماء المقاعد (للنصوص) */
 const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
@@ -108,6 +109,8 @@ export interface TableData {
   konkanTarget?: number;
   /** الشطرنج: مستوى الروبوت (1 سهل، 2 متوسط، 3 صعب) */
   chessLevel?: number;
+  /** خيارات الألعاب الجديدة (لونو، 99، فاركل، سكوبا) */
+  gopts?: Record<string, number | boolean>;
   dominoTeams?: boolean;
   domino?: DominoState | null;
   jackaroo?: JackarooState | null;
@@ -245,7 +248,7 @@ export function withoutVoice(t: TableData, uid: string): TableData {
 }
 
 /** عدد المقاعد: الكنكان والشايب حتى 7 لاعبين، والباقي 4 */
-export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : kind === 'chess' ? 2 : 4);
+export const seatCount = (kind?: GameKind | null) => (kind === 'konkan' || kind === 'shayeb' ? 7 : kind === 'lono' || kind === 'n99' || kind === 'farkle' ? 6 : kind === 'chess' ? 2 : 4);
 export const emptySeats = (kind?: GameKind | null): (Member | null)[] => Array.from({ length: seatCount(kind) }, () => null);
 
 export function newTable(
@@ -561,6 +564,8 @@ export function allowedPlayers(t: TableData): number[] {
   if (kind === 'jackaroo') return [2, 3, 4];
   // البولينج: من 2 إلى 4، كل واحد لنفسه
   if (kind === 'bowling') return [2, 3, 4];
+  const oc = optCounts(t);
+  if (oc) return oc;
   if (isCardKind(kind)) return CARD_ENGINES[kind].counts;
   return [4];
 }
@@ -620,7 +625,7 @@ export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): 
   return {
     ...resizeSeats(t, seatCount(kind)), kind, variant,
     game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {}, hold: undefined,
-    dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined,
+    dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined, gopts: undefined,
   };
 }
 
@@ -1146,6 +1151,8 @@ export interface TableView {
   variant: GameVariant;
   /** خيارات اللعبة (لصفحة المقاعد): فرق، كمبلكس، هدف الدومينو */
   options: { teams: boolean; complex: boolean; target: number; twos: boolean; level: number };
+  /** أدوات خيارات الألعاب الجديدة (التطبيق يرسمها كما هي) */
+  optControls: OptControl[];
   /** اسم مالك الطاولة (يتحدث مع تغيّر المالك) */
   ownerName: string;
   /** اسم الطاولة (للمشترك)، فاضي = بدون اسم */
@@ -1281,6 +1288,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     kind: t.kind ?? 'baloot',
     variant: t.variant ?? 'classic',
     options: gameOptions(t),
+    optControls: optControls(t),
     ownerName: memberName(t, t.ownerUid) ?? '',
     title: t.title ?? '',
     domino: t.domino ? dominoViewFor(t.domino, mySeat) : null,
