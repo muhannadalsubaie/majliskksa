@@ -47,17 +47,17 @@ export interface LonoState {
 
 const COLORS: Exclude<LonoColor, 'W'>[] = ['R', 'Y', 'G', 'B'];
 const COLOR_NAME: Record<LonoColor, string> = { R: 'أحمر', Y: 'أصفر', G: 'أخضر', B: 'أزرق', W: '' };
-const COLOR_FEM: Record<LonoColor, string> = { R: 'حمراء', Y: 'صفراء', G: 'خضراء', B: 'زرقاء', W: '' };
 export const lonoColorName = (c: LonoColor) => COLOR_NAME[c];
 
 export function lonoLabel(c: Pick<LonoCard, 'c' | 'v'>): string {
-  if (c.v === 'wild') return 'بطاقة تغيير اللون';
-  if (c.v === 'w4') return 'بطاقة تغيير اللون واسحب 4';
-  const k = `بطاقة ${COLOR_FEM[c.c]}`;
-  if (c.v === 'skip') return `${k} تخطي`;
-  if (c.v === 'rev') return `${k} عكس`;
-  if (c.v === 'd2') return `${k} اسحب 2`;
-  return `${k} رقم ${c.v}`;
+  // مختصر: «9 أخضر»، «تخطي أحمر»، «اسحب 2 أصفر»
+  if (c.v === 'wild') return 'تغيير اللون';
+  if (c.v === 'w4') return 'اسحب 4 وغير اللون';
+  const k = COLOR_NAME[c.c];
+  if (c.v === 'skip') return `تخطي ${k}`;
+  if (c.v === 'rev') return `عكس ${k}`;
+  if (c.v === 'd2') return `اسحب 2 ${k}`;
+  return `${c.v} ${k}`;
 }
 export const lonoPoints = (c: LonoCard) => (c.v === 'wild' || c.v === 'w4' ? 50 : c.v === 'skip' || c.v === 'rev' || c.v === 'd2' ? 20 : Number(c.v));
 
@@ -171,9 +171,9 @@ function afterPlay(s: LonoState, seat: number, c: LonoCard): LonoState {
 }
 
 export function lonoPlay(s: LonoState, seat: number, id: number): LonoState {
-  if (s.phase !== 'play' && s.phase !== 'drawn') fail('ما تقدر ترمي الحين');
+  if (s.phase !== 'play' && s.phase !== 'drawn') fail('ما تقدر تلعب الحين');
   if (s.turn !== seat) fail('ليس دورك');
-  if (s.phase === 'drawn' && id !== s.drawn) fail('ترمي الورقة اللي سحبتها أو تمرّر');
+  if (s.phase === 'drawn' && id !== s.drawn) fail('تلعب الورقة اللي سحبتها أو تمرّر');
   const c = s.hands[seat].find((x) => x.id === id);
   if (!c) fail('الورقة مو معك');
   if (!lonoLegal(s, c!)) fail('ما تنلعب');
@@ -185,7 +185,7 @@ export function lonoPlay(s: LonoState, seat: number, id: number): LonoState {
     ...next, hands: { ...next.hands, [seat]: rest }, pile: [...next.pile, card], drawn: null,
     ...(card.c !== 'W' ? { color: card.c as Exclude<LonoColor, 'W'> } : {}),
     w4: card.v === 'w4' ? { by: seat, guilty } : null,
-    last: { seat, text: `رمى ${lonoLabel(card)}` },
+    last: { seat, text: `لعب ${lonoLabel(card)}` },
   };
   return afterPlay(next, seat, card);
 }
@@ -306,7 +306,7 @@ function ui(s: LonoState, mySeat: number | null, names: string[]): CardsUi {
   const note = (x: number) => (s.said.includes(x) && s.hands[x].length <= 2 ? 'لونو!' : s.risk === x ? 'ما قال لونو' : '');
   const turnText = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}`
     : s.phase === 'roundOver' ? `خلّص ${names[s.lastRound?.winner ?? 0]} وأخذ ${s.lastRound?.points ?? 0}`
-      : s.turn === me ? (s.phase === 'color' ? 'دورك، اختر اللون' : s.phase === 'w4' ? 'دورك، اسحب 4 أو اعترض' : s.phase === 'drawn' ? 'دورك، ارمِ اللي سحبتها أو مرّر' : s.penalty ? `دورك، رد باسحب 2 أو اسحب ${s.penalty}` : 'دورك')
+      : s.turn === me ? (s.phase === 'color' ? 'دورك، اختر اللون' : s.phase === 'w4' ? 'دورك، اسحب 4 أو اعترض' : s.phase === 'drawn' ? 'دورك، العب اللي سحبتها أو مرّر' : s.penalty ? `دورك، رد باسحب 2 أو اسحب ${s.penalty}` : 'دورك')
         : `دور ${names[s.turn]}`;
   const lastText = s.last ? (s.last.text.startsWith('كشف') ? `${names[s.last.seat]} ${s.last.text.replace(/%(\d+)/, (_, n) => names[Number(n)])}` : `${names[s.last.seat]} ${s.last.text}`) : 'ما فيه شي بعد';
   return {
