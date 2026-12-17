@@ -3,14 +3,15 @@
 // حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
 import type { Card, Rank, Rng, Suit } from './deck';
 
-export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess';
+export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess' | 'lono' | 'n99' | 'farkle' | 'scopa';
 
 /** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
 export type CardAction =
   | { op: 'card'; id: number }
   | { op: 'button'; id: string; cards?: number[] };
 
-export interface CardFace { id: number; r: Rank; s: Suit }
+/** lono: ورقة لونو (اللون والقيمة)، والتطبيق يرسمها بدل ورق البلوت */
+export interface CardFace { id: number; r: Rank; s: Suit; lono?: { c: string; v: string } }
 export const face = (c: Card): CardFace => ({ id: c.id, r: c.r, s: c.s });
 
 /** لوحة خاصة باللعبة فوق الطاولة وعليها (عقد التريكس، سحب وأرض الكنكان): كل جزء اختياري */
@@ -36,6 +37,8 @@ export interface CardsBoard {
   progress?: { value: number; need: number; text: string };
   /** الشايب: أوراق اللي تسحب منه (مقلوبة): تضغط وحدة منها، والحركة draw:رقمها */
   draw?: { seat: number; name: string; count: number };
+  /** لونو: اللون المطلوب والاتجاه والعقوبة المتجمعة */
+  lono?: { color: string; dir: 1 | -1; penalty: number };
   /** كل اللوحة بجملة وحدة لقارئ الشاشة */
   read: string;
 }
@@ -59,7 +62,7 @@ export interface CardsUi {
   piles: { id: string; title: string; text: string; cards: CardFace[]; group?: string }[];
   board?: CardsBoard;
   /** أوراقك بالترتيب: نصها لقارئ الشاشة، وهل تقدر تلعبها الحين */
-  hand: { id: number; r: Rank; s: Suit; label: string; legal: boolean }[];
+  hand: { id: number; r: Rank; s: Suit; label: string; legal: boolean; lono?: { c: string; v: string }; tip?: string }[];
   /** الكنكان: تحدد أكثر من ورقة ثم تضغط زر (بدل ما الضغط يلعب الورقة على طول) */
   select: boolean;
   /** أزرار الحركات المتاحة الحين (مكانها محجوز في التطبيق) */
