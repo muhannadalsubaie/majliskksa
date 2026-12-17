@@ -1,6 +1,6 @@
-// خيارات الألعاب الجديدة (لونو، 99 مجلسك، فاركل، سكوبا) في صفحة المقاعد.
+// خيارات الألعاب الجديدة (لونو، 99، فاركل، سكوبا) في صفحة المقاعد.
 // الخادم يرسل للتطبيق قائمة أدوات (اختيار، رقم، مفتاح) بقيمها الحالية، والتطبيق يرسمها كما هي
-// ويرسل setOptions { key, value }. النمط (99 الأكلات، سكوبا الإسبانية) والفرق في لونو محفوظة في variant.
+// ويرسل setOptions { key, value }. النمط (99 المجلس، سكوبا الإسبانية) والفرق في لونو محفوظة في variant.
 import type { GameVariant } from './games';
 import type { TableData } from './table';
 
@@ -32,7 +32,7 @@ export function optControls(t: TableData): OptControl[] {
       { key: 'target', label: 'الهدف', kind: 'number', value: lonoTarget(t), min: 50, max: 5000, step: 50 },
     ];
     case 'n99': return [
-      { key: 'mode', label: 'النمط', kind: 'choice', choices: ['99 مجلسك', '99 الأكلات'], value: t.variant === 'tricks' ? 1 : 0 },
+      { key: 'mode', label: 'النمط', kind: 'choice', choices: ['99 الحركة', '99 المجلس'], value: t.variant === 'tricks' ? 1 : 0 },
       ...(t.variant === 'tricks' ? [] : [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 5, step: 1 }]),
     ];
     case 'farkle': return [

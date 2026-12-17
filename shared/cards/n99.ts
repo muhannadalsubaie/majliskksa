@@ -1,6 +1,6 @@
-// 99 مجلسك: نمطين يختارهم صاحب الطاولة.
-// «99 مجلسك» (العدّ): كل لاعب 3 أوراق، مجموع واحد على الأرض، اللي يتعدى 99 ينقص روح.
-// «99 الأكلات» (فكرة David Parlett): 3 لاعبين، 36 ورقة، التوقع بثلاث أوراق مقلوبة، والهدف تاخذ توقعك بالضبط.
+// 99: نمطين يختارهم صاحب الطاولة.
+// «99 الحركة» (العدّ): كل لاعب 3 أوراق، مجموع واحد على الأرض، اللي يتعدى 99 ينقص روح.
+// «99 المجلس» (فكرة David Parlett): 3 لاعبين، 36 ورقة، التوقع بثلاث أوراق مقلوبة، والهدف تاخذ توقعك بالضبط.
 import { type Card, type Rank, type Rng, type Suit, cardName, makeDeck, rankIndex, shuffle, sortHand, SUIT_NAMES } from './deck';
 import { type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
 
@@ -378,7 +378,7 @@ export type N99State = N99Count | N99Tricks;
 
 export function newN99(rng: Rng, seats: number[], o: { tricks?: boolean; lives?: number } = {}): N99State {
   if (o.tricks) {
-    if (seats.length !== 3) fail('99 الأكلات لثلاثة لاعبين');
+    if (seats.length !== 3) fail('99 المجلس لثلاثة لاعبين');
     const base: N99Tricks = {
       mode: 'tricks', seats, hands: {}, bids: {}, declare: null, trump: null, trick: [], lastTrick: null, taken: {}, turn: seats[0], leader: seats[0],
       dealer: seats[2], phase: 'bid', scores: Object.fromEntries(seats.map((x) => [x, 0])), round: 1, lastRound: null, last: null, winner: null,
@@ -421,7 +421,7 @@ export const n99Engine: CardEngine<N99State> = {
     const s = newN99(rng, seats, { tricks: opts?.tricks === true, lives: typeof opts?.lives === 'number' ? opts.lives : 3 });
     return {
       state: s,
-      events: [s.mode === 'tricks' ? `بدأت 99 الأكلات، الجولة الأولى بدون حكم. اختاروا التوقع` : `بدأت 99 مجلسك بين ${seats.length} لاعبين، ${s.livesStart} أرواح لكل لاعب. يبدأ ${names[s.turn]}`],
+      events: [s.mode === 'tricks' ? `بدأت 99 المجلس، الجولة الأولى بدون حكم. اختاروا التوقع` : `بدأت 99 الحركة بين ${seats.length} لاعبين، ${s.livesStart} أرواح لكل لاعب. يبدأ ${names[s.turn]}`],
     };
   },
   apply(s, seat, a, rng, names) {

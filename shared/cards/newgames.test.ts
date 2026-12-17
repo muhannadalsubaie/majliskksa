@@ -81,7 +81,7 @@ describe('لونو', () => {
   }
 });
 
-describe('99 مجلسك', () => {
+describe('99 الحركة', () => {
   const c = (r: Card['r']): Card => ({ id: 0, r, s: 'S' });
   it('القيم', () => {
     expect(n99After(50, c('K'))).toBe(99);

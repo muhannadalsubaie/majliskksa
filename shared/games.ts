@@ -35,7 +35,7 @@ export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'c
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', bowling: 'بولينج', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
-  kind === 'n99' && variant === 'tricks' ? '99 الأكلات' : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
+  kind === 'n99' ? (variant === 'tricks' ? '99 المجلس' : '99 الحركة') : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
     : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
     : '');
