@@ -29,6 +29,7 @@ import type { VoiceInfo } from './voice-room';
 import type { Env } from './env';
 import { Firestore } from './firestore';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
+import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -43,7 +44,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
+  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
   /** البولينج: كورة اللاعب (من اختياره في التطبيق) */
   | { type: 'bowlingBall'; ball: string }
   | { type: 'setPassword'; password?: unknown }
@@ -373,7 +374,7 @@ export class TableRoom extends DurableObject<Env> {
     let t0 = t00;
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
-    const t = refreshClock(stampMatchOptions(t1));
+    const t = refreshChessClock(refreshClock(stampMatchOptions(t1)));
     this.table = t;
     await this.ctx.storage.put('table', t);
     // النتيجة تغيّرت (انتهت صكة أو جولة): نحدّث الملخص العام في الخلفية، عشان تطلع في قائمة الطاولات
@@ -1114,7 +1115,9 @@ export class TableRoom extends DurableObject<Env> {
         if (!isOwner) throw new Error('not-owner');
         if (kindOf(t) === 'baloot' && !isFull(t)) throw new TableError('not-full');
         // مؤقت الدور: اللي اختاره المالك من القائمة (بدونه يبقى اختيار المباراة السابقة)
-        const limit = validTurnLimit(msg.turnLimit);
+        // الشطرنج: بدل مؤقت الدور ساعة لكل لاعب (دقايق)
+        const chessMins = kindOf(t) === 'chess' ? (validChessMins(msg.chessClock) ?? 0) : 0;
+        const limit = kindOf(t) === 'chess' ? 0 : validTurnLimit(msg.turnLimit);
         // خيارات الباقة الاحترافية (البلوت): تنضبط قبل البداية بس، ولو المالك مشترك
         const baloot = kindOf(t) === 'baloot';
         const ownerPro = baloot && await this.isPro(t.ownerUid);
@@ -1140,12 +1143,17 @@ export class TableRoom extends DurableObject<Env> {
         const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
+        if (chessMins) events.push(`ساعة الشطرنج: ${chessMins} دقيقة لكل لاعب`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
-        const next = stampMatchOptions(started.table);
+        const stamped = stampMatchOptions(started.table);
+        const { chessClock: _oldClock, ...noClock } = stamped;
+        void _oldClock;
+        const clock = newChessClock(chessMins);
+        const next: TableData = clock ? { ...noClock, chessClock: clock } : noClock;
         if (next.bowling) await this.startBowling(next);
         await this.save(next);
         this.broadcast(events, undefined, voices);
@@ -1637,7 +1645,7 @@ export class TableRoom extends DurableObject<Env> {
     // فحص النبضات ما دام فيه اتصالات تنبض
     const staleAt = this.nextStaleCheck();
     const pendingAt = await this.nextPendingOffline();
-    const clockAt = t?.clock?.deadline ?? Infinity;
+    const clockAt = Math.min(t?.clock?.deadline ?? Infinity, (t && chessDeadline(t)) ?? Infinity);
     const at = Math.min(holdUntil || Infinity, botAt ?? Infinity, awayAt ?? Infinity, lobbyAt ?? Infinity, staleAt ?? Infinity, pendingAt ?? Infinity, clockAt);
     // منبه في الماضي (وخصوصاً من داخل المنبه نفسه) ممكن ما يشتغل لين يصحّي الطاولة شي ثاني: دايماً بعد لحظة من الحين
     if (Number.isFinite(at)) await this.ctx.storage.setAlarm(Math.max(at, Date.now() + 100));
@@ -1706,6 +1714,16 @@ export class TableRoom extends DurableObject<Env> {
       await this.save(cur);
       this.broadcast([]);
     }
+    // ساعة الشطرنج خلصت: تنتهي المباراة (خسارة بالوقت، أو تعادل لو الخصم ما يقدر يكسب)
+    const flag = chessFlag(cur);
+    if (flag) {
+      this.gl(`خلص وقت الشطرنج م${cur.chessClock!.side}`);
+      await this.save(flag.table);
+      this.broadcast(flag.events);
+      await this.publish(flag.table);
+      await this.schedule();
+      return;
+    }
     // خلص وقت الدور: الروبوت يلعب عن اللاعب أفضل حركة
     const timeout = timeoutAction(cur);
     if (timeout) {
@@ -1745,7 +1763,7 @@ export class TableRoom extends DurableObject<Env> {
     }
     if (step || !botAt || botAt <= Date.now() + 50) await this.schedule();
     else {
-      await this.ctx.storage.setAlarm(Math.min(botAt, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity));
+      await this.ctx.storage.setAlarm(Math.min(botAt, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity, (this.table && chessDeadline(this.table)) ?? Infinity));
     }
   }
 

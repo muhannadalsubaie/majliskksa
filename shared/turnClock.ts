@@ -60,6 +60,8 @@ export function humanTurn(t: TableData): { seat: number; key: string } | null {
     return { seat: j.turn, key: ['j', j.dealNo, j.turn, j.hands.map((h) => h.length).join(','), JSON.stringify(j.marbles)].join('|') };
   }
   if (t.cards) {
+    // الشطرنج: ما فيه مؤقت دور، له ساعته الخاصة (chessClock)
+    if (t.cards.game === 'chess') return null;
     const e = CARD_ENGINES[t.cards.game];
     const seat = e.turn(t.cards.state);
     if (seat === null || auto(t, seat)) return null;

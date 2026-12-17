@@ -14,12 +14,13 @@ import type { LudoState } from './ludo/engine';
 import { personalize as personalizeLudo } from './ludo/labels';
 import { human } from './botPace';
 import { type TurnClock, clockView } from './turnClock';
+import { type ChessClock, chessClockView } from './chessClock';
 import { type DominoUi, type JackarooUi, type LudoUi, dominoUi, jackarooUi, ludoUi } from './gameUi';
 import { type CardsFx, type CardsTable, type CardsUi, CARD_ENGINES, isCardKind } from './cards';
 import { type OptControl, optControls, optCounts } from './gameopts';
 
 /** أسماء المقاعد (للنصوص) */
-const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
+export const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
 import { BOT_REPLACE_AFTER_MS, KICK_BLOCK_MS, LOBBY_LEAVE_AFTER_MS, SPECTATOR_LEAVE_AFTER_MS } from './economy';
 
 export interface Member { uid: string; username: string; isBot: boolean }
@@ -64,6 +65,8 @@ export interface TableData {
   turnLimit?: number;
   /** وقت الدور الحالي: لو خلص، الروبوت يلعب عن اللاعب */
   clock?: TurnClock;
+  /** ساعة الشطرنج (رصيد وقت لكل لاعب) */
+  chessClock?: ChessClock;
   /** خيارات مباراة البلوت (مالك مشترك في الباقة الاحترافية، تنضبط قبل البداية بس) */
   manualProjects?: boolean;
   /**
@@ -1183,6 +1186,8 @@ export interface TableView {
   startCounts: number[];
   /** مؤقت الدور: limit = الثواني المختارة (٠ = بدون)، seat = اللي عليه الوقت، remainingMs = الباقي له */
   clock: { limit: number; seat: number | null; remainingMs: number | null };
+  /** ساعة الشطرنج: الباقي لكل لون [الأبيض، الأسود] بالملي ثانية لحظة الإرسال، ومين ساعته تمشي */
+  chessClock: { mins: number; left: [number, number]; side: 0 | 1 | null } | null;
   /** سجل الدومينو لكل جولة */
   dominoLog: { hand: number; lines: string[] }[];
   /** سجل اللودو */
@@ -1300,6 +1305,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     // للتطبيقات الأصلية: الحركات المسموحة ونصوصها وقراءات اللوحة
     startCounts: allowedPlayers(t),
     clock: clockView(t),
+    chessClock: chessClockView(t),
     manualProjects: t.manualProjects === true, qaid: t.qaid === true, sawaOn: t.sawaOff !== true,
     // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
     pinned: !!t.pinned,
