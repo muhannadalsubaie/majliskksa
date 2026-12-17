@@ -33,7 +33,7 @@ export function optControls(t: TableData): OptControl[] {
     ];
     case 'n99': return [
       { key: 'mode', label: 'النمط', kind: 'choice', choices: ['99 الحركة', '99 المجلس'], value: t.variant === 'tricks' ? 1 : 0 },
-      ...(t.variant === 'tricks' ? [] : [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 5, step: 1 }]),
+      ...(t.variant === 'tricks' ? [] : [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 50, step: 1 }]),
     ];
     case 'farkle': return [
       { key: 'target', label: 'الهدف', kind: 'number', value: farkleTarget(t), min: 1000, max: 100000, step: 1000 },

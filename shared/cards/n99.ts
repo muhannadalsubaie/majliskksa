@@ -386,7 +386,7 @@ export function newN99(rng: Rng, seats: number[], o: { tricks?: boolean; lives?:
     return dealTricks(base, rng);
   }
   if (seats.length < 2 || seats.length > 6) fail('99 من 2 إلى 6 لاعبين');
-  const lives = Math.min(5, Math.max(1, Math.round(o.lives ?? 3)));
+  const lives = Math.min(50, Math.max(1, Math.round(o.lives ?? 3)));
   const base: N99Count = {
     mode: 'count', seats, livesStart: lives, lives: Object.fromEntries(seats.map((x) => [x, lives])), hands: {}, deck: [], pile: [], total: 0, dir: 1,
     turn: seats[0], phase: 'play', ace: null, bust: null, dealer: seats[seats.length - 1], round: 1, last: null, winner: null,
