@@ -149,6 +149,19 @@ function n99(b: N99State | null, a: N99State, act: CardAction | null): { keys: s
     }
     if (bb && a.phase === 'roundOver' && bb.phase === 'bust') keys.push('n99-bust');
     if (bb && bb.phase === 'bust' && (a.phase === 'roundOver' || a.phase === 'over') && a.bust !== null && a.lives[a.bust] === 0) keys.push('n99-out@0.5');
+  } else if (a.mode === 'classic' && (!b || b.mode === 'classic')) {
+    const bb = b as typeof a | null;
+    if (bb && act && a.pile.length > bb.pile.length) {
+      const c = a.pile[a.pile.length - 1];
+      keys.push(c.r === '9' ? 'n99-pass' : c.r === '10' && a.total < bb.total ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : a.total === 99 ? 'n99-king' : 'n99-play');
+      if (a.total >= 90 && a.total < 99) keys.push('n99-danger@0.3');
+    }
+    if (bb && a.phase === 'bust' && bb.phase !== 'bust') keys.push('n99-bust');
+    if (bb && a.seats.some((x) => bb.points[x] > 0 && a.points[x] <= 0)) keys.push('n99-out@0.5');
+    if (bb && a.phase === 'over' && bb.phase !== 'over' && a.winner !== null) {
+      const w = a.winner;
+      return { keys, win: a.team ? a.seats.filter((x) => a.team![x] === a.team![w]) : [w] };
+    }
   } else if (a.mode === 'tricks' && b && b.mode === 'tricks') {
     if (act?.op === 'button') keys.push(act.id === 'bid' ? 'c-bid' : 'c-trump');
     if (act?.op === 'card') keys.push('c-card');

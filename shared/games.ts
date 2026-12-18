@@ -31,11 +31,11 @@ export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'fa
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
-export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams' | 'tricks' | 'spanish';
+export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams' | 'tricks' | 'spanish' | 'move';
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', bowling: 'بولينج', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
-  kind === 'n99' ? (variant === 'tricks' ? '99 المجلس' : '99 الحركة') : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
+  kind === 'n99' ? (variant === 'tricks' ? '99 المجلس' : variant === 'move' ? '99 الحركة' : '99 كلاسيك') : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
     : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
     : '');
@@ -45,7 +45,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], bowling: ['classic'],
   tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], chess: ['classic'],
-  lono: ['classic', 'teams'], n99: ['classic', 'tricks'], farkle: ['classic'], scopa: ['classic', 'spanish'],
+  lono: ['classic', 'teams'], n99: ['classic', 'move', 'tricks'], farkle: ['classic'], scopa: ['classic', 'spanish'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */

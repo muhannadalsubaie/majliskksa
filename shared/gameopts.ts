@@ -1,6 +1,6 @@
 // خيارات الألعاب الجديدة (لونو، 99، فاركل، سكوبا) في صفحة المقاعد.
 // الخادم يرسل للتطبيق قائمة أدوات (اختيار، رقم، مفتاح) بقيمها الحالية، والتطبيق يرسمها كما هي
-// ويرسل setOptions { key, value }. النمط (99 المجلس، سكوبا الإسبانية) والفرق في لونو محفوظة في variant.
+// ويرسل setOptions { key, value }. النوع (99 كلاسيك/الحركة/المجلس، سكوبا الإسبانية) والفرق في لونو محفوظة في variant.
 import type { GameVariant } from './games';
 import type { TableData } from './table';
 
@@ -31,10 +31,17 @@ export function optControls(t: TableData): OptControl[] {
       { key: 'teams', label: 'اللعب', kind: 'choice', choices: ['فردي', 'فرق'], value: t.variant === 'teams' ? 1 : 0 },
       { key: 'target', label: 'الهدف', kind: 'number', value: lonoTarget(t), min: 50, max: 5000, step: 50 },
     ];
-    case 'n99': return [
-      { key: 'mode', label: 'النمط', kind: 'choice', choices: ['99 الحركة', '99 المجلس'], value: t.variant === 'tricks' ? 1 : 0 },
-      ...(t.variant === 'tricks' ? [] : [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 50, step: 1 }]),
-    ];
+    case 'n99': {
+      const mode = t.variant === 'tricks' ? 2 : t.variant === 'move' ? 1 : 0;
+      return [
+        { key: 'mode', label: 'النوع', kind: 'choice', choices: ['99 كلاسيك', '99 الحركة', '99 المجلس'], value: mode },
+        ...(mode === 0 ? [
+          { key: 'teams', label: 'اللعب', kind: 'choice' as const, choices: ['فردي', 'فرق من اثنين', 'فرق من ثلاثة'], value: Math.min(2, Math.max(0, num(t, 'teams', 0))) },
+          { key: 'points', label: 'النقاط', kind: 'number' as const, value: num(t, 'points', 10), min: 1, max: 50, step: 1 },
+        ] : []),
+        ...(mode === 1 ? [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 50, step: 1 }] : []),
+      ];
+    }
     case 'farkle': return [
       { key: 'target', label: 'الهدف', kind: 'number', value: farkleTarget(t), min: 1000, max: 100000, step: 1000 },
       { key: 'entry', label: 'أول دخول', kind: 'number', value: farkleEntry(t), min: 100, max: Math.min(10000, farkleTarget(t)), step: 100 },
@@ -61,7 +68,7 @@ export function setOpt(t: TableData, key: string, value: unknown): TableData {
   const gopts = { ...(t.gopts ?? {}) };
   let variant = t.variant;
   if (t.kind === 'lono' && key === 'teams') variant = (v ? 'teams' : 'classic') as GameVariant;
-  else if (t.kind === 'n99' && key === 'mode') variant = (v ? 'tricks' : 'classic') as GameVariant;
+  else if (t.kind === 'n99' && key === 'mode') variant = (['classic', 'move', 'tricks'] as const)[v] as GameVariant;
   else if (t.kind === 'scopa' && key === 'mode') {
     variant = (v ? 'spanish' : 'classic') as GameVariant;
     // الهدف الافتراضي يتغير مع النوع (لو ما غيّره المالك)
@@ -80,6 +87,8 @@ export function optText(t: TableData): string {
 export function optCounts(t: TableData): number[] | null {
   if (t.kind === 'lono' && t.variant === 'teams') return [4];
   if (t.kind === 'n99' && t.variant === 'tricks') return [3];
+  if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 1) return [4, 6];
+  if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 2) return [6];
   if (t.kind === 'scopa' && flag(t, 'teams')) return [4];
   return null;
 }
@@ -88,7 +97,14 @@ export function optCounts(t: TableData): number[] | null {
 export function newGameOpts(t: TableData): Record<string, unknown> {
   const kind = t.kind;
   if (kind === 'lono') return { teams: t.variant === 'teams', target: lonoTarget(t) };
-  if (kind === 'n99') return { tricks: t.variant === 'tricks', lives: num(t, 'lives', 3) };
+  if (kind === 'n99') {
+    const classic = t.variant !== 'tricks' && t.variant !== 'move';
+    const owner = t.seats.findIndex((m) => m?.uid === t.ownerUid);
+    return {
+      tricks: t.variant === 'tricks', lives: num(t, 'lives', 3), classic, points: num(t, 'points', 10),
+      teams: [0, 2, 3][num(t, 'teams', 0)] ?? 0, ...(owner >= 0 ? { starter: owner } : {}),
+    };
+  }
   if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three') };
   if (kind === 'scopa') return { spanish: t.variant === 'spanish', teams: flag(t, 'teams'), target: scopaTarget(t), doubles: flag(t, 'doubles') };
   return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel };

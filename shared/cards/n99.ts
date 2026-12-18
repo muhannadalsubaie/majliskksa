@@ -1,8 +1,10 @@
-// 99: نمطين يختارهم صاحب الطاولة.
+// 99: ثلاث أنماط يختارها صاحب الطاولة («99 كلاسيك» في n99classic.ts).
 // «99 الحركة» (العدّ): كل لاعب 3 أوراق، مجموع واحد على الأرض، اللي يتعدى 99 ينقص روح.
 // «99 المجلس» (فكرة David Parlett): 3 لاعبين، 36 ورقة، التوقع بثلاث أوراق مقلوبة، والهدف تاخذ توقعك بالضبط.
 import { type Card, type Rank, type Rng, type Suit, cardName, makeDeck, rankIndex, shuffle, sortHand, SUIT_NAMES } from './deck';
 import { type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
+import { type N99Classic, classicApply, classicAuto, classicBot, classicUi, newClassic } from './n99classic';
+export type { N99Classic } from './n99classic';
 
 // ═════════════ النمط الأول: العدّ ═════════════
 export interface N99Count {
@@ -374,9 +376,10 @@ function trickUi(s: N99Tricks, mySeat: number | null, names: string[]): CardsUi 
 }
 
 // ═════════════ المحرك ═════════════
-export type N99State = N99Count | N99Tricks;
+export type N99State = N99Count | N99Tricks | N99Classic;
 
-export function newN99(rng: Rng, seats: number[], o: { tricks?: boolean; lives?: number } = {}): N99State {
+export function newN99(rng: Rng, seats: number[], o: { tricks?: boolean; lives?: number; classic?: boolean; points?: number; teams?: number; starter?: number } = {}): N99State {
+  if (o.classic) return newClassic(rng, seats, { points: o.points, teams: o.teams, starter: o.starter });
   if (o.tricks) {
     if (seats.length !== 3) fail('99 المجلس لثلاثة لاعبين');
     const base: N99Tricks = {
@@ -397,6 +400,11 @@ export function newN99(rng: Rng, seats: number[], o: { tricks?: boolean; lives?:
 function events(b: N99State, a: N99State, names: string[]): string[] {
   const out: string[] = [];
   if (a.last && a.last !== b.last) out.push(`${names[a.last.seat]} ${a.last.text}`);
+  if (a.mode === 'classic' && b.mode === 'classic') {
+    for (const x of a.seats) if (b.points[x] > 0 && a.points[x] <= 0) out.push(`${names[x]} خلصت نقاطه وطلع`);
+    if (a.round !== b.round) out.push(`جولة جديدة، يبدأ ${names[a.turn]}`);
+    else if (a.phase === 'play' && a.turn !== b.turn) out.push(`دور ${names[a.turn]}`);
+  }
   if (a.mode === 'count' && b.mode === 'count') {
     if (a.phase === 'bust' && b.phase !== 'bust' && a.bust !== null) out.push(`${names[a.bust]} ما عنده ورقة تنلعب`);
     if (a.round !== b.round) out.push(`جولة جديدة، يبدأ ${names[a.turn]}`);
@@ -418,15 +426,18 @@ export const n99Engine: CardEngine<N99State> = {
   kind: 'n99',
   counts: [2, 3, 4, 5, 6],
   newGame(rng, seats, names, opts) {
-    const s = newN99(rng, seats, { tricks: opts?.tricks === true, lives: typeof opts?.lives === 'number' ? opts.lives : 3 });
+    const n = (k: string) => (typeof opts?.[k] === 'number' ? (opts[k] as number) : undefined);
+    const s = newN99(rng, seats, { tricks: opts?.tricks === true, lives: n('lives') ?? 3, classic: opts?.classic === true, points: n('points'), teams: n('teams'), starter: n('starter') });
     return {
       state: s,
-      events: [s.mode === 'tricks' ? `بدأت 99 المجلس، الجولة الأولى بدون حكم. اختاروا التوقع` : `بدأت 99 الحركة بين ${seats.length} لاعبين، ${s.livesStart} أرواح لكل لاعب. يبدأ ${names[s.turn]}`],
+      events: [s.mode === 'classic' ? `بدأت 99 كلاسيك بين ${seats.length} لاعبين${s.team ? ` في ${new Set(Object.values(s.team)).size} فرق` : ''}، ${s.pointsStart} نقاط لكل لاعب. يبدأ ${names[s.turn]}`
+        : s.mode === 'tricks' ? `بدأت 99 المجلس، الجولة الأولى بدون حكم. اختاروا التوقع` : `بدأت 99 الحركة بين ${seats.length} لاعبين، ${s.livesStart} أرواح لكل لاعب. يبدأ ${names[s.turn]}`],
     };
   },
   apply(s, seat, a, rng, names) {
     let after: N99State;
-    if (s.mode === 'count') {
+    if (s.mode === 'classic') after = classicApply(s, seat, a, rng);
+    else if (s.mode === 'count') {
       if (a.op === 'card') after = countPlay(s, seat, a.id, null, rng);
       else if (a.id === 'ace:1' || a.id === 'ace:11') after = countPlay(s, seat, s.ace ?? -1, a.id === 'ace:11' ? 11 : 1, rng);
       else if (a.id === 'cancel' && s.phase === 'ace' && s.turn === seat) after = { ...s, phase: 'play', ace: null };
@@ -438,15 +449,16 @@ export const n99Engine: CardEngine<N99State> = {
     }
     return { state: after, events: events(s, after, names) };
   },
-  bot: (s, seat, rng) => (s.mode === 'count' ? countBot(s, seat, rng) : trickBot(s, seat)),
-  turn: (s) => (s.mode === 'count' ? (s.phase === 'play' || s.phase === 'ace' ? s.turn : null) : s.phase === 'play' ? s.turn : null),
+  bot: (s, seat, rng) => (s.mode === 'classic' ? classicBot(s, seat, rng) : s.mode === 'count' ? countBot(s, seat, rng) : trickBot(s, seat)),
+  turn: (s) => (s.mode === 'classic' ? (s.phase === 'play' || s.phase === 'ace' || s.phase === 'ten' ? s.turn : null) : s.mode === 'count' ? (s.phase === 'play' || s.phase === 'ace' ? s.turn : null) : s.phase === 'play' ? s.turn : null),
   waiting: (s) => (s.mode === 'tricks' && s.phase === 'bid' ? s.seats.filter((x) => !s.bids[x]) : []),
-  autoDelay: (s) => (s.mode === 'count'
+  autoDelay: (s) => (s.mode !== 'tricks'
     ? (s.phase === 'bust' ? 1800 : s.phase === 'roundOver' ? 3500 : null)
     : (s.phase === 'trickDone' ? 1200 : s.phase === 'roundOver' ? 6000 : null)),
   auto(s, rng, names) {
     let after: N99State = s;
-    if (s.mode === 'count') {
+    if (s.mode === 'classic') after = classicAuto(s, rng);
+    else if (s.mode === 'count') {
       if (s.phase === 'bust') after = countBust(s);
       else if (s.phase === 'roundOver') after = countNext(s, rng);
     } else {
@@ -456,6 +468,6 @@ export const n99Engine: CardEngine<N99State> = {
     return { state: after, events: events(s, after, names) };
   },
   over: (s) => s.phase === 'over',
-  ui: (s, me, names) => (s.mode === 'count' ? countUi(s, me, names) : trickUi(s, me, names)),
-  summary: (s, names) => (s.mode === 'count' ? s.seats.map((x) => `${names[x]} ${s.lives[x]}`) : s.seats.map((x) => `${names[x]} ${s.scores[x]}`)).join('، '),
+  ui: (s, me, names) => (s.mode === 'classic' ? classicUi(s, me, names) : s.mode === 'count' ? countUi(s, me, names) : trickUi(s, me, names)),
+  summary: (s, names) => (s.mode === 'classic' ? s.seats.map((x) => `${names[x]} ${s.points[x]}`) : s.mode === 'count' ? s.seats.map((x) => `${names[x]} ${s.lives[x]}`) : s.seats.map((x) => `${names[x]} ${s.scores[x]}`)).join('، '),
 };
