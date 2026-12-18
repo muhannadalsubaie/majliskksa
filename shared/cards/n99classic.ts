@@ -220,7 +220,8 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
       title: '',
       stock: { count: s.deck.length, can: false, text: `السحب، ${s.deck.length} ورقة` },
       discard: { card: top ? face(top) : null, count: s.pile.length, can: false, text: `آخر ورقة ${top ? cardName(top) : 'ما فيه'}` },
-      total: { value: s.total, dir: s.dir, lives: s.pointsStart },
+      // lives صفر: التطبيق يعرض النقاط (مو الأرواح)
+      total: { value: s.total, dir: s.dir, lives: 0 },
       read: `المجموع ${s.total}، آخر ورقة ${top ? cardName(top) : 'ما فيه'}، الاتجاه ${dirText}`,
     },
     hand: mine.map((c) => ({ id: c.id, r: c.r, s: c.s, label: `${cardName(c)}، ${tip(s, c)}`, legal: myTurn && s.phase === 'play', tip: tip(s, c) })),
