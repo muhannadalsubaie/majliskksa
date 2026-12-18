@@ -7,7 +7,7 @@ import { isPro } from '../../shared/pro';
 import { GAME_NAMES } from '../../shared/games';
 import {
   type Tour, type TourMatch, OPEN_BEFORE_MS, POSTPONE_BEFORE_MS, POSTPONE_TRIES, answerPostpone, dueMatches, groupName, lockTour, matchLabel,
-  recordTourResult, requestPostpone, sideOfUid, standings,
+  recordTourResult, requestPostpone, sideOfUid, standings, registerOpen, unregisterOpen, requestPartner, answerPartner, openCount, TOUR_MIN,
 } from '../../shared/tour';
 import type { TourReport, TourTableInfo } from '../../shared/tourTable';
 
@@ -90,7 +90,58 @@ export class TourRoom extends DurableObject<Env> {
     this.changed(next);
     if (!ok) this.tell([t.owner.uid], 'البطولة', `${p.name} اعتذر عن بطولة «${t.spec.name}»`);
     // الكل رد: تنقفل الحين
-    if (next.players.every((x) => x.st !== 'p')) await this.lock();
+    if (!next.open && next.players.every((x) => x.st !== 'p')) await this.lock();
+    return { ok: true };
+  }
+
+  // ───── البطولة العامة (المطور): التسجيل ─────
+
+  async register(uid: string, name: string): Promise<{ ok: true } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const r = registerOpen(t, uid, name, Date.now());
+    if (typeof r === 'string') return { error: r };
+    await this.save(r);
+    this.changed(r);
+    return { ok: true };
+  }
+
+  async unregister(uid: string): Promise<{ ok: true } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const partner = (t.teams ?? []).find((x) => x.includes(uid))?.find((u) => u !== uid);
+    const r = unregisterOpen(t, uid, Date.now());
+    if (typeof r === 'string') return { error: r };
+    await this.save(r);
+    this.changed(r);
+    const name = t.players.find((p) => p.uid === uid)?.name ?? '';
+    if (partner) this.tell([partner], 'البطولة', `${name} ألغى تسجيله في «${t.spec.name}». أنت باقي مسجل لحالك، وتقدر تدعو شريك ثاني`);
+    return { ok: true };
+  }
+
+  async partner(uid: string, name: string, to: string, toName: string): Promise<{ ok: true } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const r = requestPartner(t, uid, name, to, toName, Date.now());
+    if (typeof r === 'string') return { error: r };
+    await this.save(r);
+    this.changed(r);
+    this.ctx.waitUntil(this.hub(to).addTour(t.id).catch(() => {}));
+    this.ctx.waitUntil(this.hub(to).sendEvent({ type: 'tour', id: t.id }).catch(() => {}));
+    this.tell([to], 'دعوة شراكة 🏆', `${name} يبغاك شريكه في بطولة «${t.spec.name}». افتح البطولات ووافق أو ارفض`);
+    return { ok: true };
+  }
+
+  async partnerAnswer(uid: string, from: string, ok: boolean): Promise<{ ok: true } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const req = (t.teamReqs ?? []).find((x) => x.from === from && x.to === uid);
+    const r = answerPartner(t, uid, from, ok, Date.now());
+    if (typeof r === 'string') return { error: r };
+    await this.save(r);
+    this.changed(r);
+    if (req) this.tell([from], 'دعوة الشراكة', ok ? `${req.toName} وافق، وتسجلتوا فريق في «${t.spec.name}»` : `${req.toName} اعتذر عن الشراكة في «${t.spec.name}»`);
+    if (ok && req) this.tell([uid], 'البطولة', `تسجلت مع ${req.fromName} فريق في «${t.spec.name}»`);
     return { ok: true };
   }
 
@@ -184,6 +235,8 @@ export class TourRoom extends DurableObject<Env> {
     const t = await this.load();
     if (!t || t.phase !== 'invite') return;
     let locked = lockTour(t, Date.now(), Math.random);
+    // البطولة العامة: أقل من ٤ فرق تنلغي
+    if (t.open && locked.phase === 'run' && locked.entrants.length < TOUR_MIN) locked = { ...t, phase: 'cancel', entrants: [], matches: [] };
     if (locked.phase === 'cancel') {
       await this.save(locked);
       this.changed(locked);
@@ -359,6 +412,11 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     myInvite: t.players.find((p) => p.uid === uid)?.st ?? null,
     entrants: t.entrants.map((e) => ({ id: e.id, name: e.name, me: e.uids.includes(uid), uids: e.uids, names: e.names })),
     champId: t.champ ?? null, secondId: t.second ?? null, month: t.month,
+    open: t.open ? { max: t.open.max, closeAt: t.open.closeAt, count: openCount(t), teams: (t.teams ?? []).length } : null,
+    registered: !!t.players.find((p) => p.uid === uid && p.st === 'a'),
+    myTeam: (t.teams ?? []).find((x) => x.includes(uid))?.map((u) => ({ uid: u, name: t.players.find((p) => p.uid === u)?.name ?? '' })) ?? null,
+    partnerIn: (t.teamReqs ?? []).filter((r) => r.to === uid).map((r) => ({ uid: r.from, name: r.fromName })),
+    partnerOut: (t.teamReqs ?? []).filter((r) => r.from === uid).map((r) => ({ uid: r.to, name: r.toName }))[0] ?? null,
     matches, groups, league, next,
     champ: name(t.champ), second: name(t.second),
     stats: { played: done.length, total: t.matches.filter((m) => !m.bye).length, forfeits: done.filter((m) => m.forfeit).length, live: t.matches.filter((m) => m.st === 'live').length },

@@ -559,3 +559,77 @@ describe('كل الألعاب على طاولة البطولة الحقيقية'
     }, 120_000);
   }
 });
+
+describe('البطولة العامة (المطور)', () => {
+  function openTour(w: ReturnType<typeof world>, raw: Record<string, unknown>, max: number): Tour {
+    const spec = cleanSpec({ name: 'بطولة المجلس الكبرى', format: 'knockout', dayFrom: 0, dayTo: 24, slotMins: 60, ...raw }, T0);
+    if (typeof spec === 'string') throw new Error(spec);
+    const id = (w.env.TOURS as any).newUniqueId().toString();
+    return { id, owner: { uid: 'dev', name: 'المطور' }, spec, players: [], entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 3600_000, month: '2026-12', open: { max, closeAt: T0 + 3600_000 } };
+  }
+
+  it('فردي وفريق: دعوة الشريك، الموافقة تسجلهم فريق، الحد الأقصى، القرعة للمنفردين، والقفل بالموعد', async () => {
+    const w = world();
+    const t = openTour(w, { kind: 'baloot', teamSize: 2 }, 5);
+    const room = w.tour(t.id);
+    await room.create(t);
+    // فريق: u0 يدعو u1، يوصله إشعار، يوافق
+    expect(await room.partner(U(0), 'لاعب0', U(1), 'لاعب1')).toEqual({ ok: true });
+    await w.settle();
+    expect(PUSHES.some((p) => p.uid === U(1) && p.title.includes('شراكة'))).toBe(true);
+    expect(await room.partner(U(0), 'لاعب0', U(2), 'لاعب2')).toEqual({ error: 'عندك دعوة شراكة تنتظر الرد' });
+    expect(await room.partnerAnswer(U(1), U(0), true)).toEqual({ ok: true });
+    let tour = (await room.get())!;
+    expect(tour.teams).toEqual([[U(0), U(1)]]);
+    expect(tour.players.filter((p) => p.st === 'a').length).toBe(2);
+    // رفض شراكة
+    await room.partner(U(2), 'لاعب2', U(3), 'لاعب3');
+    expect(await room.partnerAnswer(U(3), U(2), false)).toEqual({ ok: true });
+    // منفردين: ستة لاعبين (ثلاث فرق بالقرعة)
+    for (let i = 2; i < 8; i++) expect(await room.register(U(i), `لاعب${i}`)).toEqual({ ok: true });
+    expect(await room.register(U(2), 'لاعب2')).toEqual({ error: 'أنت مسجل' });
+    // الحد ٥ فرق = ١٠ لاعبين
+    expect(await room.register(U(8), 'لاعب8')).toEqual({ ok: true });
+    expect(await room.register(U(9), 'لاعب9')).toEqual({ ok: true });
+    expect(await room.register(U(10), 'لاعب10')).toEqual({ error: 'اكتمل العدد' });
+    // انسحاب واحد يفتح مكان
+    expect(await room.unregister(U(9))).toEqual({ ok: true });
+    expect(await room.register(U(10), 'لاعب10')).toEqual({ ok: true });
+    // ما تنقفل قبل الموعد حتى لو اكتمل
+    await w.runUntil(T0 + 3599_000);
+    expect((await room.get())!.phase).toBe('invite');
+    await w.runUntil(T0 + 3601_000);
+    tour = (await room.get())!;
+    expect(tour.phase).toBe('run');
+    expect(tour.entrants.length).toBe(5);
+    expect(tour.entrants.some((e) => e.uids.includes(U(0)) && e.uids.includes(U(1)))).toBe(true);
+    // بعد القفل: ما فيه تسجيل
+    expect(await room.register(U(11), 'لاعب11')).toEqual({ error: 'التسجيل انقفل' });
+  });
+
+  it('أقل من ٤ فرق لين الموعد: تنلغي ويوصلهم إشعار', async () => {
+    const w = world();
+    const t = openTour(w, { kind: 'chess', teamSize: 1 }, 64);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 3; i++) await room.register(U(i), `لاعب${i}`);
+    await w.runUntil(T0 + 3601_000);
+    expect((await room.get())!.phase).toBe('cancel');
+    expect(PUSHES.filter((p) => p.body.includes('ما اكتمل العدد')).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('٦٤ لاعب خروج المغلوب: الشجرة كاملة ودور الـ64', async () => {
+    const w = world();
+    const t = openTour(w, { kind: 'chess', teamSize: 1 }, 64);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 64; i++) await room.register(`p${i}`, `لاعب${i}`);
+    expect(await room.register('extra', 'زايد')).toEqual({ error: 'اكتمل العدد' });
+    await w.runUntil(T0 + 3601_000);
+    const tour = (await room.get())!;
+    expect(tour.entrants.length).toBe(64);
+    expect(tour.matches.length).toBe(63);
+    const v = tourPublic(tour, 'p0');
+    expect(v.matches[0].label).toBe('دور الـ64');
+  });
+});

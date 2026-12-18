@@ -188,6 +188,12 @@ export class Presence extends DurableObject<Env> {
   }
 
   /** إعلان المطور: يوصل الحين لكل اللي فاتحين التطبيق (واللي مو فاتحين يجيهم أول ما يفتحون من /me/announce) */
+  /** حدث لكل المتصلين بالتطبيق الحين (مثل: بطولة عامة جديدة) */
+  async event(e: Record<string, unknown>) {
+    const msg = JSON.stringify(e);
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }
+  }
+
   async announce(a: { id: number; text: string }) {
     const msg = JSON.stringify({ type: 'announce', id: a.id, text: a.text });
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }

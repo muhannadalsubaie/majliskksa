@@ -28,7 +28,8 @@ export { Presence } from './presence';
 export { BowlingRoom } from './bowling-room';
 export { TourRoom } from './tour-room';
 import { tourPublic } from './tour-room';
-import { cleanSpec, monthOf, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
+import { cleanSpec, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
+import { pushTo } from './stats';
 
 /** إطارات الصورة بالترتيب، وعدد ألوان الاسم */
 const LOOK_FRAMES = ['bronze', 'silver', 'gold', 'crown'];
@@ -826,6 +827,37 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
         }
       }
+      // البطولة العامة (المطور بس): التسجيل مفتوح للكل لين موعد يحدده، لين ٦٤ فريق، وإشعار لكل المستخدمين
+      if (pathname === '/tours/create-open') {
+        if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+        const username = await usernameOf(user.uid);
+        const now = Date.now();
+        const spec = cleanSpec({ ...((b.spec ?? {}) as Record<string, unknown>), draw: false }, now);
+        if (typeof spec === 'string') return json({ error: 'tour-spec', message: spec }, 400);
+        const max = Math.round(Number(b.max));
+        if (!(max >= TOUR_MIN && max <= OPEN_MAX)) return json({ error: 'tour-spec', message: `العدد الأقصى من ${TOUR_MIN} إلى ${OPEN_MAX}` }, 400);
+        const closeAt = Number(b.closeAt);
+        if (!(closeAt >= now + 10 * 60_000)) return json({ error: 'tour-spec', message: 'آخر موعد للتسجيل لازم يكون بعد ١٠ دقايق على الأقل' }, 400);
+        if (spec.startAt && spec.startAt < closeAt + 10 * 60_000) return json({ error: 'tour-spec', message: 'البداية لازم تكون بعد قفل التسجيل بـ١٠ دقايق على الأقل' }, 400);
+        const id = TOURS.newUniqueId();
+        const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username || 'المطور' }, spec, players: [], entrants: [], matches: [], phase: 'invite', created: now, inviteBy: closeAt, month, open: { max, closeAt } };
+        await TOURS.get(id).create(tour);
+        await hub(user.uid).addTour(tour.id).catch(() => {});
+        await hub('__tours__').addPublicTour(tour.id).catch(() => {});
+        const game = GAME_NAMES[spec.kind] ?? spec.kind;
+        const text = `بطولة جديدة: «${spec.name}» في ${game}. التسجيل مفتوح، سجل من صفحة البطولات`;
+        // اللي فاتحين التطبيق: داخل التطبيق، والباقين: إشعار الجوال (في الخلفية)
+        await env.PRESENCE.get(env.PRESENCE.idFromName('global')).event({ type: 'tourOpen', id: tour.id, name: spec.name, game, text }).catch(() => {});
+        const pushAll = (async () => {
+          const uids = await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).listAllIds('users').catch(() => [] as string[]);
+          for (const u of uids) {
+            if (u === user.uid) continue;
+            await pushTo(env, u, 'بطولة جديدة 🏆', text, 'tourOpen').catch(() => {});
+          }
+        })();
+        if (ctx) ctx.waitUntil(pushAll); else void pushAll;
+        return json({ id: tour.id });
+      }
       if (pathname === '/tours/mine') {
         const ids = await hub(user.uid).tours();
         const list = (await Promise.all(ids.slice(0, 30).map(async (id) => {
@@ -867,6 +899,27 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         return json({ tour: tourPublic(t, user.uid) });
       }
       if (pathname === '/tours/respond') return res(await stub.respond(user.uid, b.ok === true));
+      if (pathname === '/tours/register') {
+        const username = await usernameOf(user.uid);
+        if (!username) return json({ error: 'no-username' }, 400);
+        const r = await stub.register(user.uid, username);
+        if (!('error' in r)) await hub(user.uid).addTour(tid).catch(() => {});
+        return res(r);
+      }
+      if (pathname === '/tours/unregister') return res(await stub.unregister(user.uid));
+      // تسجيل كفريق: اسم الشريك، وتوصله دعوة
+      if (pathname === '/tours/partner') {
+        const username = await usernameOf(user.uid);
+        const raw = String(b.username ?? '').trim();
+        const entry = raw ? await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('usernames', usernameKey(raw)).catch(() => null) : null;
+        const to = typeof entry?.uid === 'string' ? entry.uid : '';
+        if (!to) return json({ error: 'ما لقينا لاعب بهذا الاسم' }, 400);
+        const toName = String(entry?.username ?? raw);
+        const r = await stub.partner(user.uid, username, to, toName);
+        if (!('error' in r)) await hub(user.uid).addTour(tid).catch(() => {});
+        return res(r);
+      }
+      if (pathname === '/tours/partner-answer') return res(await stub.partnerAnswer(user.uid, String(b.from ?? ''), b.ok === true));
       if (pathname === '/tours/cancel') {
         const r = await stub.cancel(user.uid);
         if ('error' in r) return json(r, 400);

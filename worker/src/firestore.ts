@@ -265,6 +265,23 @@ export class Firestore {
   }
 
   /** معرّفات مستندات مجموعة (حتى 300) */
+  /** كل معرّفات المجموعة صفحة صفحة (لإشعار كل المستخدمين) */
+  async listAllIds(collection: string, max = 100_000): Promise<string[]> {
+    const out: string[] = [];
+    let token = '';
+    while (out.length < max) {
+      const res = await fetch(`${this.base()}/${coll(collection)}?pageSize=300&mask.fieldPaths=status${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`, {
+        headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
+      });
+      if (!res.ok) throw new Error(`firestore ${res.status}`);
+      const data = (await res.json()) as { documents?: { name: string }[]; nextPageToken?: string };
+      out.push(...(data.documents ?? []).map((d) => d.name.split('/').pop()!));
+      if (!data.nextPageToken) break;
+      token = data.nextPageToken;
+    }
+    return out;
+  }
+
   async listIds(collection: string): Promise<string[]> {
     const res = await fetch(`${this.base()}/${coll(collection)}?pageSize=300&mask.fieldPaths=status`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },

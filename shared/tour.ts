@@ -26,6 +26,8 @@ export const TOUR_KINDS: Partial<Record<GameKind, { teams: boolean; solo: boolea
 
 export const TOUR_MIN = 4;
 export const TOUR_MAX = 16;
+/** البطولة العامة (يسويها المطور والتسجيل مفتوح للكل): لين 64 فريق */
+export const OPEN_MAX = 64;
 export const TOURS_PER_MONTH = 3;
 /** الطاولة تنفتح قبل الموعد بـ٥ دقايق، واللي ما يضغط «جاهز» خلال ٥ دقايق من الموعد ينحسب غايب */
 export const OPEN_BEFORE_MS = 5 * 60_000;
@@ -120,6 +122,10 @@ export interface Tour {
   second?: string;
   /** المجموعات: أرقام المشاركين في كل مجموعة */
   groups?: string[][];
+  /** بطولة عامة: التسجيل مفتوح للكل لين closeAt، وأقصى عدد فرق max */
+  open?: { max: number; closeAt: number };
+  /** دعوات الشراكة في البطولة العامة (ألعاب الفرق): من يدعو من */
+  teamReqs?: { from: string; fromName: string; to: string; toName: string; at: number }[];
   /** المشاركين اللي تأجلت لهم مباراة (كل طرف يأجل مباراة وحدة بس في البطولة كلها) */
   postUsed?: string[];
 }
@@ -268,12 +274,14 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   const name = (u: string) => t.players.find((p) => p.uid === u)?.name ?? '؟';
   let teams: string[][];
   if (t.spec.teamSize === 1) teams = t.players.filter((p) => ok.has(p.uid)).map((p) => [p.uid]);
-  else if (t.spec.draw || !t.teams?.length) {
-    const pool = shuffle(t.players.filter((p) => ok.has(p.uid)).map((p) => p.uid), rng);
-    teams = [];
+  else {
+    // الفرق المحددة (المنظّم، أو اللي تسجلوا كفريق)، والباقين قرعة بينهم
+    teams = t.spec.draw ? [] : (t.teams ?? []).filter((x) => x.length === 2 && x.every((u) => ok.has(u)));
+    const taken = new Set(teams.flat());
+    const pool = shuffle(t.players.filter((p) => ok.has(p.uid) && !taken.has(p.uid)).map((p) => p.uid), rng);
     for (let i = 0; i + 1 < pool.length; i += 2) teams.push([pool[i], pool[i + 1]]);
-  } else teams = t.teams.filter((x) => x.every((u) => ok.has(u)));
-  teams = teams.slice(0, TOUR_MAX);
+  }
+  teams = teams.slice(0, t.open?.max ?? TOUR_MAX);
   if (teams.length < 2) return { ...t, phase: 'cancel', entrants: [], matches: [] };
   const entrants: TourEntrant[] = teams.map((uids, i) => ({ id: `e${i}`, uids, names: uids.map(name), name: uids.map(name).join(' و') }));
   const ids = shuffle(entrants.map((e) => e.id), rng);
@@ -441,13 +449,13 @@ export function answerPostpone(t: Tour, matchId: string, side: 'a' | 'b', ok: bo
 }
 
 /** وصف المرحلة للعرض: «الجولة ٣»، «المجموعة أ»، «ربع النهائي»… */
-const GROUP_LETTERS = 'أبجدهوزح';
+const GROUP_LETTERS = 'أبجدهوزحطيكلمنسع';
 export function matchLabel(t: Tour, m: TourMatch): string {
   if (m.stage === 'L') return `الجولة ${m.round + 1}`;
   if (m.stage === 'G') return `المجموعة ${GROUP_LETTERS[m.group ?? 0] ?? ''}، الجولة ${m.round + 1}`;
   const last = Math.max(...t.matches.filter((x) => x.stage === 'K').map((x) => x.round));
   const left = last - m.round;
-  return left === 0 ? 'النهائي' : left === 1 ? 'نصف النهائي' : left === 2 ? 'ربع النهائي' : left === 3 ? 'دور الـ16' : `الدور ${m.round + 1}`;
+  return left === 0 ? 'النهائي' : left === 1 ? 'نصف النهائي' : left === 2 ? 'ربع النهائي' : left === 3 ? 'دور الـ16' : left === 4 ? 'دور الـ32' : left === 5 ? 'دور الـ64' : `الدور ${m.round + 1}`;
 }
 
 export const groupName = (g: number) => `المجموعة ${GROUP_LETTERS[g] ?? ''}`;
@@ -457,3 +465,63 @@ export const sideOfUid = (t: Tour, m: TourMatch, uid: string): 'a' | 'b' | null 
   const has = (id?: string | null) => !!id && t.entrants.find((e) => e.id === id)?.uids.includes(uid);
   return has(m.a) ? 'a' : has(m.b) ? 'b' : null;
 };
+
+// ───── البطولة العامة: التسجيل ─────
+
+/** كم فريق تسجل (الفرق المكتملة + المنفردين نصهم) */
+export function openCount(t: Tour): number {
+  const reg = t.players.filter((p) => p.st === 'a').length;
+  return t.spec.teamSize === 2 ? Math.floor(reg / 2) : reg;
+}
+
+const openCheck = (t: Tour, now: number): string | null => {
+  if (!t.open) return 'هذي البطولة بالدعوات';
+  if (t.phase !== 'invite' || now >= t.open.closeAt) return 'التسجيل انقفل';
+  return null;
+};
+
+/** تسجيل لاعب لحاله */
+export function registerOpen(t: Tour, uid: string, name: string, now: number): Tour | string {
+  const e = openCheck(t, now); if (e) return e;
+  if (t.players.some((p) => p.uid === uid && p.st === 'a')) return 'أنت مسجل';
+  if (t.players.filter((p) => p.st === 'a').length + 1 > t.open!.max * t.spec.teamSize) return 'اكتمل العدد';
+  return { ...t, players: [...t.players.filter((p) => p.uid !== uid), { uid, name, st: 'a' }] };
+}
+
+/** إلغاء التسجيل: لو كان في فريق، شريكه يبقى مسجل لحاله */
+export function unregisterOpen(t: Tour, uid: string, now: number): Tour | string {
+  const e = openCheck(t, now); if (e) return e;
+  return {
+    ...t,
+    players: t.players.filter((p) => p.uid !== uid),
+    teams: (t.teams ?? []).filter((x) => !x.includes(uid)),
+    teamReqs: (t.teamReqs ?? []).filter((r) => r.from !== uid && r.to !== uid),
+  };
+}
+
+/** دعوة شريك (ألعاب الفرق) */
+export function requestPartner(t: Tour, from: string, fromName: string, to: string, toName: string, now: number): Tour | string {
+  const e = openCheck(t, now); if (e) return e;
+  if (t.spec.teamSize !== 2) return 'هذي البطولة فردي';
+  if (from === to) return 'اختر شريك غيرك';
+  const inTeam = (u: string) => (t.teams ?? []).some((x) => x.includes(u));
+  if (inTeam(from)) return 'أنت مسجل في فريق';
+  if (inTeam(to)) return `${toName} مسجل مع فريق ثاني`;
+  if ((t.teamReqs ?? []).some((r) => r.from === from)) return 'عندك دعوة شراكة تنتظر الرد';
+  return { ...t, teamReqs: [...(t.teamReqs ?? []).filter((r) => !(r.from === to && r.to === from)), { from, fromName, to, toName, at: now }] };
+}
+
+/** الشريك يرد: لو وافق يتسجلون كفريق على طول */
+export function answerPartner(t: Tour, to: string, from: string, ok: boolean, now: number): Tour | string {
+  const e = openCheck(t, now); if (e) return e;
+  const r = (t.teamReqs ?? []).find((x) => x.from === from && x.to === to);
+  if (!r) return 'ما فيه دعوة';
+  const rest = (t.teamReqs ?? []).filter((x) => x !== r);
+  if (!ok) return { ...t, teamReqs: rest };
+  if ((t.teams ?? []).some((x) => x.includes(from) || x.includes(to))) return { ...t, teamReqs: rest };
+  const regd = new Set(t.players.filter((p) => p.st === 'a').map((p) => p.uid));
+  const adding = [from, to].filter((u) => !regd.has(u)).length;
+  if (regd.size + adding > t.open!.max * 2) return 'اكتمل العدد';
+  const players = [...t.players.filter((p) => p.uid !== from && p.uid !== to), { uid: from, name: r.fromName, st: 'a' as const }, { uid: to, name: r.toName, st: 'a' as const }];
+  return { ...t, players, teams: [...(t.teams ?? []), [from, to]], teamReqs: rest.filter((x) => x.from !== to && x.to !== to && x.from !== from) };
+}
