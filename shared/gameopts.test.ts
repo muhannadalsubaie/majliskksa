@@ -43,7 +43,7 @@ describe('خيارات الألعاب الجديدة', () => {
     expect(gameTitle('scopa', s.variant)).toBe('سكوبا الإسبانية');
     expect(optControls(s).find((c) => c.key === 'target')?.value).toBe(21);
     expect(optControls(s).some((c) => c.key === 'doubles')).toBe(true);
-    expect(allowedPlayers(setOpt(table('n99', 0, [], 1).t, 'mode', 1))).toEqual([3]);
+    expect(allowedPlayers(setOpt(table('n99', 0, [], 1).t, 'mode', 2))).toEqual([3]);
     expect(allowedPlayers(setOpt(table('lono', 0, [], 1).t, 'teams', 1))).toEqual([4]);
     expect(table('lono', 0, [], 1).t.seats.length).toBe(6);
   });
