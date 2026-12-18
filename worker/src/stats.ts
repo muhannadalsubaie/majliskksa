@@ -6,7 +6,7 @@ import { MEDAL_NAMES, monthKey, prevMonthKey, type StatEntry } from '../../share
 const hub = (env: Env, uid: string) => env.HUBS.get(env.HUBS.idFromName(uid));
 const boardHub = (env: Env) => env.HUBS.get(env.HUBS.idFromName('__board__'));
 
-async function pushTo(env: Env, uid: string, title: string, body: string, type: string) {
+export async function pushTo(env: Env, uid: string, title: string, body: string, type: string) {
   const tokens = await hub(env, uid).pushTokens().catch(() => [] as string[]);
   if (!tokens.length) return;
   const dead = await sendPush(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT ?? '', tokens, { title, body, data: { type } }).catch(() => [] as string[]);

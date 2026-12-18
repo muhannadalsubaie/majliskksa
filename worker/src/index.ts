@@ -26,6 +26,13 @@ import { SUPPORT_REPLY_MAX_CHARS } from './user-hub';
 export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
 export { BowlingRoom } from './bowling-room';
+export { TourRoom } from './tour-room';
+import { tourPublic } from './tour-room';
+import { cleanSpec, monthOf, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
+
+/** إطارات الصورة بالترتيب، وعدد ألوان الاسم */
+const LOOK_FRAMES = ['bronze', 'silver', 'gold', 'crown'];
+const LOOK_COLORS = 7;
 
 
 const CORS = {
@@ -350,6 +357,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (!user) return json({ error: 'unauthenticated' }, 401);
     if (await stagingDenied(user.uid)) return json({ error: 'staging' }, 403);
     const hub = (uid: string) => env.HUBS.get(env.HUBS.idFromName(uid));
+    /** الإطارات المفتوحة: برونزي/فضي/ذهبي من أعلى ميدالية أخذها، والتاج لبطل شهر أو بطولة */
+    const earnedFrames = async (uid: string): Promise<string[]> => {
+      const [medals, trophies] = await Promise.all([hub(uid).medals(), hub(uid).trophies()]);
+      const top = Math.max(0, ...medals.map((m) => m.v));
+      const out = LOOK_FRAMES.filter((_, i) => i < 3 && top >= i + 1);
+      if (top >= 4 || trophies.some((x) => x.t === 'cup')) out.push('crown');
+      else if (trophies.length && !out.includes('gold')) out.push('gold');
+      return out;
+    };
 
     /** اسم المستخدم الفريد من ملف اللاعب (إلزامي لدخول الطاولات) */
     const usernameOf = async (uid: string): Promise<string> => {
@@ -699,12 +715,14 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const now = Date.now();
       await ensureChampions(env, now).catch(() => {});
       const month = monthKey(now);
-      const [bio, stats, medals, friend, banned] = await Promise.all([
+      const [bio, stats, medals, friend, banned, trophies, look] = await Promise.all([
         hub(uid).getBio(), hub(uid).monthStats(month), hub(uid).medals(),
         uid === user.uid ? false : hub(user.uid).isFriend(uid), uid === user.uid ? false : hub(user.uid).isBanned(uid),
+        hub(uid).trophies(), hub(uid).getLook(),
       ]);
       const sent = uid === user.uid ? false : (await hub(user.uid).sentRequests()).includes(uid);
-      return json({ uid, username, self: uid === user.uid, bio, month, stats, medals, friend, banned, sent });
+      const frames = uid === user.uid ? await earnedFrames(uid) : undefined;
+      return json({ uid, username, self: uid === user.uid, bio, month, stats, medals, friend, banned, sent, trophies, look, ...(frames ? { frames } : {}) });
     }
     if (pathname === '/profile/bio' && request.method === 'POST') {
       const bio = String((await body()).bio ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
@@ -721,6 +739,125 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const out: Record<string, number> = {};
       await Promise.all(uids.map(async (u) => { const m = medalOf((await hub(u).monthStats(month))[kind]?.best ?? 0); if (m) out[u] = m; }));
       return json({ medals: out });
+    }
+    // ───── شكل المشترك: إطار الصورة (من الميداليات اللي أخذها) ولون الاسم ─────
+    if (pathname === '/profile/look' && request.method === 'POST') {
+      const b = await body();
+      if (!devAuth && !isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil)) return json({ error: 'pro-only' }, 403);
+      const f = typeof b.f === 'string' && LOOK_FRAMES.includes(b.f) ? b.f : undefined;
+      const c = typeof b.c === 'number' && Number.isInteger(b.c) && b.c >= 1 && b.c <= LOOK_COLORS ? b.c : undefined;
+      if (f && !(await earnedFrames(user.uid)).includes(f)) return json({ error: 'frame-locked' }, 403);
+      const look = { ...(f ? { f } : {}), ...(c ? { c } : {}) };
+      await hub(user.uid).setLook(look);
+      return json({ ok: true, look });
+    }
+    // أشكال مجموعة لاعبين (الطاولة، الأصدقاء، المتصدرين): المشتركين بس يطلع شكلهم
+    if (pathname === '/profile/looks' && request.method === 'POST') {
+      const b = await body();
+      const uids = [...new Set((Array.isArray(b.uids) ? b.uids : []).filter((x): x is string => typeof x === 'string'))].slice(0, 40);
+      const fs = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      const out: Record<string, { f?: string; c?: number }> = {};
+      await Promise.all(uids.map(async (u) => {
+        const look = (await hub(u).getLook().catch(() => ({}))) as { f?: string; c?: number };
+        if (!look.f && !look.c) return;
+        if (!devAuth && !isPro((await fs.get('users', u).catch(() => null))?.proUntil)) return;
+        out[u] = look;
+      }));
+      return json({ looks: out });
+    }
+    if (pathname === '/profile/trophies' && request.method === 'POST') {
+      const uid = String((await body()).uid ?? '') || user.uid;
+      return json({ trophies: await hub(uid).trophies() });
+    }
+
+    // ───── البطولات (الخادم التجريبي بس) ─────
+    if (pathname.startsWith('/tours/') && request.method === 'POST') {
+      if (!STAGING || !env.TOURS) return json({ error: 'not-found' }, 404);
+      const TOURS = env.TOURS;
+      const b = await body();
+      const tourStub = (id: string) => TOURS.get(TOURS.idFromString(id));
+      const tid = typeof b.id === 'string' && /^[0-9a-f]{64}$/.test(b.id) ? b.id : '';
+      const month = monthOf(Date.now());
+      const proNow = async () => devAuth || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
+      const res = (r: { error: string } | object) => ('error' in r ? json(r, 400) : json(r));
+
+      if (pathname === '/tours/quota') {
+        return json({ made: await hub(user.uid).toursMade(month), max: TOURS_PER_MONTH, pro: await proNow() });
+      }
+      if (pathname === '/tours/create') {
+        if (!(await proNow())) return json({ error: 'pro-only' }, 403);
+        const username = await usernameOf(user.uid);
+        if (!username) return json({ error: 'no-username' }, 400);
+        const now = Date.now();
+        const spec = cleanSpec((b.spec ?? {}) as Record<string, unknown>, now);
+        if (typeof spec === 'string') return json({ error: 'tour-spec', message: spec }, 400);
+        // المدعوين من الأصدقاء بس (والمنظّم يشارك لو اختار)
+        const friends = (await hub(user.uid).getState()).friends;
+        const fname = new Map(friends.map((f) => [f.uid, f.username]));
+        const invited = [...new Set((Array.isArray(b.invite) ? b.invite : []).filter((x): x is string => typeof x === 'string' && fname.has(x)))];
+        const play = b.play === true;
+        const players = [...(play ? [{ uid: user.uid, name: username, st: 'a' as const }] : []), ...invited.map((u) => ({ uid: u, name: fname.get(u)!, st: 'p' as const }))];
+        const teamsN = Math.floor(players.length / spec.teamSize);
+        if (teamsN < TOUR_MIN || teamsN > TOUR_MAX || players.length % spec.teamSize) {
+          return json({ error: 'tour-spec', message: `العدد لازم يكون من ${TOUR_MIN} إلى ${TOUR_MAX} ${spec.teamSize === 2 ? 'فرق (لاعبين زوجي)' : 'لاعبين'}` }, 400);
+        }
+        let teams: string[][] | undefined;
+        if (spec.teamSize === 2 && !spec.draw) {
+          const all = new Set(players.map((p) => p.uid));
+          const raw = (Array.isArray(b.teams) ? b.teams : []) as unknown[];
+          teams = raw.filter((x): x is string[] => Array.isArray(x) && x.length === 2 && x.every((u) => typeof u === 'string' && all.has(u)));
+          const used = teams.flat();
+          if (teams.length !== teamsN || new Set(used).size !== used.length) return json({ error: 'tour-spec', message: 'رتّب الفرق: كل لاعب في فريق واحد' }, 400);
+        }
+        // ٣ بطولات بالشهر (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
+        if (!devAuth && !(await hub(user.uid).tryLock('tourCreate', 5000))) return json({ error: 'busy' }, 429);
+        try {
+          if (!devAuth && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
+          const id = TOURS.newUniqueId();
+          const inviteBy = spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
+          const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month };
+          await TOURS.get(id).create(tour);
+          await hub(user.uid).addTourMade(month, 1);
+          await Promise.all([user.uid, ...invited].map((u) => hub(u).addTour(tour.id).catch(() => {})));
+          return json({ id: tour.id });
+        } finally {
+          if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
+        }
+      }
+      if (pathname === '/tours/mine') {
+        const ids = await hub(user.uid).tours();
+        const list = (await Promise.all(ids.slice(0, 30).map(async (id) => {
+          const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
+          if (!t) return null;
+          const v = tourPublic(t, user.uid);
+          return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, isOwner: v.isOwner, myInvite: v.myInvite, next: v.next, champ: v.champ, teams: v.entrants.length || v.players.length };
+        }))).filter((x) => x && (x.myInvite !== 'd' || x.isOwner));
+        return json({ tours: list });
+      }
+      if (!tid) return json({ error: 'bad-request' }, 400);
+      const stub = tourStub(tid);
+      if (pathname === '/tours/get') {
+        const t = (await stub.get()) as Tour | null;
+        if (!t) return json({ error: 'not-found' }, 404);
+        return json({ tour: tourPublic(t, user.uid) });
+      }
+      if (pathname === '/tours/respond') return res(await stub.respond(user.uid, b.ok === true));
+      if (pathname === '/tours/cancel') {
+        const r = await stub.cancel(user.uid);
+        if ('error' in r) return json(r, 400);
+        await hub(user.uid).addTourMade(r.month, -1);
+        return json({ ok: true });
+      }
+      const match = typeof b.match === 'string' ? b.match.slice(0, 20) : '';
+      if (pathname === '/tours/postpone') return res(await stub.postpone(user.uid, match, Number(b.at) || 0));
+      if (pathname === '/tours/postpone-answer') return res(await stub.answer(user.uid, match, b.ok === true));
+      if (pathname === '/tours/watch') {
+        const t = await stub.get();
+        const tableId = await stub.tableOf(match);
+        if (!t || !tableId) return json({ error: 'not-found' }, 404);
+        return json({ tableId });
+      }
+      return json({ error: 'not-found' }, 404);
     }
     // لوحة المتصدرين: أعلى ١٠ بالفوز المتتالي لكل لعبة في الشهر، وأبطال الشهر الماضي أول ٣ أيام
     if (pathname === '/board' && request.method === 'POST') {

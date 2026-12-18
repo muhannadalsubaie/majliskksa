@@ -22,6 +22,10 @@ import { type OptControl, optControls, optCounts } from './gameopts';
 /** أسماء المقاعد (للنصوص) */
 export const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
 import { BOT_REPLACE_AFTER_MS, KICK_BLOCK_MS, LOBBY_LEAVE_AFTER_MS, SPECTATOR_LEAVE_AFTER_MS } from './economy';
+import { TOUR_AWAY_MS } from './tour';
+import type { TourTable } from './tourTable';
+/** مهلة حجز المقعد: البطولة ٤ دقايق (بعد ٢٠ ثانية الانقطاع القصير)، والعادي ٣ */
+export const awayMs = (t: { tour?: unknown }) => (t.tour ? TOUR_AWAY_MS - 20_000 : BOT_REPLACE_AFTER_MS);
 
 export interface Member { uid: string; username: string; isBot: boolean }
 
@@ -130,6 +134,8 @@ export interface TableData {
   dominoLog?: { hand: number; lines: string[] }[];
   /** سجل اللودو: الرميات والحركات بالترتيب */
   ludoLog?: string[];
+  /** طاولة مباراة بطولة: السيرفر يديرها (جاهز، الغياب، أفضل ٢ من ٣) */
+  tour?: TourTable;
 }
 
 /** سطر في السجل: نوع اللعب والمشتري وأبناط ونقاط كل فريق */
@@ -214,13 +220,13 @@ export function markBack(t: TableData, uid: string): TableData {
 
 /** من انتهت مهلته (يُستبدل بروبوت) */
 export function awayExpired(t: TableData, now: number): string[] {
-  return Object.entries(t.away ?? {}).filter(([, at]) => now - at >= BOT_REPLACE_AFTER_MS).map(([uid]) => uid);
+  return Object.entries(t.away ?? {}).filter(([, at]) => now - at >= awayMs(t)).map(([uid]) => uid);
 }
 
 /** أقرب موعد لانتهاء مهلة لاعب منقطع (null إن لم يوجد) */
 export function nextAwayDeadline(t: TableData): number | null {
   const times = Object.values(t.away ?? {});
-  return times.length ? Math.min(...times) + BOT_REPLACE_AFTER_MS : null;
+  return times.length ? Math.min(...times) + awayMs(t) : null;
 }
 
 /** يحل روبوت مكان لاعب منقطع، ويصبح اللاعب مشاهداً (يستطيع المالك إعادته لاحقاً) */
@@ -1284,7 +1290,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     seats: t.seats.map((m) => {
       if (!m) return null;
       const at = t.away?.[m.uid];
-      return at !== undefined ? { username: m.username, isBot: m.isBot, away: true, awayUntil: at + BOT_REPLACE_AFTER_MS } : { username: m.username, isBot: m.isBot };
+      return at !== undefined ? { username: m.username, isBot: m.isBot, away: true, awayUntil: at + awayMs(t) } : { username: m.username, isBot: m.isBot };
     }),
     seatUids: t.seats.map((m) => m?.uid ?? ''),
     history: t.history ?? [],

@@ -2,6 +2,10 @@ import { DurableObject } from 'cloudflare:workers';
 import { configureStaging } from './staging';
 import type { Env } from './env';
 import { addResult, medalOf, type GameStat, type MedalRec } from '../../shared/stats';
+import type { TourAward } from './tour-room';
+
+/** شكل المشترك: f الإطار (bronze/silver/gold/crown)، c لون الاسم (رقم من اللوحة) */
+export interface Look { f?: string; c?: number }
 
 export interface BoardEntry { uid: string; username: string; best: number; at: number }
 
@@ -499,6 +503,33 @@ export class UserHub extends DurableObject<Env> {
     }
     return { stat, medal: m1 > m0 ? m1 : 0 };
   }
+
+  // ───── البطولات ─────
+  /** البطولات اللي له فيها دعوة أو نظمها (الأحدث أول) */
+  async tours(): Promise<string[]> { return (await this.ctx.storage.get<string[]>('tours')) ?? []; }
+  async addTour(id: string): Promise<void> {
+    const list = (await this.tours()).filter((x) => x !== id);
+    await this.ctx.storage.put('tours', [id, ...list].slice(0, 60));
+  }
+  /** كم بطولة نظم هالشهر (الملغية قبل البداية ما تنحسب) */
+  async toursMade(month: string): Promise<number> { return (await this.ctx.storage.get<number>(`tourMade:${month}`)) ?? 0; }
+  async addTourMade(month: string, delta: number): Promise<number> {
+    const n = Math.max(0, (await this.toursMade(month)) + delta);
+    await this.ctx.storage.put(`tourMade:${month}`, n);
+    return n;
+  }
+  /** الكؤوس وميداليات المركز الثاني (مرة وحدة لكل بطولة) */
+  async trophies(): Promise<TourAward[]> { return (await this.ctx.storage.get<TourAward[]>('trophies')) ?? []; }
+  async addTrophy(a: TourAward): Promise<boolean> {
+    const list = await this.trophies();
+    if (list.some((x) => x.id === a.id)) return false;
+    await this.ctx.storage.put('trophies', [a, ...list].slice(0, 300));
+    await this.push({ type: 'trophy', trophy: a });
+    return true;
+  }
+  /** شكل المشترك: الإطار ولون الاسم */
+  async getLook(): Promise<Look> { return (await this.ctx.storage.get<Look>('look')) ?? {}; }
+  async setLook(look: Look): Promise<void> { await this.ctx.storage.put('look', look); }
 
   /** تاج بطل الشهر في سجل الميداليات (مرة وحدة لكل شهر ولعبة) */
   async addCrown(month: string, kind: string, n: number): Promise<boolean> {

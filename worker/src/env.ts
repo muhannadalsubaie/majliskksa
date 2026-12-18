@@ -3,6 +3,7 @@ import type { UserHub } from './user-hub';
 import type { VoiceRoom } from './voice-room';
 import type { Presence } from './presence';
 import type { BowlingRoom } from './bowling-room';
+import type { TourRoom } from './tour-room';
 
 export interface Env {
   FIREBASE_PROJECT_ID: string;
@@ -19,6 +20,8 @@ export interface Env {
   PRESENCE: DurableObjectNamespace<Presence>;
   /** غرف البولينج أونلاين: موجودة في الخادم التجريبي بس */
   BOWLING?: DurableObjectNamespace<BowlingRoom>;
+  /** البطولات: موجودة في الخادم التجريبي بس */
+  TOURS?: DurableObjectNamespace<TourRoom>;
   /** للتطوير المحلي فقط (ملف .dev.vars): يسمح بتوكنات وهمية ويتجاوز العملات. لا يُضبط في الإنتاج أبداً. */
   DEV_AUTH?: string;
   /** "1" = نقبل مكافأة الإعلانات التجريبية بلا SSV (أثناء التطوير بإعلانات Google التجريبية فقط) */

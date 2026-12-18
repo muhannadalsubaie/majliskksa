@@ -65,7 +65,9 @@
           { "name": "VOICES", "class_name": "VoiceRoom" },
           { "name": "PRESENCE", "class_name": "Presence" },
           // البولينج أونلاين (التجريبي بس)
-          { "name": "BOWLING", "class_name": "BowlingRoom" }
+          { "name": "BOWLING", "class_name": "BowlingRoom" },
+          // البطولات (التجريبي بس)
+          { "name": "TOURS", "class_name": "TourRoom" }
         ]
       },
       "migrations": [
@@ -73,7 +75,8 @@
         { "tag": "v2", "new_sqlite_classes": ["UserHub"] },
         { "tag": "v3", "new_sqlite_classes": ["VoiceRoom"] },
         { "tag": "v4", "new_sqlite_classes": ["Presence"] },
-        { "tag": "v5", "new_sqlite_classes": ["BowlingRoom"] }
+        { "tag": "v5", "new_sqlite_classes": ["BowlingRoom"] },
+        { "tag": "v6", "new_sqlite_classes": ["TourRoom"] }
       ],
       "vars": {
         "STAGING": "1",

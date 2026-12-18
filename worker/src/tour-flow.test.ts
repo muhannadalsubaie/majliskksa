@@ -1,0 +1,514 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * البطولة كاملة بدون Cloudflare: غرفة البطولة الحقيقية + طاولات حقيقية (TableRoom) بتخزين ومنبهات وهمية.
+ * الوقت وهمي: نقدمه ونشغل المنبهات بالترتيب. اللاعبين «متصلين» بمقابس وهمية، ومؤقت الدور يلعب عنهم.
+ */
+
+vi.mock('cloudflare:workers', () => ({ DurableObject: class { ctx: unknown; env: unknown; constructor(ctx: unknown, env: unknown) { this.ctx = ctx; this.env = env; } } }));
+const PRO = new Set<string>();
+vi.mock('./firestore', () => ({
+  Firestore: class {
+    async get(coll: string, id: string) { return coll === 'users' ? { proUntil: PRO.has(id) ? Date.now() + 86_400_000 : 0 } : null; }
+    async adjustCoins() { return 1000; }
+    async canPay() { return true; }
+    async set() {}
+    async remove() {}
+    async update() {}
+  },
+}));
+const PUSHES: { uid: string; title: string; body: string }[] = [];
+vi.mock('./stats', () => ({
+  recordMatch: async () => {},
+  ensureChampions: async () => [],
+  pushTo: async (_env: unknown, uid: string, title: string, body: string) => { PUSHES.push({ uid, title, body }); },
+}));
+(globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class { constructor(public a: string, public b: string) {} };
+(globalThis as Record<string, unknown>).WebSocket = { OPEN: 1 };
+// الاتصال الحقيقي (fetch): الطرفين مقابس وهمية، والخادم ياخذ الثاني
+(globalThis as Record<string, unknown>).WebSocketPair = class { 0: unknown; 1: unknown; constructor() { this[0] = new FakeWs(''); this[1] = new FakeWs(''); } };
+
+const { TableRoom } = await import('./table-room');
+const { TourRoom, tourPublic } = await import('./tour-room');
+const { cleanSpec } = await import('../../shared/tour');
+type Tour = import('../../shared/tour').Tour;
+
+class FakeWs {
+  sent: Record<string, any>[] = [];
+  readyState = 1;
+  closed = false;
+  att: Record<string, unknown>;
+  constructor(public uid: string) { this.att = { uid }; }
+  send(t: string) { this.sent.push(JSON.parse(t)); }
+  close() { this.closed = true; this.readyState = 3; }
+  deserializeAttachment() { return this.att; }
+  serializeAttachment(a: Record<string, unknown>) { this.att = a; }
+  events() { return this.sent.filter((m) => m.type === 'events' || m.type === 'state').flatMap((m) => m.events ?? []); }
+  view() { return [...this.sent].reverse().find((m) => m.type === 'state')?.view; }
+}
+
+interface Inst { obj: any; alarm: number | null; sockets: FakeWs[]; store: Map<string, unknown> }
+
+function world() {
+  const insts = new Map<string, Inst>();
+  const waits: Promise<unknown>[] = [];
+  const hubs = new Map<string, Record<string, any[]>>();
+  let seq = 0;
+  const env: Record<string, unknown> = { FIREBASE_PROJECT_ID: 'p', FIREBASE_SERVICE_ACCOUNT: '', STAGING: '1' };
+  const ctxFor = (key: string, inst: Inst) => ({
+    id: { toString: () => key },
+    storage: {
+      get: async (k: string) => structuredClone(inst.store.get(k)),
+      put: async (k: string | Record<string, unknown>, v?: unknown) => {
+        if (typeof k === 'string') inst.store.set(k, structuredClone(v)); else for (const [a, b] of Object.entries(k)) inst.store.set(a, structuredClone(b));
+      },
+      delete: async (k: string | string[]) => { for (const x of Array.isArray(k) ? k : [k]) inst.store.delete(x); return true; },
+      list: async ({ prefix }: { prefix?: string } = {}) => new Map([...inst.store.entries()].filter(([k]) => !prefix || k.startsWith(prefix))),
+      setAlarm: async (at: number) => { inst.alarm = at; },
+      getAlarm: async () => inst.alarm,
+      deleteAlarm: async () => { inst.alarm = null; },
+      deleteAll: async () => { inst.store.clear(); },
+    },
+    getWebSockets: () => inst.sockets.filter((w) => !w.closed),
+    acceptWebSocket: (ws: FakeWs) => { inst.sockets.push(ws); },
+    setWebSocketAutoResponse: () => {},
+    getWebSocketAutoResponseTimestamp: () => undefined,
+    waitUntil: (p: Promise<unknown>) => { waits.push(p); },
+  });
+  const ns = (Cls: any) => {
+    const get = (id: { toString(): string } | string) => {
+      const key = String(id);
+      let inst = insts.get(key);
+      if (!inst) {
+        inst = { obj: null, alarm: null, sockets: [], store: new Map() };
+        insts.set(key, inst);
+        inst.obj = new Cls(ctxFor(key, inst), env);
+      }
+      return inst.obj;
+    };
+    return {
+      newUniqueId: () => { const s = (++seq).toString(16).padStart(64, '0'); return { toString: () => s }; },
+      idFromString: (s: string) => s,
+      idFromName: (n: string) => `name:${n}`,
+      get,
+    };
+  };
+  // مركز اللاعب: يسجل كل استدعاء (الإشعارات والدعوات والكؤوس)
+  const hubProxy = (uid: string) => {
+    if (!hubs.has(uid)) hubs.set(uid, {});
+    const rec = hubs.get(uid)!;
+    return new Proxy({}, {
+      get: (_t, name: string) => {
+        if (name === 'then') return undefined;
+        return async (...args: unknown[]) => {
+          (rec[name] ??= []).push(args);
+          if (name === 'pushTokens') return [];
+          if (name === 'isBanned' || name === 'blocksJoin') return false;
+          if (name === 'bannedFrom') return [];
+          if (name === 'banGet') return {};
+          return undefined;
+        };
+      },
+    });
+  };
+  env.TABLES = ns(TableRoom);
+  env.TOURS = ns(TourRoom);
+  env.HUBS = { idFromName: (n: string) => n, get: (n: string) => hubProxy(n) };
+  env.PRESENCE = { idFromName: (n: string) => n, get: () => hubProxy('__presence__') };
+  env.VOICES = { idFromName: (n: string) => n, get: () => hubProxy('__voice__') };
+
+  const settle = async () => { for (let i = 0; i < 20; i++) { const ps = waits.splice(0); await Promise.allSettled(ps); await new Promise((r) => setImmediate(r)); if (!waits.length) break; } };
+  /** يقدم الوقت لين until ويشغل كل منبه جا وقته بالترتيب */
+  const runUntil = async (until: number, stop?: () => boolean) => {
+    for (let n = 0; n < 200_000; n++) {
+      if (stop?.()) return;
+      let best: [string, Inst] | null = null;
+      for (const e of insts) if (e[1].alarm !== null && (!best || e[1].alarm! < best[1].alarm!)) best = e;
+      if (!best) {
+        // المنبه أحياناً ينضبط بعد شوي (بعد ما يخلص الحفظ): ننتظر لحظة قبل ما نوقف
+        let found = false;
+        for (let k = 0; k < 20 && !found; k++) { await new Promise((r) => setTimeout(r, 2)); await settle(); found = [...insts.values()].some((i) => i.alarm !== null); }
+        if (found) continue;
+        break;
+      }
+      if (best[1].alarm! > until) break;
+      const at = Math.max(Date.now(), best[1].alarm!);
+      vi.setSystemTime(at);
+      best[1].alarm = null;
+      FIRES.set(best[0], (FIRES.get(best[0]) ?? 0) + 1);
+      await best[1].obj.alarm();
+      await settle();
+    }
+    if (Date.now() < until) vi.setSystemTime(until);
+  };
+  const tables = () => [...insts.entries()].filter(([, i]) => i.obj instanceof TableRoom).map(([k, i]) => ({ id: k, ...i }));
+  const tableData = (id: string) => insts.get(id)!.store.get('table') as any;
+  /** اللاعب يدخل الطاولة (من الدعوة) ويتصل */
+  const enter = async (tableId: string, uid: string, name = uid) => {
+    const inst = insts.get(tableId)!;
+    const r = await inst.obj.joinTable({ uid, username: name });
+    if ('error' in r) return { r, ws: null as FakeWs | null };
+    const before = inst.sockets.length;
+    // Response بحالة 101 ما تنفع في node: الخطأ يجي بعد ما ينفتح الاتصال وتنرسل الرسائل
+    await inst.obj.fetch(new Request('https://x/ws', { headers: { Upgrade: 'websocket', 'X-Uid': uid } })).catch(() => {});
+    await settle();
+    const ws = inst.sockets[before] ?? null;
+    return { r, ws };
+  };
+  const say = async (tableId: string, ws: FakeWs, m: Record<string, unknown>) => { await insts.get(tableId)!.obj.webSocketMessage(ws, JSON.stringify(m)); await settle(); };
+  return { env, insts, hubs, runUntil, tables, tableData, enter, say, settle, tour: (id: string) => (env.TOURS as any).get(id) as InstanceType<typeof TourRoom> };
+}
+
+export const FIRES = new Map<string, number>();
+const T0 = Date.UTC(2026, 11, 20, 15, 0); // ٦ المغرب بتوقيت السعودية
+const U = (i: number) => `u${i}`;
+
+function makeTour(w: ReturnType<typeof world>, raw: Record<string, unknown>, n: number): Tour {
+  const spec = cleanSpec({ name: 'كأس المجلس', dayFrom: 0, dayTo: 24, slotMins: 120, startAt: T0 + 3600_000, ...raw }, T0);
+  if (typeof spec === 'string') throw new Error(spec);
+  const players = Array.from({ length: n }, (_, i) => ({ uid: U(i), name: `لاعب${i}`, st: 'p' as const }));
+  const teams = spec.teamSize === 2 && !spec.draw ? Array.from({ length: n / 2 }, (_, i) => [U(2 * i), U(2 * i + 1)]) : undefined;
+  const id = (w.env.TOURS as any).newUniqueId().toString();
+  return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12' };
+}
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); PRO.clear(); PUSHES.length = 0; });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)', () => {
+  it('الدعوات ← القفل ← فتح الطاولات قبل ٥ دقايق ← جاهز ← اللعب ← النتائج ← النهائي بالغياب ← الكأس والمركز الثاني', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'baloot', teamSize: 2, format: 'knockout', turnLimit: 10, watch: 'players', pro: { qaid: true, sawa: true, autoLast: true } }, 8);
+    const room = w.tour(t.id);
+    await room.create(t);
+    await w.settle();
+    // الدعوات وصلت للكل (إشعار داخل التطبيق + الجوال)
+    for (let i = 0; i < 8; i++) expect(w.hubs.get(U(i))?.sendEvent?.some((a: any) => a[0].type === 'tourInvite')).toBe(true);
+    expect(PUSHES.filter((p) => p.title.includes('دعوة')).length).toBe(8);
+    // الكل وافق: تنقفل على طول
+    for (let i = 0; i < 8; i++) await room.respond(U(i), true);
+    await w.settle();
+    let tour = (await room.get())!;
+    expect(tour.phase).toBe('run');
+    expect(tour.entrants.length).toBe(4);
+    // مو كل المشاركين مشتركين: خيارات المشتركين انطفت
+    expect(tour.spec.pro.qaid).toBe(false);
+    // الفرق اللي حددها المنظم (الشريكين مع بعض)
+    for (const e of tour.entrants) expect(Number(e.uids[1].slice(1))).toBe(Number(e.uids[0].slice(1)) + 1);
+    const semis = tour.matches.filter((m) => m.round === 0 && !m.bye);
+    expect(semis.length).toBe(2);
+    expect(semis[0].at).toBe(T0 + 3600_000);
+
+    // تذكير قبل ساعة (البداية بعد ساعة بالضبط): ينرسل مع القفل في المنبه
+    await w.runUntil(T0 + 1000);
+    expect(PUSHES.some((p) => p.title === 'تذكير بالبطولة')).toBe(true);
+    // قبل الموعد بست دقايق: ما فيه طاولات
+    await w.runUntil(semis[0].at - 6 * 60_000);
+    expect(w.tables().length).toBe(0);
+    // قبل بخمس دقايق: انفتحت طاولتين، كل لاعب وصلته دعوة للطاولة
+    await w.runUntil(semis[0].at - 5 * 60_000 + 1000);
+    expect(w.tables().length).toBe(2);
+    tour = (await room.get())!;
+    for (const m of semis) {
+      const mm = tour.matches.find((x) => x.id === m.id)!;
+      expect(mm.st).toBe('open');
+      const uids = [...tour.entrants.find((e) => e.id === mm.a)!.uids, ...tour.entrants.find((e) => e.id === mm.b)!.uids];
+      for (const u of uids) expect(w.hubs.get(u)?.pushInvite?.some((a: any) => a[0].tableId === mm.table)).toBe(true);
+      // المقاعد جاهزة: الشريكين متقابلين (٠ و٢ ضد ١ و٣)
+      const td = w.tableData(mm.table!);
+      expect(td.tour.sideOf).toEqual([0, 1, 0, 1]);
+      expect(td.seats.map((s: any) => s.uid)).toEqual([uids[0], uids[2], uids[1], uids[3]]);
+      expect(td.isPrivate).toBe(true);
+    }
+
+    // ── المباراة الأولى: الكل يدخل ويضغط جاهز ──
+    const m1 = tour.matches.find((x) => x.id === semis[0].id)!;
+    const m2 = tour.matches.find((x) => x.id === semis[1].id)!;
+    const side = (id?: string | null) => tour.entrants.find((e) => e.id === id)!.uids;
+    const p1 = [...side(m1.a), ...side(m1.b)];
+    const ws1: Record<string, FakeWs> = {};
+    for (const u of p1) { const { ws } = await w.enter(m1.table!, u); ws1[u] = ws!; }
+    // متفرج من البطولة (لاعب المباراة الثانية): يدخل بصمت
+    const watcher = side(m2.a)[0];
+    const { ws: wws } = await w.enter(m1.table!, watcher);
+    expect(wws).not.toBeNull();
+    expect(wws!.events()).toContain('دخلت تتفرج');
+    // غريب: التفرج للمشاركين بس
+    const stranger = await w.enter(m1.table!, 'zz');
+    expect('error' in stranger.r && stranger.r.error).toBe('tour-watch');
+    // اللاعبين ما يدرون عن المتفرج: لا إعلان ولا اسم، بس العدد
+    const pv = ws1[p1[0]].view();
+    expect(pv.spectators).toEqual([]);
+    expect(pv.tour.watchers).toBe(1);
+    expect(pv.voice).toEqual([]);
+    for (const u of p1) expect(ws1[u].events().join(' ')).not.toContain(watcher);
+    // الدردشة والتحكم مقفلين
+    await w.say(m1.table!, ws1[p1[0]], { type: 'chat', text: 'هلا' });
+    expect(ws1[p1[0]].sent.some((m) => m.type === 'error' && String(m.message ?? m.error ?? '').includes('الدردشة مقفلة'))).toBe(true);
+    await w.say(m1.table!, ws1[p1[0]], { type: 'start' });
+    expect(w.tableData(m1.table!).game ?? null).toBeNull();
+    // ثلاثة جاهزين: ما تبدأ
+    for (const u of p1.slice(0, 3)) await w.say(m1.table!, ws1[u], { type: 'tourReady' });
+    expect(w.tableData(m1.table!).tour.started).toBeFalsy();
+    // الرابع: تبدأ على طول
+    await w.say(m1.table!, ws1[p1[3]], { type: 'tourReady' });
+    expect(w.tableData(m1.table!).tour.started).toBe(true);
+    expect(w.tableData(m1.table!).game).toBeTruthy();
+    expect(w.tableData(m1.table!).turnLimit).toBe(10);
+    expect((await room.get())!.matches.find((x) => x.id === m1.id)!.st).toBe('live');
+
+    // ── المباراة الثانية: طرف كامل جاهز، والثاني واحد بس دخل وما ضغط ──
+    const a2 = side(m2.a), b2 = side(m2.b);
+    const ws2: Record<string, FakeWs> = {};
+    for (const u of [...a2, b2[0]]) { const { ws } = await w.enter(m2.table!, u); ws2[u] = ws!; }
+    for (const u of a2) await w.say(m2.table!, ws2[u], { type: 'tourReady' });
+
+    // ── انقطاع في المباراة الأولى: بعد ٤ دقايق روبوت، ولما يرجع ياخذ مقعده ──
+    const drop = p1[1];
+    ws1[drop].close();
+    await w.insts.get(m1.table!)!.obj.webSocketClose(ws1[drop], 1006);
+    await w.settle();
+    const t1 = Date.now();
+    await w.runUntil(t1 + 3 * 60_000);
+    expect(w.tableData(m1.table!).seats.find((s: any) => s?.uid === drop)).toBeTruthy();
+    await w.runUntil(t1 + 4 * 60_000 + 30_000);
+    const seatsNow = w.tableData(m1.table!).seats;
+    expect(seatsNow.find((s: any) => s?.uid === drop)).toBeUndefined();
+    expect(seatsNow.filter((s: any) => s?.isBot).length).toBe(1);
+    const back = await w.enter(m1.table!, drop);
+    expect('error' in back.r).toBe(false);
+    expect(w.tableData(m1.table!).seats.find((s: any) => s?.uid === drop)).toBeTruthy();
+    ws1[drop] = back.ws!;
+
+    // مهلة الحضور للمباراة الثانية (الموعد + ٥ دقايق): الطرف الكامل يفوز بالغياب
+    await w.runUntil(m2.at + 5 * 60_000 + 2000);
+    tour = (await room.get())!;
+    const r2 = tour.matches.find((x) => x.id === m2.id)!;
+    expect(r2.st).toBe('done');
+    expect(r2.win).toBe('a');
+    expect(r2.forfeit).toBe(true);
+    // الطاولة تنقفل بعد دقيقة
+    await w.runUntil(Date.now() + 70_000);
+    expect(w.tableData(m2.table!)).toBeUndefined();
+
+    // ── المباراة الأولى تكمل بالمؤقت لين تخلص ──
+    await w.runUntil(Date.now() + 6 * 3600_000, () => { const x = w.tableData(m1.table!); return !x || !!x.tour?.done; });
+    const td1 = w.tableData(m1.table!);
+    expect(td1.tour.done).toBe(true);
+    tour = (await room.get())!;
+    const r1 = tour.matches.find((x) => x.id === m1.id)!;
+    expect(r1.st).toBe('done');
+    expect(['a', 'b']).toContain(r1.win);
+    // نقاط البلوت للطرف الصح: الفايز نقاطه ١٥٢ أو أكثر
+    const ws = r1.win === 'a' ? r1.score![0] : r1.score![1];
+    expect(ws).toBeGreaterThanOrEqual(152);
+    // النتيجة وصلت إشعار لكل المشاركين
+    expect(PUSHES.filter((p) => p.title === 'نتيجة البطولة').length).toBeGreaterThanOrEqual(16);
+
+    // ── النهائي: انعرف طرفينه، وموعده الجولة الثانية (أو أول ما ينعرف لو تأخر) ──
+    const fin = tour.matches.find((x) => x.stage === 'K' && x.round === 1)!;
+    expect(fin.a && fin.b).toBeTruthy();
+    expect(fin.a).toBe(r1.win === 'a' ? m1.a : m1.b);
+    expect(fin.b).toBe(m2.a);
+    await w.runUntil(fin.at - 5 * 60_000 + 1000);
+    tour = (await room.get())!;
+    const f = tour.matches.find((x) => x.id === fin.id)!;
+    expect(f.st).toBe('open');
+    // الطرفين ما حضروا: خسارة للاثنين، والبطولة تخلص بدون بطل
+    await w.runUntil(Math.max(f.at, Date.now()) + 5 * 60_000 + 2000);
+    tour = (await room.get())!;
+    expect(tour.matches.find((x) => x.id === fin.id)!.win).toBe('none');
+    expect(tour.phase).toBe('done');
+    expect(tour.champ).toBeUndefined();
+  }, 120_000);
+});
+
+describe('الكأس والمركز الثاني', () => {
+  it('البطل ياخذ كأس (مع اسم شريكه)، والثاني ميدالية ذهبية باسم البطولة', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'baloot', teamSize: 2, format: 'knockout' }, 8);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 8; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    const order: string[] = [];
+    for (const round of [0, 1]) {
+      for (const m of tour.matches.filter((x) => x.round === round && !x.bye)) {
+        await room.result(m.id, { win: 'a', score: [152, 80], games: [1, 0] });
+        order.push(m.id);
+        tour = (await room.get())!;
+      }
+    }
+    await w.settle();
+    expect(tour.phase).toBe('done');
+    const champ = tour.entrants.find((e) => e.id === tour.champ)!;
+    const second = tour.entrants.find((e) => e.id === tour.second)!;
+    for (const [i, u] of champ.uids.entries()) {
+      const got = w.hubs.get(u)!.addTrophy.map((a: any) => a[0]);
+      expect(got).toEqual([expect.objectContaining({ t: 'cup', name: 'كأس المجلس', partner: champ.names[1 - i], teams: 4, month: '2026-12' })]);
+    }
+    for (const u of second.uids) expect(w.hubs.get(u)!.addTrophy.map((a: any) => a[0].t)).toEqual(['second']);
+    // مرة وحدة بس حتى لو جت النتيجة مرتين
+    await room.result(order[order.length - 1], { win: 'b', score: [0, 0], games: [0, 1] });
+    await w.settle();
+    expect(w.hubs.get(champ.uids[0])!.addTrophy.length).toBe(1);
+  });
+
+  it('خيارات المشتركين تبقى لو كل المشاركين مشتركين', async () => {
+    const w = world();
+    for (let i = 0; i < 8; i++) PRO.add(U(i));
+    const t = makeTour(w, { kind: 'baloot', teamSize: 2, format: 'league', pro: { qaid: true, manualProjects: true } }, 8);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 8; i++) await room.respond(U(i), true);
+    const tour = (await room.get())!;
+    expect(tour.spec.pro.qaid).toBe(true);
+    expect(tour.spec.pro.manualProjects).toBe(true);
+  });
+});
+
+describe('الدعوات والإلغاء والتأجيل', () => {
+  it('اللي ما ردوا لين آخر موعد ما يدخلون، وأقل من فريقين تنلغي', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    await room.respond(U(0), true);
+    await room.respond(U(1), false);
+    await w.runUntil(t.inviteBy + 1000);
+    const tour = (await room.get())!;
+    expect(tour.phase).toBe('cancel');
+    expect(PUSHES.some((p) => p.body.includes('ما اكتمل العدد'))).toBe(true);
+  });
+
+  it('المنظم يلغي قبل البداية بس', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    expect(await room.cancel(U(0))).toEqual({ error: 'not-owner' });
+    expect(await room.cancel('org')).toEqual({ ok: true, month: '2026-12' });
+    const t2 = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
+    const room2 = w.tour(t2.id);
+    await room2.create(t2);
+    for (let i = 0; i < 4; i++) await room2.respond(U(i), true);
+    expect(await room2.cancel('org')).toEqual({ error: 'tour-locked' });
+  });
+
+  it('التأجيل: مقفل لو المنظم ما فعله، ومرة وحدة بموافقة الخصم', async () => {
+    const w = world();
+    const off = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
+    const r0 = w.tour(off.id);
+    await r0.create(off);
+    for (let i = 0; i < 4; i++) await r0.respond(U(i), true);
+    const m0 = (await r0.get())!.matches[0];
+    const pl0 = (await r0.get())!.entrants.find((e) => e.id === m0.a)!.uids[0];
+    expect(await r0.postpone(pl0, m0.id, m0.at + 30 * 60_000)).toEqual({ error: 'التأجيل مقفل في هذي البطولة' });
+
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league', postpone: true }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    const m = tour.matches.find((x) => x.round === 0)!;
+    const a = tour.entrants.find((e) => e.id === m.a)!.uids[0];
+    const b = tour.entrants.find((e) => e.id === m.b)!.uids[0];
+    // الطرف نفسه ما يوافق على طلبه
+    expect(await room.postpone(a, m.id, m.at + 30 * 60_000)).toEqual({ ok: true });
+    expect(PUSHES.some((p) => p.uid === b && p.title === 'طلب تأجيل')).toBe(true);
+    expect(await room.answer(a, m.id, true)).toEqual({ error: 'ما فيه طلب تأجيل' });
+    expect(await room.answer(b, m.id, true)).toEqual({ ok: true });
+    tour = (await room.get())!;
+    expect(tour.matches.find((x) => x.id === m.id)!.at).toBe(m.at + 30 * 60_000);
+    // مرة ثانية: لا
+    expect(await room.postpone(b, m.id, m.at + 40 * 60_000)).toEqual({ error: 'المباراة تأجلت مرة قبل' });
+    // الطاولة تنفتح على الموعد الجديد، مو القديم
+    await w.runUntil(m.at - 5 * 60_000 + 1000);
+    expect((await room.get())!.matches.find((x) => x.id === m.id)!.st).toBe('wait');
+    await w.runUntil(m.at + 25 * 60_000 + 1000);
+    expect((await room.get())!.matches.find((x) => x.id === m.id)!.st).toBe('open');
+  });
+
+  it('صفحة البطولة: مباراتي الجاية والترتيب', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    const v = tourPublic((await room.get())!, U(0));
+    expect(v.next?.mine).toBe(true);
+    expect(v.league?.length).toBe(4);
+    expect(v.matches.length).toBe(6);
+  });
+});
+
+describe('كل الألعاب على طاولة البطولة الحقيقية', () => {
+  const CASES: [string, Record<string, unknown>][] = [
+    ['بلوت', { kind: 'baloot', teamSize: 2 }],
+    ['طرنيب', { kind: 'tarneeb', teamSize: 2 }],
+    ['تريكس', { kind: 'trix', teamSize: 2 }],
+    ['تريكس كمبلكس', { kind: 'trix', teamSize: 2, complex: true }],
+    ['دومينو فردي', { kind: 'domino', teamSize: 1 }],
+    ['دومينو فرق', { kind: 'domino', teamSize: 2 }],
+    ['جاكارو فردي', { kind: 'jackaroo', teamSize: 1 }],
+    ['جاكارو فرق', { kind: 'jackaroo', teamSize: 2 }],
+    ['لودو فردي', { kind: 'ludo', teamSize: 1 }],
+    ['لودو فرق', { kind: 'ludo', teamSize: 2 }],
+    ['شطرنج', { kind: 'chess', teamSize: 1, turnLimit: 5 }],
+    ['لونو فردي', { kind: 'lono', teamSize: 1 }],
+    ['لونو فرق', { kind: 'lono', teamSize: 2 }],
+    ['٩٩', { kind: 'n99', teamSize: 1 }],
+    ['فاركل', { kind: 'farkle', teamSize: 1 }],
+    ['سكوبا فردي', { kind: 'scopa', teamSize: 1 }],
+    ['سكوبا فرق', { kind: 'scopa', teamSize: 2 }],
+    ['سكوبا إسبانية', { kind: 'scopa', teamSize: 1, spanish: true }],
+    ['بلوت أفضل من ٣', { kind: 'baloot', teamSize: 2, bestOf: 3 }],
+  ];
+  for (const [title, raw] of CASES) {
+    it(`${title}: تبدأ بالجاهزية، والانقطاع ← روبوت يكمل، والنتيجة للطرف الصح`, async () => {
+      const w = world();
+      const spec = cleanSpec({ name: 'كأس', format: 'knockout', dayFrom: 0, dayTo: 24, slotMins: 60, ...raw }, T0);
+      if (typeof spec === 'string') throw new Error(spec);
+      const n = spec.teamSize;
+      const a = Array.from({ length: n }, (_, i) => U(i)), b = Array.from({ length: n }, (_, i) => U(10 + i));
+      const tours = w.env.TOURS as any;
+      const tid = tours.newUniqueId().toString();
+      const tour: Tour = {
+        id: tid, owner: { uid: 'org', name: 'م' }, spec, players: [...a, ...b].map((u) => ({ uid: u, name: u, st: 'a' as const })),
+        entrants: [{ id: 'e0', name: 'أ', uids: a, names: a }, { id: 'e1', name: 'ب', uids: b, names: b }],
+        matches: [{ id: 'K0-0', stage: 'K', round: 0, a: 'e0', b: 'e1', at: T0 + 5 * 60_000, bestOf: spec.bestOf, st: 'open' }],
+        phase: 'run', created: T0, inviteBy: T0, month: '2026-12',
+      };
+      await (tours.get(tid) as InstanceType<typeof TourRoom>).create(tour);
+      const tbl = (w.env.TABLES as any).newUniqueId().toString();
+      await (w.env.TABLES as any).get(tbl).createTour(tbl, {
+        tourId: tid, matchId: 'K0-0', tourName: 'كأس', label: 'النهائي', kind: spec.kind, teamSize: n, complex: spec.complex, spanish: spec.spanish,
+        a: { name: 'أ', uids: a, names: a }, b: { name: 'ب', uids: b, names: b }, members: [...a, ...b, 'fan'], at: T0 + 5 * 60_000,
+        bestOf: spec.bestOf, turnLimit: spec.turnLimit, pro: spec.pro, watch: 'players',
+      });
+      const socks: FakeWs[] = [];
+      for (const u of [...a, ...b]) { const { ws } = await w.enter(tbl, u); expect(ws).not.toBeNull(); socks.push(ws!); }
+      // متفرج يبقى متصل (الطاولة ما تنقفل وهي فاضية من اللاعبين)
+      await w.enter(tbl, 'fan');
+      for (const ws of socks) await w.say(tbl, ws, { type: 'tourReady' });
+      const td = w.tableData(tbl);
+      expect(td.tour.started).toBe(true);
+      expect(td.game || td.other || td.domino || td.jackaroo || td.ludo || td.cards).toBeTruthy();
+      if (spec.kind === 'chess') expect(td.chessClock).toBeTruthy();
+      // الكل انقطع: بعد ٤ دقايق روبوتات، ويكملون لين النتيجة
+      for (const ws of socks) { ws.close(); await w.insts.get(tbl)!.obj.webSocketClose(ws, 1006); }
+      await w.settle();
+      await w.runUntil(Date.now() + 48 * 3600_000, () => { const x = w.tableData(tbl); return !x || !!x.tour?.done; });
+      const end = w.tableData(tbl);
+      expect(end?.tour?.done).toBe(true);
+      const m = (await (tours.get(tid) as InstanceType<typeof TourRoom>).get())!.matches[0];
+      expect(m.st).toBe('done');
+      const need = spec.bestOf === 3 ? 2 : 1;
+      const wins = end.tour.wins as [number, number];
+      // الفايز في البطولة = الطرف اللي وصل للعدد المطلوب في الطاولة
+      expect(m.win).toBe(wins[0] >= need ? 'a' : 'b');
+      expect(Math.max(...wins)).toBe(need);
+      expect(m.games).toEqual(wins);
+    }, 120_000);
+  }
+});

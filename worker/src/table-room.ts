@@ -16,7 +16,7 @@ import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availa
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, DRAW_KINDS, drawAnnouncement, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
-  awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
+  type TableView, awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
@@ -33,6 +33,8 @@ import { Firestore } from './firestore';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
+import { type TourReport, type TourTableInfo, allReady, canWatch, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
+import { absentDeadline } from '../../shared/tourTable';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -77,7 +79,12 @@ type ClientMessage =
   /** بلاغ عن لاعب: السبب (من REPORT_REASONS) وملاحظة اختيارية */
   | { type: 'report'; uid: string; reason: string; note?: string }
   /** التطبيق يفهم رسالة «voice» الخفيفة (قائمة المحادثة الصوتية بدون الطاولة كاملة) */
-  | { type: 'caps'; voice?: boolean };
+  | { type: 'caps'; voice?: boolean }
+  /** طاولة البطولة: اللاعب جاهز (أو ألغى) */
+  | { type: 'tourReady'; on?: boolean };
+
+/** طاولة البطولة: المسموح للاعبين (اللعب بس)، والباقي يديره السيرفر */
+const TOUR_ALLOWED = new Set<string>(['action', 'domino', 'jackaroo', 'ludo', 'cards', 'tourReady', 'leave']);
 
 /** الدردشة الكتابية: حد طول الرسالة، وأقل مدة بين رسالتين لنفس الشخص */
 const CHAT_MAX = 200;
@@ -95,6 +102,8 @@ const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const seatIn = (t: TableData, n: unknown): n is Seat => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < t.seats.length;
 
 const ERRORS: Record<string, string> = {
+  'tour-locked': 'هذا مقفل في طاولة البطولة',
+  'tour-watch': 'التفرج على هذي البطولة للمشاركين بس',
   'pro-only': 'لازم كل اللاعبين يكونون مشتركين في الباقة',
   'need-four': 'اختر أربعة لاعبين أو أكثر',
   'need-two': 'اختر لاعبين اثنين أو أكثر',
@@ -293,6 +302,8 @@ export class TableRoom extends DurableObject<Env> {
     // فيها روبوتات ولا أحد متصل: آخر إنسان طلع، تُغلق بعد ٣ دقائق (مهلة الرجوع التلقائي للطاولة)
     if (t?.seats.some((s) => s?.isBot)) return BOTS_ALONE_GRACE_MS;
     const playing = !!t && (Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t));
+    // طاولة البطولة قبل ما تبدأ: تنتظر اللاعبين لين تخلص مهلة الحضور (ما تنقفل قبلها)
+    if (t?.tour && !t.tour.done && !t.tour.started) return Math.max(EMPTY_GRACE_MS, absentDeadline(t.tour) - Date.now() + 30_000);
     return playing ? BOT_REPLACE_AFTER_MS + 30_000 : EMPTY_GRACE_MS;
   }
 
@@ -332,13 +343,18 @@ export class TableRoom extends DurableObject<Env> {
     let t0 = t00;
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
-    const t = refreshLonoTimer(refreshChessClock(refreshClock(stampMatchOptions(t1))));
+    const t2 = refreshLonoTimer(refreshChessClock(refreshClock(stampMatchOptions(t1))));
     const prev = this.table;
+    // البطولة: خلصت مباراة؟ تنحسب للطرف الفايز (والسلسلة لو خلصت تطلع للبطولة)
+    const tourOut = t2.tour ? tourOnSave(prev, t2, Date.now()) : null;
+    const t = tourOut ? tourOut.table : t2;
     this.table = t;
     await this.ctx.storage.put('table', t);
     // إحصائيات الشهر: انتهت المباراة، أو طلع شخص وسطها (خسارة عليه)
     const ch = statChanges(prev ?? undefined, t);
     if (ch?.entries.length) void recordMatch(this.env, ch.kind, ch.entries).catch((e) => console.log('stats', String(e)));
+    if (tourOut?.events.length) this.eventsAll(tourOut.events);
+    if (tourOut?.report && t.tour) this.tourReport(t.tour.id, t.tour.match, tourOut.report);
     // النتيجة تغيّرت (انتهت صكة أو جولة): نحدّث الملخص العام في الخلفية، عشان تطلع في قائمة الطاولات
     const score = t.isPrivate ? '' : scoreSummary(t);
     if (this.publishedScore !== undefined && score !== this.publishedScore) void this.publishNow(t);
@@ -389,6 +405,117 @@ export class TableRoom extends DurableObject<Env> {
     }
   }
 
+  // ───── البطولات ─────
+
+  /** الحالة لكل شخص: في طاولة البطولة اللاعبين ما يشوفون أسماء المتفرجين (عددهم بس)، وما فيه صوت */
+  private vf(t: TableData, uid: string): TableView & { tour?: ReturnType<typeof tourView> } {
+    const v = viewFor(this.withVoice(t), uid);
+    if (!t.tour) return v;
+    const player = t.tour.uids.includes(uid);
+    return { ...v, spectators: player ? [] : v.spectators, voice: [], tour: tourView(t, uid, t.spectators.length) };
+  }
+
+  /** إعلان لكل المتصلين (بدون الحالة) */
+  private eventsAll(events: string[]) {
+    const out = JSON.stringify({ type: 'events', events });
+    for (const ws of this.ctx.getWebSockets()) { if (this.live(ws)) { try { this.out(ws, out); } catch { /* مغلق */ } } }
+  }
+
+  private tourStub(id: string) {
+    return this.env.TOURS?.get(this.env.TOURS.idFromString(id));
+  }
+
+  /** نتيجة المباراة للبطولة (في الخلفية) */
+  private tourReport(tourId: string, match: string, r: TourReport) {
+    const stub = this.tourStub(tourId);
+    if (stub) this.ctx.waitUntil(stub.result(match, r).catch((e: unknown) => console.log('tour report', String(e))));
+  }
+
+  /** الكل جاهز: تبدأ المباراة بإعدادات المنظّم */
+  private async tourStart(t: TableData) {
+    const tt = t.tour!;
+    const chess = kindOf(t) === 'chess';
+    const first = tt.wins[0] + tt.wins[1] === 0 && !tt.seatSide;
+    await this.handle(t, t.ownerUid, {
+      type: 'start', turnLimit: chess ? 0 : tt.turnLimit, chessClock: chess ? tt.turnLimit : 0,
+      manualProjects: tt.pro.manualProjects, qaid: tt.pro.qaid, sawa: tt.pro.sawa, autoLast: tt.pro.autoLast,
+    } as ClientMessage, true);
+    const cur = this.table;
+    if (!cur?.tour) return;
+    await this.save(markStarted(cur));
+    this.broadcast([]);
+    if (first) { const stub = this.tourStub(tt.id); if (stub) this.ctx.waitUntil(stub.live(tt.match, this.ctx.id.toString()).catch(() => {})); }
+  }
+
+  /** مواعيد البطولة: مهلة الحضور، المباراة الجاية في السلسلة، وقفل الطاولة */
+  private tourAt(t: TableData | null): number | null {
+    const tt = t?.tour;
+    if (!tt) return null;
+    if (tt.done) return tt.closeAt ?? null;
+    if (tt.nextAt) return tt.nextAt;
+    if (!tt.started && tt.wins[0] + tt.wins[1] === 0) return absentDeadline(tt);
+    return null;
+  }
+
+  /** منبه البطولة: يرجع true لو انقفلت الطاولة */
+  private async tourTick(): Promise<boolean> {
+    const t = this.table;
+    const tt = t?.tour;
+    if (!t || !tt) return false;
+    const now = Date.now();
+    if (tt.done && tt.closeAt && now >= tt.closeAt - 200) { await this.closeTable(); return true; }
+    const dl = tourDeadline(t, now);
+    if (dl) {
+      await this.save(dl.table);
+      this.broadcast(dl.events);
+      this.tourReport(tt.id, tt.match, dl.report);
+      return false;
+    }
+    if (tt.nextAt && now >= tt.nextAt - 200 && !tt.started && !tt.done) {
+      try { await this.tourStart(t); } catch (e) {
+        // ما قدرت تبدأ (مثلاً الكل طلع): تنقفل والنتيجة حسب الفوزات
+        console.log('tour next', String(e));
+        await this.save({ ...t, tour: { ...tt, nextAt: undefined } });
+      }
+    }
+    return false;
+  }
+
+  /** السيرفر (البطولة) يفتح طاولة المباراة: اللاعبين في مقاعدهم، وبعدها ينتظر «جاهز» */
+  async createTour(id: string, info: TourTableInfo): Promise<void> {
+    return this.serial(async () => {
+      const t = newTourTable(id, info, Date.now());
+      await this.save(t);
+      await this.publish(t);
+      await this.ctx.storage.put('emptySince', Date.now());
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + this.grace(), absentDeadline(t.tour!)));
+    }, 'createTour');
+  }
+
+  /** دخول طاولة البطولة: لاعب المباراة يرجع لمقعده، وغيره يتفرج بصمت (بدون عملات) */
+  private async tourJoin(user: { uid: string; username: string }): Promise<{ ok: true } | { error: string }> {
+    return this.serial(async () => {
+      const t = await this.load();
+      if (!t?.tour) return { error: 'not-found' };
+      const back = tourRestore(t, user.uid, user.username);
+      if (back) {
+        if (back.table !== t) {
+          await this.save(markBack(markLobbyBack(back.table, user.uid), user.uid));
+          this.broadcast(back.back ? [`رجع ${user.username} لمقعده`] : []);
+        }
+        return { ok: true };
+      }
+      if (t.tour.uids.includes(user.uid)) return { error: 'seat-taken' };
+      if (inTable(t, user.uid)) return { ok: true };
+      if (!canWatch(t.tour, user.uid)) return { error: 'tour-watch' };
+      const next = { ...t, spectators: [...t.spectators, { uid: user.uid, username: user.username, isBot: false }] };
+      await this.save(next);
+      // المتفرجين مفصولين: ما ينعلن دخولهم للاعبين (العدد بس يتغير)
+      this.broadcast([]);
+      return { ok: true };
+    }, 'tourJoin');
+  }
+
   // ───── استدعاءات من الخادم الرئيسي (RPC) ─────
 
   async create(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string, title?: string): Promise<void> {
@@ -410,6 +537,7 @@ export class TableRoom extends DurableObject<Env> {
     // كل اللي يحتاج خدمات برا (الحظر، الرصيد) يصير برا طابور اللعب: كان دخول أي أحد للطاولة يوقف حركات اللاعبين ثواني
     const t0 = await this.load();
     if (!t0) return { error: 'not-found' };
+    if (t0.tour) return this.tourJoin(user);
     // دعوة حقيقية موجودة في الطاولة (مو أي نص يرسله العميل)
     const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
     // الطاولة الثابتة: كلمة المرور (إلا صاحبها، واللي فيها أصلاً، والمدعو)
@@ -635,7 +763,8 @@ export class TableRoom extends DurableObject<Env> {
 
   async isMember(uid: string): Promise<boolean> {
     const t = await this.load();
-    return !!t && (seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid));
+    // لاعب البطولة عضو دايم (يرجع لمقعده لو انفتح الاتصال)
+    return !!t && (seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid) || !!t.tour?.uids.includes(uid));
   }
 
   // ───── المحادثة الصوتية: في غرفة مستقلة (VoiceRoom) ─────
@@ -680,7 +809,7 @@ export class TableRoom extends DurableObject<Env> {
     const view = viewFor(this.withVoice(t), '').voice;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
-      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: viewFor(this.withVoice(t), a.uid) })); } catch { /* اتصال مغلق */ }
+      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: this.vf(t, a.uid) })); } catch { /* اتصال مغلق */ }
     }
   }
 
@@ -688,6 +817,8 @@ export class TableRoom extends DurableObject<Env> {
   async voiceInfo(uid: string): Promise<VoiceInfo> {
     const t = await this.load();
     if (!t) return { name: null, blocked: [] };
+    // طاولة البطولة: المحادثة الصوتية مقفلة (حتى بين اللاعبين)
+    if (t.tour) return { name: null, blocked: [] };
     await this.loadVoice();
     // المحظورين من المطوّر من المحادثة الصوتية: مثل المكتوم من المالك (ما ينسمع صوته أبداً، حتى لو كان فاتح المايك قبل الحظر)
     const inVoice = [...new Set([uid, ...Object.keys(this.voiceMap)])];
@@ -735,7 +866,7 @@ export class TableRoom extends DurableObject<Env> {
       try {
         if (events.length && a.uid !== except) this.out(ws, JSON.stringify({ type: 'events', events }));
         // التطبيقات الجديدة: رسالة صغيرة فيها القائمة بس. القديمة: الحالة كاملة كالسابق
-        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: viewFor(this.withVoice(t), a.uid) }));
+        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: this.vf(t, a.uid) }));
       } catch { /* اتصال مغلق */ }
     }
   }
@@ -751,7 +882,17 @@ export class TableRoom extends DurableObject<Env> {
     if (!uid || request.headers.get('Upgrade') !== 'websocket') return new Response('bad request', { status: 400 });
     // العضوية تنفحص مرة ثانية هنا (داخل الطابور): الفحص الأول قبل الطابور، ولو انطرد بينهم كان ينفتح له اتصال بعد الطرد
     {
-      const cur = await this.load();
+      let cur = await this.load();
+      // لاعب البطولة رجع (حل مكانه روبوت): ياخذ مقعده على طول
+      if (cur?.tour && !inTable(cur, uid)) {
+        const k = cur.tour.uids.indexOf(uid);
+        const back = k >= 0 ? tourRestore(cur, uid, cur.tour.names?.[k] || 'لاعب') : null;
+        if (back && back.table !== cur) {
+          cur = markBack(markLobbyBack(back.table, uid), uid);
+          await this.save(cur);
+          this.broadcast(back.back ? [`رجع ${memberName(cur, uid) ?? 'لاعب'} لمقعده`] : []);
+        }
+      }
       if (cur && !inTable(cur, uid)) return new Response('not-a-member', { status: 403 });
     }
     const pair = new WebSocketPair();
@@ -763,7 +904,9 @@ export class TableRoom extends DurableObject<Env> {
     this.ctx.waitUntil(this.env.HUBS.get(this.env.HUBS.idFromName(uid)).setTable(this.ctx.id.toString()).catch(() => {}));
     const t = await this.load();
     await this.loadVoice();
-    if (t) pair[1].send(JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+    if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+    // طاولة البطولة: المتفرج يسمع إنه دخل يتفرج (والباقين ما يدرون)
+    if (t?.tour && !t.tour.uids.includes(uid)) pair[1].send(JSON.stringify({ type: 'events', events: ['دخلت تتفرج'] }));
     // المالك رجع (أو فتح الطاولة): يوصله أي طلب انضمام لسا ينتظر رده (آخر 5 دقائق)
     if (t && uid === t.ownerUid) {
       for (const [rid, r] of Object.entries(t.joinRequests ?? {})) {
@@ -784,7 +927,8 @@ export class TableRoom extends DurableObject<Env> {
     if (offline[uid] !== undefined) {
       delete offline[uid];
       await this.ctx.storage.put('offline', offline);
-      if (t && inTable(this.table ?? t, uid)) this.broadcast([`عاد اتصال ${memberName(this.table ?? t, uid) ?? 'لاعب'}`], uid);
+      const silent = !!t?.tour && !t.tour.uids.includes(uid);
+      if (t && inTable(this.table ?? t, uid) && !silent) this.broadcast([`عاد اتصال ${memberName(this.table ?? t, uid) ?? 'لاعب'}`], uid);
     }
     // خارج اللعب: عاد قبل مهلة الخروج، ومن ليس متصلاً من الحاضرين تبدأ مهلته
     const cur = this.table;
@@ -831,7 +975,7 @@ export class TableRoom extends DurableObject<Env> {
     // التطبيق يطلب الحالة الحالية (ما وصله شي من الطاولة فترة، أو رجع للتطبيق): نرسلها له هو بس.
     // تضمن إن شاشته ما تبقى على حالة قديمة (مثل: صار دوره وما درى)، وتكشف الاتصال الميت بسرعة
     if ((msg as { type?: string }).type === 'sync') {
-      this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
       return;
     }
     if (msg.type === 'chat') {
@@ -852,7 +996,7 @@ export class TableRoom extends DurableObject<Env> {
     const rawMid = (msg as { mid?: unknown }).mid;
     const mid = typeof rawMid === 'string' ? rawMid.slice(0, 40) : null;
     if (mid && this.seenMid(uid, mid)) {
-      this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
       this.out(ws, JSON.stringify({ type: 'ack', mid, dup: true }));
       return;
     }
@@ -977,6 +1121,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private chat(ws: WebSocket, t: TableData, uid: string, raw: unknown): string | null {
+    if (t.tour) return 'الدردشة مقفلة في طاولة البطولة';
     if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة غير مفعّلة عندك';
     if (!inTable(t, uid)) return 'لست في هذه الطاولة';
     // الكلمات البذيئة تنستبدل بنجوم (والسجل يحفظ النص الأصلي للبلاغات)
@@ -995,7 +1140,9 @@ export class TableRoom extends DurableObject<Env> {
     return null;
   }
 
-  private async handle(t: TableData, uid: string, msg: ClientMessage) {
+  private async handle(t: TableData, uid: string, msg: ClientMessage, system = false) {
+    // طاولة البطولة: اللاعب يلعب بس، والإدارة كلها للسيرفر
+    if (t.tour && !system && !TOUR_ALLOWED.has(msg.type)) throw new Error('tour-locked');
     const isOwner = uid === t.ownerUid;
     // الطاولة الثابتة وصاحبها غايب: اللي ورث الملكية (الأقدم) يبدأ اللعب ويختار اللاعبين ويدعو بس،
     // وما يقدر يغيّر الرقم السري ولا يحذف الطاولة ولا يطرد/يحظر ولا يغيّر اللعبة أو إعداداتها
@@ -1393,6 +1540,17 @@ export class TableRoom extends DurableObject<Env> {
         await this.publish(next);
         break;
       }
+      case 'tourReady': {
+        const tt = t.tour;
+        if (!tt || tt.started || tt.done || tt.nextAt || !tt.uids.includes(uid) || seatOf(t, uid) === null) throw new Error('bad-request');
+        const on = msg.on !== false;
+        const ready = on ? [...new Set([...tt.ready, uid])] : tt.ready.filter((u) => u !== uid);
+        const next: TableData = { ...t, tour: { ...tt, ready } };
+        await this.save(next);
+        this.broadcast([`${memberName(t, uid) ?? 'لاعب'} ${on ? 'جاهز' : 'ألغى الجاهزية'}`]);
+        if (allReady(next)) await this.tourStart(next);
+        break;
+      }
       case 'leave': {
         const seat = seatOf(t, uid);
         const who = seat !== null ? t.seats[seat]!.username : t.spectators.find((m) => m.uid === uid)?.username ?? 'أحد الحاضرين';
@@ -1405,7 +1563,9 @@ export class TableRoom extends DurableObject<Env> {
         if (!hasHumans(r.table) || (!humanSeated && !othersConnected)) { await this.abortBowling(t); await this.closeTable(); return; }
         await this.bowlingBots(t, r.table);
         await this.save(r.table);
-        this.broadcast([
+        // متفرج البطولة يطلع بصمت
+        if (t.tour && seat === null) this.broadcast([]);
+        else this.broadcast([
           r.botReplaced && seat !== null ? `غادر ${who} وحلّ مكانه ${r.table.seats[seat]!.username}` : `غادر ${who}`,
           ...(r.newOwner ? [`أصبح ${r.newOwner} مالك الطاولة`] : []),
         ]);
@@ -1501,6 +1661,9 @@ export class TableRoom extends DurableObject<Env> {
     this.glFlush();
     const current = this.table ?? (await this.load());
     if (current) await this.abortBowling(current);
+    // البطولة: انقفلت قبل ما تخلص المباراة، النتيجة حسب الحال
+    const aborted = current?.tour ? tourAbort(current) : null;
+    if (aborted && current?.tour) this.tourReport(current.tour.id, current.tour.match, aborted);
     // الطاولة الثابتة: ما تنقفل طول ما صاحبها مشترك وهي طاولته الثابتة — ترجع فاضية بانتظار أحد
     if (current?.pinned && await this.keepPinned(current)) {
       for (const ws of this.ctx.getWebSockets()) {
@@ -1562,7 +1725,8 @@ export class TableRoom extends DurableObject<Env> {
       const offline = (await this.ctx.storage.get<Record<string, number>>('offline')) ?? {};
       offline[uid] = now;
       await this.ctx.storage.put('offline', offline);
-      this.broadcast([`انقطع اتصال ${memberName(cur, uid) ?? 'لاعب'}${next !== cur ? '، مقعده محجوز ثلاث دقائق' : ''}`]);
+      if (cur.tour && !cur.tour.uids.includes(uid)) continue;
+      this.broadcast([`انقطع اتصال ${memberName(cur, uid) ?? 'لاعب'}${next !== cur ? `، مقعده محجوز ${cur.tour ? 'أربع' : 'ثلاث'} دقائق` : ''}`]);
     }
     if (changed) await this.ctx.storage.put('pendingOffline', pending);
   }
@@ -1586,7 +1750,7 @@ export class TableRoom extends DurableObject<Env> {
     if (emptySince) {
       // تشخيص: دور روبوت والطاولة تحسب ما فيه أحد متصل (فيوقف الروبوت)
       if (t && nextAutoStep(t, rng)) this.noteSlow(`روبوت موقوف (ما فيه متصلين) t=${t.id.slice(0, 4)} ${kindOf(t)}`);
-      await this.ctx.storage.setAlarm(emptySince + this.grace());
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, Math.min(emptySince + this.grace(), this.tourAt(t) ?? Infinity)));
       return;
     }
     const step = t ? nextAutoStep(t, rng) : null;
@@ -1608,7 +1772,7 @@ export class TableRoom extends DurableObject<Env> {
     const staleAt = this.nextStaleCheck();
     const pendingAt = await this.nextPendingOffline();
     const clockAt = Math.min(t?.clock?.deadline ?? Infinity, (t && chessDeadline(t)) ?? Infinity, (t && lonoDeadline(t)) ?? Infinity);
-    const at = Math.min(holdUntil || Infinity, botAt ?? Infinity, awayAt ?? Infinity, lobbyAt ?? Infinity, staleAt ?? Infinity, pendingAt ?? Infinity, clockAt);
+    const at = Math.min(holdUntil || Infinity, botAt ?? Infinity, awayAt ?? Infinity, lobbyAt ?? Infinity, staleAt ?? Infinity, pendingAt ?? Infinity, clockAt, this.tourAt(t) ?? Infinity);
     // منبه في الماضي (وخصوصاً من داخل المنبه نفسه) ممكن ما يشتغل لين يصحّي الطاولة شي ثاني: دايماً بعد لحظة من الحين
     if (Number.isFinite(at)) await this.ctx.storage.setAlarm(Math.max(at, Date.now() + 100));
     else await this.ctx.storage.deleteAlarm();
@@ -1626,6 +1790,8 @@ export class TableRoom extends DurableObject<Env> {
     await this.dropStale();
     if (!this.table) return;
     await this.settlePendingOffline();
+    if (!this.table) return;
+    if (await this.tourTick()) return;
     if (!this.table) return;
     const emptySince = await this.ctx.storage.get<number>('emptySince');
     if (emptySince) {
@@ -1649,7 +1815,7 @@ export class TableRoom extends DurableObject<Env> {
       cur = markLobbyAway(cur, uid, Date.now() - LOBBY_LEAVE_AFTER_MS);
       await this.save(cur);
       if (seat !== null) {
-        void this.db().adjustCoins(cur.ownerUid, -COINS.addBot).catch(() => {}); // في الخلفية: ما يوقف اللعب
+        if (!cur.tour) void this.db().adjustCoins(cur.ownerUid, -COINS.addBot).catch(() => {}); // في الخلفية: ما يوقف اللعب
         this.broadcast([`انتهت مهلة ${name}، وحلّ مكانه ${cur.seats[seat]!.username}`]);
       }
       await this.publish(cur);
@@ -1662,9 +1828,10 @@ export class TableRoom extends DurableObject<Env> {
       const r = leave(cur, uid);
       this.toVoice((v, id) => v.remove(id, uid, false));
       if (!hasHumans(r.table)) { await this.closeTable(); return; }
+      const quiet = !!cur.tour && !cur.tour.uids.includes(uid);
       cur = r.table;
       await this.save(cur);
-      this.broadcast([`خرج ${name} من الطاولة لانقطاع اتصاله`, ...(r.newOwner ? [`أصبح ${r.newOwner} مالك الطاولة`] : [])]);
+      this.broadcast(quiet ? [] : [`خرج ${name} من الطاولة لانقطاع اتصاله`, ...(r.newOwner ? [`أصبح ${r.newOwner} مالك الطاولة`] : [])]);
       await this.publish(cur);
     }
     // انتهت مهلة القرار: ينتقل الدور لمن بعده
@@ -1733,7 +1900,7 @@ export class TableRoom extends DurableObject<Env> {
     }
     if (step || !botAt || botAt <= Date.now() + 50) await this.schedule();
     else {
-      await this.ctx.storage.setAlarm(Math.min(botAt, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity, (this.table && chessDeadline(this.table)) ?? Infinity, (this.table && lonoDeadline(this.table)) ?? Infinity));
+      await this.ctx.storage.setAlarm(Math.min(botAt, this.tourAt(this.table) ?? Infinity, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity, (this.table && chessDeadline(this.table)) ?? Infinity, (this.table && lonoDeadline(this.table)) ?? Infinity));
     }
   }
 
@@ -1752,7 +1919,7 @@ export class TableRoom extends DurableObject<Env> {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
         const mine = t.ludo || t.cards ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
         if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
-        this.out(ws, JSON.stringify({ type: 'state', view: viewFor(this.withVoice(t), uid) }));
+        this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
       } catch { /* اتصال مغلق */ }
     }
   }
