@@ -1002,7 +1002,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({ ok: true, removed: ids.length });
     }
     if (pathname === '/support/create' && request.method === 'POST') {
-      const b = (await request.json().catch(() => ({}))) as { kind?: unknown; text?: unknown; images?: unknown };
+      const b = (await request.json().catch(() => ({}))) as { kind?: unknown; text?: unknown; images?: unknown; target?: unknown };
       const kind = b.kind === 'complaint' ? 'complaint' : 'question';
       const text = typeof b.text === 'string' ? b.text.trim().slice(0, 20000) : '';
       if (!text) return json({ error: 'empty' }, 400);
@@ -1020,7 +1020,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         images.push(bytes.buffer as ArrayBuffer);
       }
       const username = await usernameOf(user.uid).catch(() => '');
-      const id = await support().supportCreate({ uid: user.uid, username, kind, text }, images);
+      // بلاغ من ملف لاعب: نرفق اللاعب المبلّغ عنه (يقدر المطور يحظره من التذكرة)
+      const targetUid = typeof b.target === 'string' && b.target !== user.uid ? b.target : '';
+      const targetName = targetUid ? await usernameOf(targetUid).catch(() => '') : '';
+      const id = await support().supportCreate({ uid: user.uid, username, kind, text, ...(targetName ? { target: { uid: targetUid, name: targetName } } : {}) }, images);
       return json({ ok: true, id });
     }
     // تذاكري (أو كل التذاكر للمطور مع all: true)
