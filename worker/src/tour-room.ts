@@ -328,13 +328,24 @@ function canPostpone(t: Tour, m: TourMatch, uid: string, now: number): boolean {
 export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   const name = (id?: string | null) => (id ? t.entrants.find((e) => e.id === id)?.name ?? '' : id === null ? 'تأهل مباشر' : '');
   const mine = (m: TourMatch) => !!sideOfUid(t, m, uid);
-  const groups = t.groups?.map((ids, g) => ({ name: groupName(g), rows: standings(ids, t.matches.filter((m) => m.stage === 'G' && m.group === g)).map((r) => ({ ...r, name: name(r.id) })) }));
+  const groups = t.groups?.map((ids, g) => ({ name: groupName(g), rows: standings(ids, t.matches.filter((m) => m.stage === 'G' && m.group === g)).map((r) => ({ ...r, name: name(r.id), form: form(r.id) })) }));
   const isLeague = t.matches.length > 0 && t.matches.every((m) => m.stage === 'L');
   const league = isLeague
-    ? standings(t.entrants.map((e) => e.id), t.matches).map((r) => ({ ...r, name: name(r.id) })) : undefined;
+    ? standings(t.entrants.map((e) => e.id), t.matches).map((r) => ({ ...r, name: name(r.id), form: form(r.id) })) : undefined;
+  // الطرف اللي لسا ما انعرف: من وين بيجي (فايز مباراة، أو مركز في مجموعة)
+  const hint = (src?: TourMatch['sa']) => {
+    if (!src || 'e' in src) return '';
+    if ('w' in src) { const x = t.matches.find((y) => y.id === src.w); return x ? `فايز ${matchLabel(t, x).replace(/، الجولة.*/, '')}${x.a && x.b ? `: ${name(x.a)} أو ${name(x.b)}` : ''}` : ''; }
+    return `${src.p === 0 ? 'أول' : 'ثاني'} ${groupName(src.g)}`;
+  };
+  // آخر النتايج لكل مشارك (فوز/خسارة) بالترتيب
+  function form(id: string) {
+    return t.matches.filter((m) => m.st === 'done' && !m.bye && (m.a === id || m.b === id)).sort((x, y) => x.at - y.at)
+      .map((m) => (m.win === (m.a === id ? 'a' : 'b') ? 'W' : 'L')).slice(-5).join('');
+  }
   const matches = t.matches.map((m) => ({
     id: m.id, stage: m.stage, round: m.round, group: m.group, label: matchLabel(t, m), at: m.at, bestOf: m.bestOf, st: m.st,
-    a: name(m.a), b: name(m.b), win: m.win ?? null, score: m.score ?? null, games: m.games ?? null, forfeit: !!m.forfeit, bye: !!m.bye,
+    a: name(m.a), b: name(m.b), ea: m.a ?? null, eb: m.b ?? null, ha: hint(m.sa), hb: hint(m.sb), win: m.win ?? null, score: m.score ?? null, games: m.games ?? null, forfeit: !!m.forfeit, bye: !!m.bye,
     mine: mine(m), side: sideOfUid(t, m, uid), post: m.post ?? null, postponed: !!m.postponed, posts: m.posts ?? 0,
     canPostpone: canPostpone(t, m, uid, now),
     canWatch: (m.st === 'open' || m.st === 'live') && !!m.table && (t.spec.watch === 'all' || t.entrants.some((e) => e.uids.includes(uid))),
@@ -344,9 +355,10 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   return {
     id: t.id, name: t.spec.name, kind: t.spec.kind, game: GAME_NAMES[t.spec.kind] ?? t.spec.kind, spec: t.spec, owner: t.owner.name, isOwner: t.owner.uid === uid,
     phase: t.phase, inviteBy: t.inviteBy, created: t.created, now,
-    players: t.players.map((p) => ({ name: p.name, st: p.st, me: p.uid === uid })),
+    players: t.players.map((p) => ({ uid: p.uid, name: p.name, st: p.st, me: p.uid === uid })),
     myInvite: t.players.find((p) => p.uid === uid)?.st ?? null,
-    entrants: t.entrants.map((e) => ({ id: e.id, name: e.name, me: e.uids.includes(uid) })),
+    entrants: t.entrants.map((e) => ({ id: e.id, name: e.name, me: e.uids.includes(uid), uids: e.uids, names: e.names })),
+    champId: t.champ ?? null, secondId: t.second ?? null, month: t.month,
     matches, groups, league, next,
     champ: name(t.champ), second: name(t.second),
     stats: { played: done.length, total: t.matches.filter((m) => !m.bye).length, forfeits: done.filter((m) => m.forfeit).length, live: t.matches.filter((m) => m.st === 'live').length },
