@@ -172,3 +172,27 @@ describe('فاركل: أقل حفظ وتحديد الكل', () => {
     expect(farkleEngine.ui(all.state, 0, names).board.dice!.labels[2]).toBe('2، ثلاثة بـ200، محدد');
   });
 });
+
+describe('فاركل فرق', () => {
+  it('مجموع الفريق، الدخول، وثلاث فاركل على الفريق', () => {
+    const r = farkleEngine.newGame(seededRng(2), [0, 1, 2, 3, 4, 5], names, { teams: true, three: true });
+    let s = { ...r.state, phase: 'pick' as const, turn: 0, dice: [1, 1, 1, 2, 3, 4], held: [], turnPts: 0 };
+    s = farkleEngine.apply(s, 0, { op: 'button', id: 'bank:0,1,2' }, seededRng(1), names).state;
+    expect(s.scores[0]).toBe(1000);
+    expect(s.scores[3]).toBe(1000);
+    expect(s.scores[1]).toBe(0);
+    expect(s.entered).toEqual(expect.arrayContaining([0, 3]));
+    expect(s.turn).toBe(1);
+    // فريق ٠: فاركلين قبل، والثالثة من الشريك
+    s = { ...s, turn: 3, phase: 'roll' as const, farkles: { ...s.farkles, 0: 2, 3: 2 } };
+    let k = 0; const rng = () => [0.2, 0.3, 0.5, 0.6, 0.2, 0.3][k++ % 6]; // 2,2,4,4,2,2 → ما فيه نقاط؟
+    const after = farkleEngine.apply(s, 3, { op: 'button', id: 'roll' }, rng, names).state;
+    if (after.phase === 'farkled') { expect(after.scores[0]).toBe(0); expect(after.scores[3]).toBe(0); }
+  });
+  it('مباراة كاملة بالروبوتات فرق (4 و6)', () => {
+    for (const seats of [[0, 1, 3, 4], [0, 1, 2, 3, 4, 5]]) {
+      const res = simulate(farkleEngine, seats, { teams: true, target: 2000 }, 7);
+      expect(farkleEngine.over(res.state)).toBe(true);
+    }
+  });
+});

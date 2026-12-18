@@ -3,6 +3,8 @@
 //  • رمية ما فيها نقاط = فاركل: تخسر نقاط الدور. كل النردات جابت نقاط = نرد مشتعل: ترمي الست من جديد.
 //  • أول دخول: لازم أول حفظ يكون بالحد الأدنى. ثلاث فاركل ورا بعض تنقص 1000 (خيار).
 //  • لما أحد يوصل الهدف، الباقين ياخذون دور أخير، والأعلى يفوز.
+//  • فرق (اختياري): فرق من اثنين (فريقين أو ثلاثة، الفريق حسب المقعد: مقعد % 3). مجموع واحد للفريق
+//    (محفوظ عند كل لاعب فيه)، يكفي واحد منهم يدخل، وثلاث فاركل تنحسب على أدوار الفريق كله.
 import type { Rng } from './deck';
 import { type CardAction, type CardEngine, type CardsUi, fail } from './types';
 
@@ -13,6 +15,8 @@ export interface FarkleState {
   three: boolean;
   /** أقل حفظ بعد الدخول (٠ = بدون حد) */
   minBank?: number;
+  /** فرق: رقم فريق كل مقعد (null = فردي) */
+  team?: Record<number, number> | null;
   scores: Record<number, number>;
   entered: number[];
   farkles: Record<number, number>;
@@ -97,14 +101,28 @@ function scoringMask(dice: number[]): boolean[] {
 }
 
 const roll = (n: number, rng: Rng) => Array.from({ length: n }, () => 1 + Math.floor(rng() * 6));
+/** المقعد وشريكه (فردي: هو بس) */
+export const farkleMates = (s: FarkleState, x: number) => (s.team ? s.seats.filter((y) => s.team![y] === s.team![x]) : [x]);
+const setFor = (s: FarkleState, m: Record<number, number>, x: number, f: (v: number) => number) => {
+  const out = { ...m };
+  for (const y of farkleMates(s, x)) out[y] = f(m[y]);
+  return out;
+};
 const nextSeat = (s: FarkleState, x: number) => s.seats[(s.seats.indexOf(x) + 1) % s.seats.length];
 
-export function newFarkle(seats: number[], o: { target?: number; entry?: number; three?: boolean; minBank?: number } = {}): FarkleState {
+export function newFarkle(seats: number[], o: { target?: number; entry?: number; three?: boolean; minBank?: number; teams?: boolean } = {}): FarkleState {
   if (seats.length < 2 || seats.length > 6) fail('فاركل من 2 إلى 6 لاعبين');
+  let team: Record<number, number> | null = null;
+  if (o.teams) {
+    team = Object.fromEntries(seats.map((x) => [x, x % 3]));
+    const sizes = new Map<number, number>();
+    for (const x of seats) sizes.set(team[x], (sizes.get(team[x]) ?? 0) + 1);
+    if (sizes.size < 2 || [...sizes.values()].some((v) => v !== 2)) fail('كل فريق لازم يكون فيه لاعبين');
+  }
   const target = Math.min(100000, Math.max(1000, Math.round((o.target ?? 10000) / 1000) * 1000));
   const entry = Math.min(target, Math.min(10000, Math.max(100, Math.round((o.entry ?? 500) / 100) * 100)));
   return {
-    seats, target, entry, three: !!o.three, minBank: Math.min(1000, Math.max(0, Math.round((o.minBank ?? 0) / 100) * 100)), scores: Object.fromEntries(seats.map((x) => [x, 0])), entered: [], farkles: Object.fromEntries(seats.map((x) => [x, 0])),
+    seats, team, target, entry, three: !!o.three, minBank: Math.min(1000, Math.max(0, Math.round((o.minBank ?? 0) / 100) * 100)), scores: Object.fromEntries(seats.map((x) => [x, 0])), entered: [], farkles: Object.fromEntries(seats.map((x) => [x, 0])),
     turn: seats[0], phase: 'roll', dice: [], held: [], kept: [], turnPts: 0, hot: false, rolls: 0, finalBy: null, last: null, winner: null,
   };
 }
@@ -140,9 +158,9 @@ function doRoll(s: FarkleState, seat: number, held: number[] | null, rng: Rng): 
   if (farkleBest(dice) === null) {
     const f = rolled.farkles[seat] + 1;
     let scores = rolled.scores;
-    let fk = { ...rolled.farkles, [seat]: f };
+    let fk = setFor(rolled, rolled.farkles, seat, () => f);
     let text = 'فاركل!';
-    if (rolled.three && f >= 3) { scores = { ...scores, [seat]: scores[seat] - 1000 }; fk = { ...fk, [seat]: 0 }; text = 'فاركل للمرة الثالثة، نقص 1000'; }
+    if (rolled.three && f >= 3) { scores = setFor(rolled, scores, seat, (v) => v - 1000); fk = setFor(rolled, fk, seat, () => 0); text = 'فاركل للمرة الثالثة، نقص 1000'; }
     return { ...rolled, phase: 'farkled', turnPts: 0, scores, farkles: fk, last: { seat, text } };
   }
   return rolled;
@@ -156,10 +174,10 @@ function doBank(s: FarkleState, seat: number, held: number[] | null): FarkleStat
   const total = s.turnPts + p!;
   if (!s.entered.includes(seat) && total < s.entry) fail(`أول دخول لازم ${s.entry} على الأقل`);
   if (s.entered.includes(seat) && s.minBank && total < s.minBank) fail(`أقل حفظ ${s.minBank}`);
-  const scores = { ...s.scores, [seat]: s.scores[seat] + total };
-  const entered = s.entered.includes(seat) ? s.entered : [...s.entered, seat];
+  const scores = setFor(s, s.scores, seat, (v) => v + total);
+  const entered = s.entered.includes(seat) ? s.entered : [...s.entered, ...farkleMates(s, seat).filter((y) => !s.entered.includes(y))];
   const finalBy = s.finalBy === null && scores[seat] >= s.target ? seat : s.finalBy;
-  const next: FarkleState = { ...s, scores, entered, finalBy, farkles: { ...s.farkles, [seat]: 0 }, last: { seat, text: `حفظ ${total}${!s.entered.includes(seat) ? '، ودخل' : ''}` } };
+  const next: FarkleState = { ...s, scores, entered, finalBy, farkles: setFor(s, s.farkles, seat, () => 0), last: { seat, text: `حفظ ${total}${!s.entered.includes(seat) ? '، ودخل' : ''}` } };
   return endTurn(next);
 }
 
@@ -241,10 +259,12 @@ function ui(s: FarkleState, mySeat: number | null, names: string[]): CardsUi {
     buttons.push({ id: 'bank', label: sel === null ? 'احفظ' : canBank ? `احفظ ${total}` : entered ? `احفظ (أقل حفظ ${s.minBank})` : `احفظ (الدخول ${s.entry})` });
   }
   const scoring = s.phase === 'pick' || s.phase === 'farkled' ? scoringMask(s.dice) : [];
-  const status = s.phase === 'over' ? `فاز ${names[s.winner ?? 0]}` : `الهدف ${s.target}، الدخول ${s.entry}${s.finalBy !== null ? '. الجولة الأخيرة' : ''}`;
-  const turnText = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]} بـ${s.scores[s.winner ?? 0]}`
+  const TEAM = ['الفريق الأول', 'الفريق الثاني', 'الفريق الثالث'];
+  const who = (x: number) => farkleMates(s, x).map((y) => names[y]).join(' و');
+  const status = s.phase === 'over' ? `فاز ${who(s.winner ?? 0)}` : `الهدف ${s.target}، الدخول ${s.entry}${s.finalBy !== null ? '. الجولة الأخيرة' : ''}`;
+  const turnText = s.phase === 'over' ? `انتهت، فاز ${who(s.winner ?? 0)} بـ${s.scores[s.winner ?? 0]}`
     : s.turn === me ? (s.phase === 'roll' ? 'دورك، ارمِ النرد' : s.phase === 'farkled' ? 'فاركل' : 'دورك، اختر النرد اللي يجيب نقاط') : `دور ${names[s.turn]}`;
-  const note = (x: number) => (s.finalBy === x ? 'وصل الهدف' : '');
+  const note = (x: number) => [s.team ? TEAM[s.team[x]] : '', s.finalBy === x ? 'وصل الهدف' : ''].filter(Boolean).join('، ');
   const lastText = s.last ? `${names[s.last.seat]} ${s.last.text}` : 'ما فيه شي بعد';
   const dieLabel = (i: number) => {
     const v = s.dice[i];
@@ -273,7 +293,7 @@ function ui(s: FarkleState, mySeat: number | null, names: string[]): CardsUi {
     buttons,
     reads: {
       up: turnText,
-      down: `${s.seats.map((x) => `${names[x]} ${s.scores[x]}${note(x) ? `، ${note(x)}` : ''}`).join('، ')}. الهدف ${s.target}${s.finalBy !== null ? '، بدت الجولة الأخيرة' : ''}`,
+      down: `${(s.team ? s.seats.filter((x) => farkleMates(s, x)[0] === x).map((x) => `${TEAM[s.team![x]]}، ${who(x)} ${s.scores[x]}`) : s.seats.map((x) => `${names[x]} ${s.scores[x]}${s.finalBy === x ? '، وصل الهدف' : ''}`)).join('، ')}. الهدف ${s.target}${s.finalBy !== null ? '، بدت الجولة الأخيرة' : ''}`,
       left: s.dice.length ? `آخر رمية ${diceText(s.dice)}. ${s.phase === 'farkled' ? 'فاركل' : comboText(s.dice)}` : 'ما فيه رمية بعد',
       right: s.phase === 'pick' || s.phase === 'roll'
         ? `نقاط الدور ${total}${sel !== null ? `، منها المحدد ${sel}` : ''}، باقي ${s.phase === 'roll' ? 6 : left === 0 ? 6 : left} نرد. ${lastText}`
@@ -294,7 +314,7 @@ function events(b: FarkleState, a: FarkleState, names: string[]): string[] {
     if (a.phase === 'farkled' && b.phase !== 'farkled' && a.last.text.includes('الثالثة')) out.push(`${nm} فاركل ثلاث مرات ونقص 1000`);
   }
   if (a.finalBy !== null && b.finalBy === null) out.push(`${names[a.finalBy]} وصل الهدف، الجولة الأخيرة`);
-  if (a.phase === 'over' && b.phase !== 'over' && a.winner !== null) out.push(`انتهت المباراة، فاز ${names[a.winner]} بـ${a.scores[a.winner]}`);
+  if (a.phase === 'over' && b.phase !== 'over' && a.winner !== null) out.push(`انتهت المباراة، فاز ${farkleMates(a, a.winner).map((y) => names[y]).join(' و')} بـ${a.scores[a.winner]}`);
   else if (a.turn !== b.turn && a.phase !== 'over') out.push(`دور ${names[a.turn]}`);
   return out;
 }
@@ -303,7 +323,7 @@ export const farkleEngine: CardEngine<FarkleState> = {
   kind: 'farkle',
   counts: [2, 3, 4, 5, 6],
   newGame(_rng, seats, names, opts) {
-    const s = newFarkle(seats, { target: typeof opts?.target === 'number' ? opts.target : undefined, entry: typeof opts?.entry === 'number' ? opts.entry : undefined, three: opts?.three === true, minBank: typeof opts?.minBank === 'number' ? opts.minBank : undefined });
+    const s = newFarkle(seats, { target: typeof opts?.target === 'number' ? opts.target : undefined, entry: typeof opts?.entry === 'number' ? opts.entry : undefined, three: opts?.three === true, teams: opts?.teams === true, minBank: typeof opts?.minBank === 'number' ? opts.minBank : undefined });
     return { state: s, events: [`بدأت فاركل بين ${seats.length} لاعبين، الهدف ${s.target} والدخول ${s.entry}. يبدأ ${names[s.turn]}`] };
   },
   apply(s, seat, a, rng, names) {

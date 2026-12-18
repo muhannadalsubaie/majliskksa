@@ -35,7 +35,7 @@ function play(kind: CardGameKind, bots: number, opts: [string, number][], seed: 
 describe('خيارات الألعاب الجديدة', () => {
   it('أدوات كل لعبة', () => {
     const { t } = table('farkle', 0, [['target', 20000], ['entry', 900]], 1);
-    expect(optControls(t).map((c) => [c.key, c.value])).toEqual([['target', 20000], ['entry', 900], ['three', 0], ['minBank', 0]]);
+    expect(optControls(t).map((c) => [c.key, c.value])).toEqual([['teams', 0], ['target', 20000], ['entry', 900], ['three', 0], ['minBank', 0]]);
     expect(setOpt(t, 'minBank', 260).gopts?.minBank).toBe(300);
     const t2 = setOpt(t, 'target', 1234);
     expect(t2.gopts?.target).toBe(1000);

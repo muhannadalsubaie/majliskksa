@@ -45,6 +45,7 @@ export function optControls(t: TableData): OptControl[] {
       ];
     }
     case 'farkle': return [
+      { key: 'teams', label: 'اللعب', kind: 'choice', choices: ['فردي', 'فرق'], value: flag(t, 'teams') ? 1 : 0 },
       { key: 'target', label: 'الهدف', kind: 'number', value: farkleTarget(t), min: 1000, max: 100000, step: 1000 },
       { key: 'entry', label: 'أول دخول', kind: 'number', value: farkleEntry(t), min: 100, max: Math.min(10000, farkleTarget(t)), step: 100 },
       { key: 'three', label: 'ثلاث فاركل ورا بعض تنقص 1000', kind: 'toggle', value: flag(t, 'three') ? 1 : 0 },
@@ -93,6 +94,7 @@ export function optCounts(t: TableData): number[] | null {
   if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 1) return [4, 6];
   if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 2) return [6];
   if (t.kind === 'scopa' && flag(t, 'teams')) return [4];
+  if (t.kind === 'farkle' && flag(t, 'teams')) return [4, 6];
   return null;
 }
 
@@ -108,7 +110,7 @@ export function newGameOpts(t: TableData): Record<string, unknown> {
       teams: [0, 2, 3][num(t, 'teams', 0)] ?? 0, ...(owner >= 0 ? { starter: owner } : {}),
     };
   }
-  if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
+  if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), teams: flag(t, 'teams'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
   if (kind === 'scopa') return { spanish: t.variant === 'spanish', teams: flag(t, 'teams'), target: scopaTarget(t), doubles: flag(t, 'doubles') };
   return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel };
 }

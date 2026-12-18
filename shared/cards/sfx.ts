@@ -12,7 +12,7 @@ import type { LonoState } from './lono';
 import type { N99State } from './n99';
 import type { FarkleState } from './farkle';
 import { type ScopaState, scopaValue } from './scopa';
-import { farkleScore } from './farkle';
+import { farkleMates, farkleScore } from './farkle';
 import { stationEffect } from './n99classic';
 
 /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
@@ -198,7 +198,7 @@ function farkle(b: FarkleState | null, a: FarkleState, act: CardAction | null): 
   }
   if (a.last !== b.last && a.last?.text.startsWith('حفظ')) keys.push(a.last.text.includes('ودخل') ? 'fk-entry' : 'fk-bank');
   if (a.finalBy !== null && b.finalBy === null) keys.push('fk-final@0.5');
-  if (a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: [a.winner] };
+  if (a.phase === 'over' && b.phase !== 'over' && a.winner !== null) return { keys, win: farkleMates(a, a.winner) };
   return { keys };
 }
 
