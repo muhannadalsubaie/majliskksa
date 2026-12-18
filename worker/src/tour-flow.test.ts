@@ -429,6 +429,50 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     expect((await room.get())!.matches.find((x) => x.id === m.id)!.st).toBe('open');
   });
 
+  it('التأجيل: قبل المباراة بنص ساعة، طلبين بس لو انرفض، والطرف اللي تأجل له ما يأجل مباراة ثانية', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'baloot', teamSize: 2, format: 'league', postpone: true, slotMins: 120 }, 8);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 8; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    const m = tour.matches.find((x) => x.round === 0)!;
+    const A = tour.entrants.find((e) => e.id === m.a)!.uids;
+    const B = tour.entrants.find((e) => e.id === m.b)!.uids;
+    PUSHES.length = 0;
+    // أي واحد من الطرف الأول يطلب، وشريكه يوصله إشعار، والطرف الثاني كله
+    expect(await room.postpone(A[1], m.id, m.at + 30 * 60_000)).toEqual({ ok: true });
+    expect(PUSHES.filter((p) => p.title === 'طلب تأجيل').map((p) => p.uid).sort()).toEqual([A[0], ...B].sort());
+    // طلب ثاني وفيه واحد ينتظر: لا
+    expect(await room.postpone(A[0], m.id, m.at + 40 * 60_000)).toEqual({ error: 'فيه طلب تأجيل ينتظر الرد' });
+    // أي واحد من الطرف الثاني يرفض، والكل يوصله
+    PUSHES.length = 0;
+    expect(await room.answer(B[1], m.id, false)).toEqual({ ok: true });
+    expect(PUSHES.filter((p) => p.title === 'التأجيل').map((p) => p.uid).sort()).toEqual([...A, ...B].sort());
+    expect(PUSHES[0].body).toContain('موعد ثاني');
+    // الطلب الثاني بموعد ثاني (أي طرف)، والثالث ممنوع
+    expect(await room.postpone(B[0], m.id, m.at + 20 * 60_000)).toEqual({ ok: true });
+    expect(await room.answer(A[0], m.id, false)).toEqual({ ok: true });
+    expect(await room.postpone(A[0], m.id, m.at + 20 * 60_000)).toEqual({ error: 'خلصت طلبات التأجيل لهذي المباراة' });
+    // مباراة ثانية لنفس الطرف A: يطلب ويوافقون، وبعدها ما يقدر يأجل أي مباراة ثالثة
+    tour = (await room.get())!;
+    const ofA = tour.matches.filter((x) => x.id !== m.id && (x.a === m.a || x.b === m.a)).sort((x, y) => x.at - y.at);
+    const m2 = ofA[0], m3 = ofA[1];
+    const other2 = tour.entrants.find((e) => e.id === (m2.a === m.a ? m2.b : m2.a))!.uids;
+    expect(await room.postpone(A[0], m2.id, m2.at + 30 * 60_000)).toEqual({ ok: true });
+    expect(await room.answer(other2[0], m2.id, true)).toEqual({ ok: true });
+    expect((await room.get())!.matches.find((x) => x.id === m2.id)!.at).toBe(m2.at + 30 * 60_000);
+    expect(await room.postpone(A[1], m3.id, m3.at + 30 * 60_000)).toEqual({ error: 'استخدمتوا التأجيل في مباراة ثانية' });
+    // الخصم في m3 (ما استخدم تأجيله) يقدر يطلب
+    const other3 = tour.entrants.find((e) => e.id === (m3.a === m.a ? m3.b : m3.a))!.uids;
+    expect(await room.postpone(other3[0], m3.id, m3.at + 30 * 60_000)).toEqual({ ok: true });
+    // قبل المباراة بأقل من نص ساعة: لا
+    const m4 = tour.matches.find((x) => x.round === 0 && x.id !== m.id)!;
+    const p4 = tour.entrants.find((e) => e.id === m4.a)!.uids[0];
+    vi.setSystemTime(m4.at - 29 * 60_000);
+    expect(await room.postpone(p4, m4.id, m4.at + 30 * 60_000)).toEqual({ error: 'التأجيل لازم يكون قبل المباراة بنص ساعة على الأقل' });
+  });
+
   it('صفحة البطولة: مباراتي الجاية والترتيب', async () => {
     const w = world();
     const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);

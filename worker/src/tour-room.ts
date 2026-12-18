@@ -6,7 +6,7 @@ import { pushTo } from './stats';
 import { isPro } from '../../shared/pro';
 import { GAME_NAMES } from '../../shared/games';
 import {
-  type Tour, type TourMatch, OPEN_BEFORE_MS, answerPostpone, dueMatches, groupName, lockTour, matchLabel,
+  type Tour, type TourMatch, OPEN_BEFORE_MS, POSTPONE_BEFORE_MS, POSTPONE_TRIES, answerPostpone, dueMatches, groupName, lockTour, matchLabel,
   recordTourResult, requestPostpone, sideOfUid, standings,
 } from '../../shared/tour';
 import type { TourReport, TourTableInfo } from '../../shared/tourTable';
@@ -117,9 +117,11 @@ export class TourRoom extends DurableObject<Env> {
     if (typeof r === 'string') return { error: r };
     await this.save(r);
     this.changed(r);
+    const mine = this.entrant(t, side === 'a' ? m.a : m.b);
     const other = this.entrant(t, side === 'a' ? m.b : m.a);
     const when = new Date(at + 3 * HOUR).toISOString().slice(5, 16).replace('T', ' ');
-    this.tell(other?.uids ?? [], 'طلب تأجيل', `الخصم يطلب تأجيل مباراتكم في «${t.spec.name}» إلى ${when}. افتح البطولة ووافق أو ارفض`);
+    this.tell(other?.uids ?? [], 'طلب تأجيل', `${mine?.name} يطلبون تأجيل مباراتكم في «${t.spec.name}» إلى ${when}. افتح البطولة ووافق أو ارفض`);
+    this.tell((mine?.uids ?? []).filter((u) => u !== uid), 'طلب تأجيل', `شريكك طلب تأجيل مباراتكم في «${t.spec.name}» إلى ${when}، ننتظر رد ${other?.name}`);
     return { ok: true };
   }
 
@@ -129,12 +131,16 @@ export class TourRoom extends DurableObject<Env> {
     if (!t || !m) return { error: 'not-found' };
     const side = sideOfUid(t, m, uid);
     if (!side) return { error: 'not-player' };
-    const r = answerPostpone(t, matchId, side, ok);
+    const r = answerPostpone(t, matchId, side, ok, Date.now());
     if (typeof r === 'string') return { error: r };
     await this.save(r);
     this.changed(r);
     const uids = [...(this.entrant(t, m.a)?.uids ?? []), ...(this.entrant(t, m.b)?.uids ?? [])];
-    this.tell(uids, 'التأجيل', ok ? `تأجلت مباراتكم في «${t.spec.name}»` : `انرفض طلب التأجيل في «${t.spec.name}»، المباراة في موعدها`);
+    const left = POSTPONE_TRIES - (m.posts ?? 1);
+    const when = new Date(m.post!.at + 3 * HOUR).toISOString().slice(5, 16).replace('T', ' ');
+    this.tell(uids, 'التأجيل', ok
+      ? `تأجلت مباراتكم في «${t.spec.name}» إلى ${when}`
+      : `انرفض طلب التأجيل في «${t.spec.name}»، المباراة في موعدها${left > 0 ? '. تقدرون تطلبون موعد ثاني مرة وحدة' : ''}`);
     return { ok: true };
   }
 
@@ -310,6 +316,14 @@ export class TourRoom extends DurableObject<Env> {
   }
 }
 
+/** يقدر يطلب تأجيل الحين؟ (للزر في صفحة البطولة) */
+function canPostpone(t: Tour, m: TourMatch, uid: string, now: number): boolean {
+  const side = sideOfUid(t, m, uid);
+  if (!side || !t.spec.postpone || m.st !== 'wait' || !m.a || !m.b || m.postponed || m.post) return false;
+  if ((m.posts ?? 0) >= POSTPONE_TRIES || now > m.at - POSTPONE_BEFORE_MS) return false;
+  return !t.postUsed?.includes(side === 'a' ? m.a : m.b);
+}
+
 /** ملخص البطولة للتطبيق (الجدول والترتيب ومبارياتي) */
 export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   const name = (id?: string | null) => (id ? t.entrants.find((e) => e.id === id)?.name ?? '' : id === null ? 'تأهل مباشر' : '');
@@ -321,7 +335,8 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   const matches = t.matches.map((m) => ({
     id: m.id, stage: m.stage, round: m.round, group: m.group, label: matchLabel(t, m), at: m.at, bestOf: m.bestOf, st: m.st,
     a: name(m.a), b: name(m.b), win: m.win ?? null, score: m.score ?? null, games: m.games ?? null, forfeit: !!m.forfeit, bye: !!m.bye,
-    mine: mine(m), side: sideOfUid(t, m, uid), post: m.post ?? null, postponed: !!m.postponed,
+    mine: mine(m), side: sideOfUid(t, m, uid), post: m.post ?? null, postponed: !!m.postponed, posts: m.posts ?? 0,
+    canPostpone: canPostpone(t, m, uid, now),
     canWatch: (m.st === 'open' || m.st === 'live') && !!m.table && (t.spec.watch === 'all' || t.entrants.some((e) => e.uids.includes(uid))),
   }));
   const next = matches.filter((m) => m.mine && m.st !== 'done').sort((x, y) => x.at - y.at)[0] ?? null;

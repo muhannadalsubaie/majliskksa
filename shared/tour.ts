@@ -94,6 +94,8 @@ export interface TourMatch {
   /** طلب تأجيل: الطرف اللي طلب والموعد الجديد */
   post?: { by: 'a' | 'b'; at: number };
   postponed?: boolean;
+  /** كم طلب تأجيل انرسل للمباراة (الحد طلبين: لو انرفض الأول يقدر يطلب موعد ثاني) */
+  posts?: number;
   /** التذكيرات اللي انرسلت: d قبل بيوم، h قبل بساعة */
   rem?: string;
 }
@@ -117,6 +119,8 @@ export interface Tour {
   second?: string;
   /** المجموعات: أرقام المشاركين في كل مجموعة */
   groups?: string[][];
+  /** المشاركين اللي تأجلت لهم مباراة (كل طرف يأجل مباراة وحدة بس في البطولة كلها) */
+  postUsed?: string[];
 }
 
 export type Rng = () => number;
@@ -401,22 +405,38 @@ export function postponeLimit(t: Tour, m: TourMatch): number {
   return later.length ? Math.min(...later) - OPEN_BEFORE_MS - 15 * 60_000 : m.at + 7 * DAY;
 }
 
+/** الطلب لازم يكون قبل المباراة بنص ساعة على الأقل */
+export const POSTPONE_BEFORE_MS = 30 * 60_000;
+/** طلبين بس لكل مباراة (لو انرفض الأول) */
+export const POSTPONE_TRIES = 2;
+
 /** طلب تأجيل من طرف: يرجع الخطأ أو البطولة الجديدة */
 export function requestPostpone(t: Tour, matchId: string, side: 'a' | 'b', at: number, now: number): Tour | string {
   if (!t.spec.postpone) return 'التأجيل مقفل في هذي البطولة';
   const m = t.matches.find((x) => x.id === matchId);
   if (!m || m.st !== 'wait' || !m.a || !m.b) return 'ما تقدر تأجل هذي المباراة';
   if (m.postponed) return 'المباراة تأجلت مرة قبل';
-  if (now >= m.at - OPEN_BEFORE_MS) return 'فات وقت التأجيل';
+  if (m.post) return 'فيه طلب تأجيل ينتظر الرد';
+  const mine = side === 'a' ? m.a : m.b;
+  if (t.postUsed?.includes(mine)) return 'استخدمتوا التأجيل في مباراة ثانية';
+  if ((m.posts ?? 0) >= POSTPONE_TRIES) return 'خلصت طلبات التأجيل لهذي المباراة';
+  if (now > m.at - POSTPONE_BEFORE_MS) return 'التأجيل لازم يكون قبل المباراة بنص ساعة على الأقل';
   if (at < now + 15 * 60_000 || at <= m.at) return 'الموعد الجديد لازم يكون بعد الموعد الحالي';
   if (at > postponeLimit(t, m)) return 'الموعد الجديد بعد الجولة اللي بعدها';
-  return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: { by: side, at } } : x)) };
+  return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: { by: side, at }, posts: (x.posts ?? 0) + 1 } : x)) };
 }
 
-export function answerPostpone(t: Tour, matchId: string, side: 'a' | 'b', ok: boolean): Tour | string {
+/** أي واحد من الطرف الثاني يوافق أو يرفض. الموافقة: الطرف اللي طلب خلص تأجيله في البطولة */
+export function answerPostpone(t: Tour, matchId: string, side: 'a' | 'b', ok: boolean, now = 0): Tour | string {
   const m = t.matches.find((x) => x.id === matchId);
   if (!m?.post || m.post.by === side || m.st !== 'wait') return 'ما فيه طلب تأجيل';
-  return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: undefined, ...(ok ? { at: m.post!.at, postponed: true } : {}) } : x)) };
+  if (now && now >= m.at - OPEN_BEFORE_MS) return 'فات وقت الرد، المباراة في موعدها';
+  const by = m.post.by === 'a' ? m.a : m.b;
+  return {
+    ...t,
+    ...(ok && by ? { postUsed: [...(t.postUsed ?? []), by] } : {}),
+    matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: undefined, ...(ok ? { at: m.post!.at, postponed: true } : {}) } : x)),
+  };
 }
 
 /** وصف المرحلة للعرض: «الجولة ٣»، «المجموعة أ»، «ربع النهائي»… */
