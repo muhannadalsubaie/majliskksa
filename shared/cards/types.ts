@@ -50,7 +50,7 @@ export interface CardsBoard {
   ground?: CardFace[];
   groundSel?: number[];
   taken?: { name: string; count: number; scopas: number; text: string }[];
-  lastCap?: { seat: number; scopa: boolean };
+  lastCap?: { seat: number; scopa: boolean; cards?: CardFace[]; key?: string };
   /** كل اللوحة بجملة وحدة لقارئ الشاشة */
   read: string;
 }

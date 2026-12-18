@@ -283,7 +283,7 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
       groundSel: s.phase === 'choose' && s.choose && myTurn ? s.choose.options.flat().map((i) => s.ground[i].id) : [],
       stock: { count: s.deck.length, can: false, text: `الدك ${s.deck.length} ورقة` },
       taken: [...Array(n).keys()].map((k) => ({ name: sideName(s, k, names), count: s.taken[k]?.length ?? 0, scopas: s.scopas[k] ?? 0, text: sideText(k) })),
-      lastCap: s.last?.cards && s.last.text.startsWith('أكل') ? { seat: s.last.seat, scopa: !!s.last.scopa } : undefined,
+      lastCap: s.last?.cards && s.last.text.startsWith('أكل') ? { seat: s.last.seat, scopa: !!s.last.scopa, cards: s.last.cards.map(face), key: `${s.deal}-${s.deck.length}-${s.seats.reduce((a, x) => a + s.hands[x].length, 0)}-${s.last.cards.map((c) => c.id).join('.')}` } : undefined,
       read: `${groundText}${s.spanish && s.ground.length ? `، المجموع ${groundSum}` : ''}`,
     },
     hand: mine.map((c) => {
