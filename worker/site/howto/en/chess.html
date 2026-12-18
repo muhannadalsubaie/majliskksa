@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to play: Chess — Majlisk</title>
+<meta name="description" content="How to play chess: the pieces, how they move, special rules, the chess clock and the end of the game">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<h1>How to play: Chess</h1>
+  <p class="note">A full guide to chess for anyone new to the game: the idea, a full game from start to finish, the rules, how to play in the app, and the gestures.</p>
+  <nav class="toc" aria-label="Contents">
+    <strong>Contents</strong>
+    <ol>
+      <li><a href="#s1">A full game, step by step</a></li>
+      <li><a href="#s2">The pieces and their value</a></li>
+      <li><a href="#s3">How the pieces move</a></li>
+      <li><a href="#s4">Special rules</a></li>
+      <li><a href="#s5">End of the game</a></li>
+      <li><a href="#s6">Playing in the app</a></li>
+      <li><a href="#s7">How to pick your piece in the app</a></li>
+      <li><a href="#s8">Tips for beginners</a></li>
+      <li><a href="#s9">Gestures (two fingers on Android, three fingers on iPhone)</a></li>
+    </ol>
+  </nav>
+<p><strong>The idea:</strong> two players on a board of 64 squares, each with an army of 16 pieces, and every piece has its own way of moving. You take turns moving one piece per move, and you can capture your opponent's pieces. The goal is to trap the opponent's king so it is attacked with no escape; this is called “checkmate”.</p>
+<p><strong>Players:</strong> 2. The first plays White and the second Black, and White starts. You can play against the bot at three levels: easy, medium, hard.</p>
+<p><strong>The board:</strong> 8×8, the columns are lettered (a to h) and the rows numbered 1 to 8, with row 1 on White's side.</p>
+<h2 id="s1">A full game, step by step</h2>
+<ol>
+<li><strong>The start:</strong> White starts, and each player moves one piece per turn.</li>
+<li><strong>The opening:</strong> move your centre pawns, and bring out your knights and bishops.</li>
+<li><strong>Castling:</strong> castle your king early to keep it safe.</li>
+<li><strong>Capturing:</strong> if your piece can reach a square holding an opponent's piece, you capture it.</li>
+<li><strong>Check:</strong> if you attack the opponent's king, they must protect it on their next move.</li>
+<li><strong>The end:</strong> if the king is attacked and has no escape, that's checkmate and you win.</li>
+</ol>
+<h2 id="s2">The pieces and their value</h2>
+<ul>
+<li>Each player has 16 pieces: a king, a queen, two rooks, two bishops, two knights and 8 pawns.</li>
+<li><strong>Setup:</strong> the big pieces sit on the first row in this order: rook, knight, bishop, queen, king, bishop, knight, rook. The pawns stand in front of them on the second row. The white queen starts on a light square and the black queen on a dark square.</li>
+<li><strong>Value:</strong> pawn 1, knight 3, bishop 3, rook 5, queen 9. The king has no value because it can't be captured; if it is trapped, the game is over.</li>
+</ul>
+<h2 id="s3">How the pieces move</h2>
+<ul>
+<li><strong>King:</strong> one square in any direction.</li>
+<li><strong>Queen:</strong> any number of squares in a straight or diagonal line.</li>
+<li><strong>Rook:</strong> any number of squares in a straight line.</li>
+<li><strong>Bishop:</strong> any number of squares diagonally.</li>
+<li><strong>Knight:</strong> in an L shape (two squares then one to the side), and it jumps over pieces.</li>
+<li><strong>Pawn:</strong> one square forward, or two from its starting square, and it captures diagonally forward.</li>
+</ul>
+<h2 id="s4">Special rules</h2>
+<ul>
+<li><strong>Castling:</strong> the king moves two squares towards the rook and the rook jumps next to it, provided neither has moved before, there are no pieces between them, and the king is not in check and doesn't pass through an attacked square.</li>
+<li><strong>En passant:</strong> if an opponent's pawn advances two squares and lands next to your pawn, you can capture it diagonally as if it had moved one square, but only on the very next move.</li>
+<li><strong>Promotion:</strong> a pawn that reaches the last row is promoted (queen, rook, bishop or knight).</li>
+<li>You may not make a move that leaves your own king in check.</li>
+</ul>
+<h2 id="s5">End of the game</h2>
+<ul>
+<li><strong>Checkmate:</strong> the king is in check with no escape = loss.</li>
+<li><strong>Resigning:</strong> the “Resign” button loses you the match.</li>
+<li><strong>Time out:</strong> if the match has a clock, whoever runs out of time loses, unless the opponent doesn't have enough pieces to checkmate (only a king, or a king with a single bishop or knight); then it's a draw, as in the international rules.</li>
+<li><strong>Draw:</strong> stalemate (you have no move and your king isn't in check), insufficient material (king against king, or with a lone bishop or knight), 50 moves without a capture or pawn move, or the same position repeated 3 times.</li>
+</ul>
+<h2 id="s6">Playing in the app</h2>
+<ul>
+<li>Tap the piece, then the square you want to move to.</li>
+<li><strong>Chess clock:</strong> the table owner chooses it before the match starts: no clock, or 5 to 60 minutes per player. Your clock only runs on your turn.</li>
+<li>Every move is announced: “Knight from g1 to f3, captures Bishop, check”.</li>
+<li>The points next to the names are the total value of the pieces you've captured (pawn 1, knight and bishop 3, rook 5, queen 9).</li>
+</ul>
+<h2 id="s7">How to pick your piece in the app</h2>
+<ul>
+<li>Tap the piece, then tap the square you want to move to.</li>
+<li>With a screen reader: every move is read in full, and the gestures read out where the pieces are.</li>
+</ul>
+<h2 id="s8">Tips for beginners</h2>
+<ul>
+<li>Don't give a valuable piece for a cheaper one (like the queen for a knight).</li>
+<li>Before every move, make sure your opponent can't capture the piece you moved.</li>
+<li>Control the centre squares, because they give your pieces more freedom.</li>
+</ul>
+<h2 id="s9">Gestures (two fingers on Android, three fingers on iPhone)</h2>
+<ul>
+<li><strong>Bottom to top:</strong> whose turn it is and the game state.</li>
+<li><strong>Top to bottom:</strong> the last move.</li>
+<li><strong>Right to left:</strong> the opponent's pieces and where they are.</li>
+<li><strong>Left to right:</strong> your pieces and where they are.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Full user guide</a></p>
+</main>
+</body>
+</html>

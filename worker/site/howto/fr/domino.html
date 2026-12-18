@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment jouer : Dominos — Majlisk</title>
+<meta name="description" content="Comment jouer aux dominos : les tuiles, la distribution, le jeu, le blocage, les points et la victoire">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Comment jouer : Dominos</h1>
+  <p class="note">Un guide complet des dominos pour ceux qui ne connaissent pas le jeu, à jour des dernières règles de Majlisk.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <strong>Sommaire</strong>
+    <ol>
+      <li><a href="#s1">Le principe</a></li>
+      <li><a href="#s2">Les dominos</a></li>
+      <li><a href="#s3">Joueurs et distribution</a></li>
+      <li><a href="#s4">L'objectif</a></li>
+      <li><a href="#s5">Le début</a></li>
+      <li><a href="#s6">Le jeu</a></li>
+      <li><a href="#s7">Le blocage</a></li>
+      <li><a href="#s8">Fin de la manche et points</a></li>
+      <li><a href="#s9">La victoire</a></li>
+      <li><a href="#s10">Une manche complète, étape par étape</a></li>
+      <li><a href="#s11">Jouer dans l'application</a></li>
+      <li><a href="#s12">Conseils pour débutants</a></li>
+      <li><a href="#s13">Gestes (deux doigts sur Android, trois doigts sur iPhone)</a></li>
+    </ol>
+  </nav>
+<h2 id="s1">Le principe</h2>
+<p>Chacun a des dominos, et à tour de rôle vous les posez bout à bout en une seule ligne sur la table. Le domino posé doit correspondre au chiffre de l'un des deux bouts de la ligne. Le premier à se débarrasser de ses dominos <strong>domine</strong> et marque les points des dominos restés chez ses adversaires. Le premier à atteindre l'objectif du match gagne.</p>
+<h2 id="s2">Les dominos</h2>
+<ul>
+<li>28 dominos, du double blanc (0 et 0) au double six (6 et 6).</li>
+<li>Chaque domino a deux moitiés, et chaque moitié un chiffre de 0 (blanc) à 6.</li>
+<li><strong>Un double :</strong> un domino dont les deux moitiés ont le même chiffre, comme le double six. Il y a 7 doubles.</li>
+<li><strong>Points d'un domino :</strong> la somme des deux moitiés, comme six et trois = 9 points. Le plus fort est le double six à 12, et le plus faible le double blanc à zéro.</li>
+</ul>
+<h2 id="s3">Joueurs et distribution</h2>
+<ul>
+<li><strong>4 joueurs :</strong> deux équipes, chaque joueur face à son partenaire (ou chacun pour soi si le propriétaire a choisi solo). 7 dominos chacun, et pas de pioche.</li>
+<li><strong>3 joueurs :</strong> chacun pour soi. On retire le double blanc, chacun reçoit 9 dominos, et pas de pioche.</li>
+<li><strong>2 joueurs :</strong> 7 dominos chacun, et 14 dominos restent dans la <strong>pioche</strong>.</li>
+<li><strong>Distribution équitable :</strong> si un joueur reçoit 5 doubles ou plus, ou trop de dominos du même chiffre, on redistribue automatiquement.</li>
+</ul>
+<h2 id="s4">L'objectif</h2>
+<p>Par défaut 100, et le propriétaire de la table peut choisir n'importe quel nombre de 10 à 1000.</p>
+<h2 id="s5">Le début</h2>
+<ul>
+<li><strong>Première manche :</strong> celui qui a le double six commence (ou le plus haut double, ou le plus haut total sans double). En équipes il choisit : commencer lui-même ou laisser son partenaire.</li>
+<li>Celui qui commence joue <strong>n'importe quel domino</strong>.</li>
+<li><strong>Manches suivantes :</strong> le gagnant de la manche précédente commence, et en équipes il choisit si c'est lui ou son partenaire.</li>
+<li><strong>Après tout blocage</strong> (correct, faux ou aveugle) : celui qui a le double six recommence, comme au début du match.</li>
+</ul>
+<h2 id="s6">Le jeu</h2>
+<ol>
+<li>À votre tour, vous posez un domino dont le chiffre correspond à l'un des <strong>deux bouts ouverts</strong>.</li>
+<li>Si le domino convient à deux bouts différents, on vous demande : droite ou gauche. Si les deux bouts ont le même chiffre, il est joué directement.</li>
+<li><strong>Aucun domino ne convient :</strong><ul>
+<li>À 2 joueurs : vous <strong>piochez</strong> jusqu'à trouver un domino qui convient, et quand la pioche est vide vous <strong>passez</strong>.</li>
+<li>À 3 ou 4 joueurs : vous <strong>passez</strong>.</li>
+</ul>
+</li>
+</ol>
+<h2 id="s7">Le blocage</h2>
+<p><strong>Le blocage</strong> consiste à annoncer que le jeu sera bloqué après votre domino : personne ne pourra poser un domino qui change les bouts.</p>
+<ol>
+<li>À votre tour, <strong>avant de poser votre domino</strong>, touchez <strong>Blocage</strong> et choisissez <strong>Blocage normal</strong> ou <strong>Double blocage</strong>, puis posez le domino. Un blocage annoncé ne s'annule pas.</li>
+<li>Vous ne pouvez pas annoncer un blocage avec votre dernier domino (c'est dominer), ni pendant le blocage annoncé d'un autre.</li>
+<li><strong>Blocage correct :</strong> tout le monde a passé jusqu'à ce que le tour vous revienne. La manche se termine, et celui qui a le plus petit total en main (lui ou son équipe, même s'il n'a pas bloqué) marque le total complet des dominos adverses. Avec un <strong>double blocage</strong>, il le marque doublé. En cas d'égalité pour le plus petit total, personne ne marque.</li>
+<li><strong>Faux blocage :</strong> après votre blocage, un domino a été posé qui a changé les bouts. La manche se termine aussitôt avec une pénalité pour vous : <strong>25</strong> points (<strong>50</strong> en double blocage) vont à chaque adversaire en solo, ou à l'autre équipe en équipes.</li>
+<li><strong>Blocage aveugle :</strong> le jeu est bloqué (tout le monde a passé) sans qu'aucun blocage ait été annoncé. La pénalité de <strong>25</strong> tombe sur le dernier joueur qui a posé un domino changeant les bouts, et va à ses adversaires.</li>
+<li>Dominer passe avant le blocage : si vous posez votre dernier domino, vous dominez même si le jeu se bloque.</li>
+</ol>
+<h2 id="s8">Fin de la manche et points</h2>
+<ul>
+<li><strong>Dominer :</strong> le premier à se débarrasser de ses dominos marque (pour lui ou son équipe) le total des points des dominos adverses. Les dominos du partenaire ne comptent pas.</li>
+<li><strong>Le blocage :</strong> comme expliqué plus haut.</li>
+</ul>
+<h2 id="s9">La victoire</h2>
+<p>Dès qu'un joueur (ou une équipe) atteint l'objectif, le match se termine, et le plus haut score gagne.</p>
+<h2 id="s10">Une manche complète, étape par étape</h2>
+<ol>
+<li><strong>La distribution :</strong> chacun prend ses dominos.</li>
+<li><strong>Le début :</strong> celui qui a le double six commence (ou laisse son partenaire), ou le gagnant de la manche précédente.</li>
+<li><strong>Le jeu :</strong> à votre tour, posez un domino qui correspond à un bout, ou piochez ou passez.</li>
+<li><strong>Le blocage</strong> (facultatif) : si votre domino va bloquer le jeu et que vous avez le plus petit total, annoncez un blocage avant.</li>
+<li><strong>La fin :</strong> domination ou blocage, et les points sont comptés.</li>
+<li><strong>La manche suivante :</strong> on recommence jusqu'à ce que quelqu'un atteigne l'objectif.</li>
+</ol>
+<h3>Exemple</h3>
+<ul>
+<li>Les bouts ouverts : 4 et 6.</li>
+<li>Vous avez le 6-2 : posez-le sur le bout six, et les bouts deviennent 4 et 2.</li>
+<li>Vous avez le 4-6 : il convient aux deux bouts, on vous demande donc : droite ou gauche.</li>
+</ul>
+<h2 id="s11">Jouer dans l'application</h2>
+<ul>
+<li>Vos dominos sont en bas de l'écran, et ceux qui ne conviennent pas sont estompés à votre tour.</li>
+<li>Touchez un domino pour le jouer, et s'il convient aux deux bouts on vous demande où le poser.</li>
+<li>Le bouton <strong>Blocage</strong> apparaît à votre tour avant de jouer, et vous choisissez : Blocage normal ou Double blocage.</li>
+<li>Le bouton <strong>Piocher</strong> (à 2 joueurs) ou <strong>Passe</strong> quand aucun domino ne convient.</li>
+<li>Avec un lecteur d'écran : balayez vos dominos pour entendre leurs chiffres, et touchez deux fois celui que vous voulez. Toucher la table lit tous les dominos posés et les deux bouts.</li>
+</ul>
+<h2 id="s12">Conseils pour débutants</h2>
+<ul>
+<li>Jouez tôt les gros dominos (comme le double six), pour ne pas payer beaucoup si un autre domine avant vous.</li>
+<li>Essayez de garder les bouts sur des chiffres dont vous avez beaucoup de dominos, pour ne pas passer.</li>
+<li>Notez les chiffres sur lesquels votre adversaire a passé : il n'en a pas.</li>
+<li>N'annoncez un blocage que si vous êtes sûr que personne ne peut changer les bouts, car un faux blocage est pénalisé.</li>
+</ul>
+<h2 id="s13">Gestes (deux doigts sur Android, trois doigts sur iPhone)</h2>
+<p>Ils ne fonctionnent qu'avec le lecteur d'écran activé, et on peut glisser n'importe où sur l'écran de la table.</p>
+<ul>
+<li><strong>De droite à gauche :</strong> les deux bouts ouverts.</li>
+<li><strong>De bas en haut :</strong> à qui le tour.</li>
+<li><strong>De gauche à droite :</strong> l'historique des manches.</li>
+<li><strong>De haut en bas :</strong> piocher (à 2 joueurs), ou passer.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Guide d'utilisation</a></p>
+</main>
+</body>
+</html>

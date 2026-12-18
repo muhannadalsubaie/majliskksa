@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment jouer : Échecs — Majlisk</title>
+<meta name="description" content="Comment jouer aux échecs : les pièces, leurs déplacements, les règles spéciales, la pendule et la fin de partie">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Comment jouer : Échecs</h1>
+  <p class="note">Un guide complet des échecs pour ceux qui ne connaissent pas le jeu : le principe, une partie complète du début à la fin, les règles, comment jouer dans l'application, et les gestes.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <strong>Sommaire</strong>
+    <ol>
+      <li><a href="#s1">Une partie complète, étape par étape</a></li>
+      <li><a href="#s2">Les pièces et leur valeur</a></li>
+      <li><a href="#s3">Le déplacement des pièces</a></li>
+      <li><a href="#s4">Les règles spéciales</a></li>
+      <li><a href="#s5">Fin de la partie</a></li>
+      <li><a href="#s6">Jouer dans l'application</a></li>
+      <li><a href="#s7">Choisir sa pièce dans l'application</a></li>
+      <li><a href="#s8">Conseils pour débutants</a></li>
+      <li><a href="#s9">Gestes (deux doigts sur Android, trois doigts sur iPhone)</a></li>
+    </ol>
+  </nav>
+<p><strong>Le principe :</strong> deux joueurs sur un échiquier de 64 cases, chacun avec une armée de 16 pièces, et chaque pièce a sa propre façon de se déplacer. Vous jouez à tour de rôle une pièce par coup, et vous pouvez prendre les pièces adverses. Le but est de piéger le roi adverse pour qu'il soit attaqué sans issue : c'est « l'échec et mat ».</p>
+<p><strong>Joueurs :</strong> 2. Le premier joue les Blancs et le second les Noirs, et les Blancs commencent. Vous pouvez jouer contre le robot à trois niveaux : facile, moyen, difficile.</p>
+<p><strong>L'échiquier :</strong> 8×8, les colonnes sont désignées par des lettres (a à h) et les rangées numérotées de 1 à 8, la rangée 1 du côté des Blancs.</p>
+<h2 id="s1">Une partie complète, étape par étape</h2>
+<ol>
+<li><strong>Le début :</strong> les Blancs commencent, et chacun déplace une pièce à son tour.</li>
+<li><strong>L'ouverture :</strong> avancez les pions du centre, et sortez les cavaliers et les fous.</li>
+<li><strong>Le roque :</strong> roquez tôt pour mettre votre roi en sécurité.</li>
+<li><strong>La prise :</strong> si votre pièce peut atteindre une case occupée par une pièce adverse, vous la prenez.</li>
+<li><strong>L'échec :</strong> si vous attaquez le roi adverse, l'adversaire doit le protéger au coup suivant.</li>
+<li><strong>La fin :</strong> si le roi est attaqué et n'a aucune issue, c'est échec et mat et vous gagnez.</li>
+</ol>
+<h2 id="s2">Les pièces et leur valeur</h2>
+<ul>
+<li>Chaque joueur a 16 pièces : un roi, une dame, deux tours, deux fous, deux cavaliers et 8 pions.</li>
+<li><strong>Position de départ :</strong> les grandes pièces sont sur la première rangée dans cet ordre : tour, cavalier, fou, dame, roi, fou, cavalier, tour. Les pions sont devant elles sur la deuxième rangée. La dame blanche est sur une case claire et la dame noire sur une case foncée.</li>
+<li><strong>Valeur :</strong> pion 1, cavalier 3, fou 3, tour 5, dame 9. Le roi n'a pas de valeur car il ne peut pas être pris ; s'il est piégé, la partie est finie.</li>
+</ul>
+<h2 id="s3">Le déplacement des pièces</h2>
+<ul>
+<li><strong>Roi :</strong> une case dans n'importe quelle direction.</li>
+<li><strong>Dame :</strong> autant de cases qu'elle veut en ligne droite ou en diagonale.</li>
+<li><strong>Tour :</strong> autant de cases qu'elle veut en ligne droite.</li>
+<li><strong>Fou :</strong> autant de cases qu'il veut en diagonale.</li>
+<li><strong>Cavalier :</strong> en forme de L (deux cases puis une sur le côté), et il saute par-dessus les pièces.</li>
+<li><strong>Pion :</strong> une case en avant, ou deux depuis sa case de départ, et il prend en diagonale vers l'avant.</li>
+</ul>
+<h2 id="s4">Les règles spéciales</h2>
+<ul>
+<li><strong>Le roque :</strong> le roi se déplace de deux cases vers la tour et la tour saute à côté de lui, à condition qu'aucun des deux n'ait bougé, qu'il n'y ait aucune pièce entre eux, et que le roi ne soit pas en échec ni ne traverse une case attaquée.</li>
+<li><strong>La prise en passant :</strong> si un pion adverse avance de deux cases et s'arrête à côté de votre pion, vous pouvez le prendre en diagonale comme s'il n'avait avancé que d'une case, mais uniquement au coup suivant.</li>
+<li><strong>La promotion :</strong> un pion qui atteint la dernière rangée est promu (dame, tour, fou ou cavalier).</li>
+<li>Vous ne pouvez pas jouer un coup qui laisse votre roi en échec.</li>
+</ul>
+<h2 id="s5">Fin de la partie</h2>
+<ul>
+<li><strong>Échec et mat :</strong> le roi est en échec sans issue = défaite.</li>
+<li><strong>Abandon :</strong> le bouton « Abandonner » vous fait perdre le match.</li>
+<li><strong>Temps écoulé :</strong> si le match a une pendule, celui qui n'a plus de temps perd, sauf si l'adversaire n'a pas assez de pièces pour mater (seulement un roi, ou un roi avec un fou ou un cavalier seul) : c'est alors nulle, selon les règles internationales.</li>
+<li><strong>Nulle :</strong> le pat (aucun coup possible et roi pas en échec), le matériel insuffisant (roi contre roi, ou avec un fou ou un cavalier seul), 50 coups sans prise ni coup de pion, ou la même position répétée 3 fois.</li>
+</ul>
+<h2 id="s6">Jouer dans l'application</h2>
+<ul>
+<li>Touchez la pièce, puis la case où vous voulez aller.</li>
+<li><strong>Pendule :</strong> le propriétaire de la table la choisit avant le début du match : sans pendule, ou de 5 à 60 minutes par joueur. Votre pendule ne tourne que pendant votre tour.</li>
+<li>Chaque coup est annoncé : « Cavalier de g1 à f3, prend Fou, échec ».</li>
+<li>Les points à côté des noms sont la valeur totale des pièces prises (pion 1, cavalier et fou 3, tour 5, dame 9).</li>
+</ul>
+<h2 id="s7">Choisir sa pièce dans l'application</h2>
+<ul>
+<li>Touchez la pièce, puis la case où vous voulez aller.</li>
+<li>Avec un lecteur d'écran : chaque coup est lu en entier, et les gestes vous lisent la position des pièces.</li>
+</ul>
+<h2 id="s8">Conseils pour débutants</h2>
+<ul>
+<li>Ne donnez pas une pièce de valeur contre une pièce moins chère (comme la dame contre un cavalier).</li>
+<li>Avant chaque coup, vérifiez que l'adversaire ne peut pas prendre la pièce que vous avez déplacée.</li>
+<li>Contrôlez les cases du centre, car elles donnent plus de mobilité à vos pièces.</li>
+</ul>
+<h2 id="s9">Gestes (deux doigts sur Android, trois doigts sur iPhone)</h2>
+<ul>
+<li><strong>De bas en haut :</strong> à qui le tour et l'état de la partie.</li>
+<li><strong>De haut en bas :</strong> le dernier coup.</li>
+<li><strong>De droite à gauche :</strong> les pièces adverses et leur position.</li>
+<li><strong>De gauche à droite :</strong> vos pièces et leur position.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Guide d'utilisation complet</a></p>
+</main>
+</body>
+</html>

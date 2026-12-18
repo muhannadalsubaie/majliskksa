@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment jouer : Konkan — Majlisk</title>
+<meta name="description" content="Comment jouer au Konkan : les combinaisons, l'ouverture à 51, le Joker, le décompte et la fin du match">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Comment jouer : Konkan</h1>
+  <p class="note">Un guide complet du Konkan pour ceux qui ne connaissent pas le jeu, à jour des dernières règles de Majlisk.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <strong>Sommaire</strong>
+    <ol>
+      <li><a href="#s1">Le principe</a></li>
+      <li><a href="#s2">Joueurs et variantes</a></li>
+      <li><a href="#s3">Les cartes</a></li>
+      <li><a href="#s4">Valeur des cartes</a></li>
+      <li><a href="#s5">Types de combinaisons</a></li>
+      <li><a href="#s6">Votre tour</a></li>
+      <li><a href="#s7">L'ouverture (votre première pose)</a></li>
+      <li><a href="#s8">Un Joker sur la table</a></li>
+      <li><a href="#s9">La limite de 14</a></li>
+      <li><a href="#s10">Le décompte</a></li>
+      <li><a href="#s11">Fin du match</a></li>
+      <li><a href="#s12">Une manche complète, étape par étape</a></li>
+      <li><a href="#s13">Jouer dans l'application</a></li>
+      <li><a href="#s14">Conseils pour débutants</a></li>
+      <li><a href="#s15">Gestes (deux doigts sur Android, trois doigts sur iPhone)</a></li>
+    </ol>
+  </nav>
+<h2 id="s1">Le principe</h2>
+<p>Chacun a des cartes en main et doit les organiser en <strong>combinaisons</strong> : soit des cartes de même valeur (comme trois 7), soit des cartes qui se suivent dans la même couleur (comme 5, 6 et 7 de cœur). À chaque tour vous piochez une carte et en jetez une, et quand vous formez des combinaisons vous les posez sur la table. Le premier qui se débarrasse de ses cartes gagne la manche, et les autres paient les cartes qui leur restent. <strong>Ici les points sont mauvais :</strong> moins on en a, mieux c'est.</p>
+<h2 id="s2">Joueurs et variantes</h2>
+<ul>
+<li>De 2 à 7 joueurs, chacun pour soi.</li>
+<li>Ou en <strong>Équipes</strong> à quatre : votre partenaire est en face de vous, et les points des deux partenaires s'additionnent.</li>
+</ul>
+<h2 id="s3">Les cartes</h2>
+<ul>
+<li>Deux jeux et deux Jokers = 106 cartes. À 5 joueurs ou plus : 3 jeux et 3 Jokers.</li>
+<li>Chaque joueur reçoit 14 cartes ; le joueur après le donneur en reçoit 15 et commence en jetant une carte.</li>
+<li><strong>La pioche :</strong> les cartes face cachée. <strong>La défausse :</strong> les cartes jetées, la dernière face visible.</li>
+</ul>
+<h2 id="s4">Valeur des cartes</h2>
+<ul>
+<li><strong>As :</strong> 11 points.</li>
+<li><strong>Roi, Dame et Valet :</strong> 10 chacun.</li>
+<li><strong>De 2 à 10 :</strong> leur chiffre.</li>
+<li><strong>Joker :</strong> à l'ouverture, il vaut la carte qu'il remplace ; s'il reste dans votre main en fin de manche, il vous coûte 25.</li>
+<li>Les couleurs n'ont pas de hiérarchie : seules la valeur et la couleur comptent pour compléter une combinaison.</li>
+</ul>
+<h2 id="s5">Types de combinaisons</h2>
+<ul>
+<li><strong>Brelan :</strong> 3 ou 4 cartes de même valeur de couleurs différentes.</li>
+<li><strong>Sira (suite) :</strong> 3 cartes ou plus qui se suivent dans la même couleur. L'As peut être en bas (As, 2, 3) ou en haut (Dame, Roi, As), mais on ne tourne pas (pas de Roi, As, 2).</li>
+<li><strong>Le Joker</strong> remplace n'importe quelle carte, et un seul Joker par combinaison.</li>
+</ul>
+<h2 id="s6">Votre tour</h2>
+<ol>
+<li><strong>Piochez :</strong> une carte de la pioche, ou prenez la dernière carte de la défausse à condition de la poser dans le même tour. Si vous la prenez sans pouvoir la poser, vous la remettez et piochez.</li>
+<li><strong>Posez</strong> si vous voulez (une nouvelle combinaison), et <strong>ajoutez</strong> des cartes à n'importe quelle combinaison sur la table si vous avez ouvert.</li>
+<li><strong>Jetez</strong> une carte sur la défausse, ce qui termine votre tour.</li>
+</ol>
+<h2 id="s7">L'ouverture (votre première pose)</h2>
+<ul>
+<li>Vos premières combinaisons (en un seul tour) doivent totaliser <strong>51 ou plus</strong> : As 11, figures 10, le reste son chiffre, et le Joker la valeur de la carte qu'il remplace.</li>
+<li>Avant d'atteindre 51 vous pouvez annuler et reprendre la pose en main. Une fois 51 atteint, vous avez <strong>ouvert</strong> (l'application vous indique « Ouvert ») et il n'y a plus d'annulation.</li>
+<li><strong>Hand :</strong> vous posez 14 cartes d'un coup et jetez la dernière, sans avoir ouvert avant.</li>
+</ul>
+<h2 id="s8">Un Joker sur la table</h2>
+<ul>
+<li>Un joueur qui a ouvert peut, à son tour, <strong>échanger</strong> un Joker posé contre la carte qu'il remplace (dans une suite la carte exacte, dans un brelan n'importe quelle couleur manquante de même valeur) et prendre le Joker.</li>
+<li>Il doit poser le Joker pris dans une nouvelle combinaison au même tour, sinon le remettre.</li>
+<li>Le Joker ne se <strong>jette jamais</strong>, et vous ne pouvez pas finir avec le Joker comme dernière carte.</li>
+</ul>
+<h2 id="s9">La limite de 14</h2>
+<ul>
+<li>Vous pouvez poser et ajouter au maximum 14 cartes par manche, et la 15e doit être jetée : personne ne finit en posant ou en ajoutant, la dernière carte est toujours jetée.</li>
+<li>Quand la pioche est vide, la défausse (sauf la dernière carte) est mélangée pour devenir la pioche.</li>
+</ul>
+<h2 id="s10">Le décompte</h2>
+<ul>
+<li>Celui qui se débarrasse de ses cartes (jette la dernière) : <strong>moins 30</strong>.</li>
+<li><strong>Hand :</strong> <strong>moins 60</strong>, et les points des autres sont <strong>doublés</strong>.</li>
+<li><strong>Les autres :</strong> le total des cartes en main (As 11, figures 10, Joker 25, le reste son chiffre).</li>
+<li>Celui qui n'a jamais ouvert dans la manche : <strong>100</strong> (200 après un Hand).</li>
+<li>En équipes : le partenaire de celui qui a fini marque zéro, quoi qu'il lui reste en main.</li>
+</ul>
+<h2 id="s11">Fin du match</h2>
+<ul>
+<li>La limite par défaut est <strong>501</strong>, et le propriétaire de la table peut choisir n'importe quel nombre de 50 à 5000.</li>
+<li><strong>En solo :</strong> celui qui atteint ou dépasse la limite sort, les autres continuent, et le dernier restant gagne. Si tous sortent dans la même manche, le plus petit score gagne ; en cas d'égalité, une manche décisive est jouée entre eux.</li>
+<li><strong>En équipes :</strong> dès qu'une équipe atteint la limite le match s'arrête, et l'équipe avec le moins de points gagne.</li>
+</ul>
+<h2 id="s12">Une manche complète, étape par étape</h2>
+<ol>
+<li><strong>La donne :</strong> 14 cartes chacun, et le joueur après le donneur en a 15 et commence en jetant une carte.</li>
+<li><strong>Votre tour :</strong> piochez une carte, puis jetez-en une.</li>
+<li><strong>Organisez :</strong> essayez de former des brelans et des suites.</li>
+<li><strong>L'ouverture :</strong> dès que ce que vous pouvez poser totalise 51 ou plus, posez-le et vous avez ouvert.</li>
+<li><strong>Après l'ouverture :</strong> posez de nouvelles combinaisons, et ajoutez des cartes à n'importe quelle combinaison sur la table.</li>
+<li><strong>Fin de manche :</strong> le premier qui jette sa dernière carte gagne la manche.</li>
+<li><strong>Le décompte :</strong> les points de tous sont comptés, et le joueur suivant distribue la manche suivante.</li>
+</ol>
+<h3>Exemple d'ouverture</h3>
+<ul>
+<li>Vous avez : 7 de cœur, 7 de pique et 7 de carreau (un brelan = 21), et 10, Valet et Dame de trèfle (une suite = 30).</li>
+<li>Le total est 51, vous pouvez donc ouvrir et les poser au même tour.</li>
+</ul>
+<h2 id="s13">Jouer dans l'application</h2>
+<ul>
+<li>Au début de votre tour deux boutons apparaissent : <strong>Piocher une carte</strong>, ou <strong>Prendre</strong> la carte de la défausse (par exemple : Prendre 7 de cœur).</li>
+<li>Sélectionnez les cartes à poser et touchez <strong>Poser la sélection</strong>.</li>
+<li>Pour ajouter une carte à une combinaison posée : sélectionnez-la et touchez la combinaison sur la table.</li>
+<li>Sélectionnez la carte à jeter et touchez <strong>Jeter la sélection</strong>.</li>
+<li>Avant d'atteindre 51 vous pouvez toucher <strong>Annuler la pose</strong>, et si vous avez pris la carte de la défausse sans la poser, touchez <strong>Remettre la carte de la défausse</strong>.</li>
+<li><strong>Échanger le Joker :</strong> sélectionnez la carte qui remplace le Joker posé et touchez le bouton. Et <strong>Remettre le Joker</strong> si vous ne pouvez pas le poser.</li>
+<li>Avec un lecteur d'écran : balayez vos cartes et touchez deux fois pour les sélectionner ; les boutons vous disent quoi faire.</li>
+</ul>
+<h2 id="s14">Conseils pour débutants</h2>
+<ul>
+<li>Jetez tôt les grosses cartes inutiles (comme les figures seules), pour payer moins si vous perdez la manche.</li>
+<li>Ne jetez pas une carte dont le joueur suivant a besoin.</li>
+<li>Gardez le Joker, car il complète n'importe quelle combinaison.</li>
+<li>Essayez d'ouvrir au plus vite, car ne pas ouvrir coûte 100.</li>
+</ul>
+<h2 id="s15">Gestes (deux doigts sur Android, trois doigts sur iPhone)</h2>
+<p>Ils ne fonctionnent qu'avec le lecteur d'écran activé, et on peut glisser n'importe où sur l'écran de la table.</p>
+<ul>
+<li><strong>De bas en haut :</strong> à qui le tour et ce que vous devez faire (piocher, ou poser et jeter).</li>
+<li><strong>De haut en bas :</strong> les scores et la règle de la manche.</li>
+<li><strong>De droite à gauche :</strong> les combinaisons sur la table, numérotées avec leurs propriétaires.</li>
+<li><strong>De gauche à droite :</strong> la manche, combien de cartes restent dans la pioche, la carte de la défausse, combien de cartes a chaque joueur et qui a ouvert.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Guide d'utilisation</a></p>
+</main>
+</body>
+</html>

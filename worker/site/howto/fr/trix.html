@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment jouer : Trix — Majlisk</title>
+<meta name="description" content="Comment jouer au Trix : les royaumes, les contrats de plis, le contre, le contrat Trix et la victoire">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Comment jouer : Trix</h1>
+  <p class="note">Un guide complet du Trix pour ceux qui ne connaissent pas le jeu, à jour des dernières règles de Majlisk.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <strong>Sommaire</strong>
+    <ol>
+      <li><a href="#s1">Le principe</a></li>
+      <li><a href="#s2">Variantes</a></li>
+      <li><a href="#s3">Les cartes et leur force</a></li>
+      <li><a href="#s4">Les royaumes</a></li>
+      <li><a href="#s5">Les contrats de plis</a></li>
+      <li><a href="#s6">Le double</a></li>
+      <li><a href="#s7">Le contrat Trix</a></li>
+      <li><a href="#s8">La victoire</a></li>
+      <li><a href="#s9">Une donne complète, étape par étape</a></li>
+      <li><a href="#s10">Jouer dans l'application</a></li>
+      <li><a href="#s11">Conseils pour débutants</a></li>
+      <li><a href="#s12">Gestes (deux doigts sur Android, trois doigts sur iPhone)</a></li>
+    </ol>
+  </nav>
+<h2 id="s1">Le principe</h2>
+<p>Quatre joueurs, chacun pour soi (ou en équipes). Le jeu est divisé en <strong>royaumes</strong>, chaque royaume a des <strong>contrats</strong>, et chaque contrat a un but différent. Dans la plupart, le but est de <strong>ne pas prendre</strong> certaines cartes car elles vous coûtent des points, comme le Roi de cœur ou les Dames. Le contrat <strong>Trix</strong> consiste à se débarrasser de ses cartes au plus vite pour gagner des points. Après tous les royaumes, le plus haut score gagne.</p>
+<h2 id="s2">Variantes</h2>
+<p>Le propriétaire de la table choisit :</p>
+<ul>
+<li><strong>Normal :</strong> chacun pour soi, 5 contrats par royaume.</li>
+<li><strong>Équipes :</strong> les sièges 1 et 3 contre les sièges 2 et 4, et les points des partenaires s'additionnent.</li>
+<li><strong>Complexe :</strong> seulement deux contrats par royaume (Complexe et Trix).</li>
+<li><strong>Complexe en équipes.</strong></li>
+<li>En équipes, il peut choisir des 2 <strong>Cachés</strong> au Trix (non révélés).</li>
+</ul>
+<h2 id="s3">Les cartes et leur force</h2>
+<ul>
+<li>Un jeu de 52 cartes sans Joker, 13 cartes par joueur.</li>
+<li><strong>Dans les contrats de plis :</strong> l'ordre du plus fort : As, Roi, Dame, Valet, 10, 9, 8, 7, 6, 5, 4, 3, 2. Il n'y a jamais d'atout : le pli va à la plus haute carte de la couleur demandée.</li>
+<li><strong>Au Trix :</strong> la force ne compte pas, seulement l'ordre autour du Valet (expliqué plus bas).</li>
+</ul>
+<h2 id="s4">Les royaumes</h2>
+<ul>
+<li>Le jeu compte 4 royaumes. Le premier revient à celui qui a le <strong>7 de cœur</strong> dans la première donne, puis il passe au joueur suivant.</li>
+<li>Le maître du royaume choisit le contrat de chaque donne dans l'ordre qu'il veut ; chaque contrat est une donne complète, et aucun contrat ne se répète dans le même royaume.</li>
+<li><strong>Normal :</strong> 5 contrats × 4 royaumes = 20 donnes.</li>
+<li><strong>Complexe :</strong> 2 contrats × 4 royaumes = 8 donnes.</li>
+</ul>
+<h2 id="s5">Les contrats de plis</h2>
+<p>Les règles de jeu de tous ces contrats :</p>
+<ol>
+<li>Le maître du royaume entame le premier pli avec n'importe quelle carte (même du cœur dans le contrat du Roi de cœur).</li>
+<li>Vous devez fournir la couleur demandée si vous en avez ; sinon, jouez n'importe quelle carte.</li>
+<li>Le pli va à la plus haute carte de la couleur demandée, et le gagnant entame le suivant.</li>
+</ol>
+<p>Les contrats :</p>
+<ul>
+<li><strong>Roi de cœur :</strong> celui qui prend le Roi de cœur marque moins 75, et la donne s'arrête dès qu'il est pris.</li>
+<li><strong>Dames :</strong> chaque Dame prise coûte moins 25, et la donne s'arrête quand les quatre Dames sont prises.</li>
+<li><strong>Carreaux :</strong> chaque carreau pris coûte moins 10, et la donne s'arrête quand les 13 carreaux sont pris.</li>
+<li><strong>Plis :</strong> chaque pli pris coûte moins 15, et les 13 plis sont joués.</li>
+<li><strong>Complexe :</strong> les quatre ensemble en une donne : chaque pli moins 15, chaque carreau moins 10, chaque Dame moins 25, et le Roi de cœur moins 75.</li>
+</ul>
+<h2 id="s6">Le double</h2>
+<ul>
+<li>Dans le contrat <strong>Roi de cœur</strong> vous pouvez doubler le Roi de cœur, dans le contrat <strong>Dames</strong> doubler les Dames, et en <strong>Complexe</strong> les deux.</li>
+<li>La décision se prend avant la première carte : celui qui a une carte doublable choisit <strong>Double</strong> ou <strong>Terminé</strong>, et tout le monde décide en même temps. Sans décision en 30 secondes, c'est compté sans double.</li>
+<li>La carte doublée est montrée à tous, et celui qui la prend reçoit une pénalité <strong>doublée</strong> (moins 150 pour le Roi, moins 50 pour une Dame).</li>
+<li>Celui qui a doublé <strong>gagne</strong> sa valeur (plus 75 ou plus 25) si un autre la prend (ni lui, ni son partenaire en équipes).</li>
+</ul>
+<h2 id="s7">Le contrat Trix</h2>
+<ol>
+<li>Il n'y a pas de plis. La première carte posée dans chaque couleur doit être le <strong>Valet</strong>.</li>
+<li>Après le Valet, chaque couleur s'étend des deux côtés : au-dessus dans l'ordre la Dame, puis le Roi, puis l'As, et en dessous dans l'ordre 10, puis 9, jusqu'à 2.</li>
+<li>À votre tour, vous posez une carte qui prolonge une rangée, ou un Valet qui ouvre une nouvelle rangée.</li>
+<li>Si vous n'avez aucune carte à poser vous dites <strong>Passe</strong>, et vous ne pouvez pas passer si vous avez une carte jouable.</li>
+<li>Le premier à se débarrasser de ses cartes marque <strong>plus 200</strong>, le deuxième <strong>150</strong>, le troisième <strong>100</strong>, et le quatrième <strong>50</strong>.</li>
+<li>En équipes : dès le début du Trix, tout le monde voit qui a les 2 (sauf si le propriétaire a choisi « Cachés »).</li>
+</ol>
+<h2 id="s8">La victoire</h2>
+<ul>
+<li>Après la dernière donne, le plus haut total gagne (ou l'équipe la plus haute).</li>
+<li>En cas d'égalité en tête : une manche <strong>Trix</strong> supplémentaire est jouée, lancée par le maître du royaume suivant, et elle se répète jusqu'à ce que l'égalité soit rompue.</li>
+</ul>
+<h2 id="s9">Une donne complète, étape par étape</h2>
+<ol>
+<li><strong>La donne :</strong> chacun reçoit 13 cartes.</li>
+<li><strong>Le contrat :</strong> le maître du royaume choisit un contrat pas encore joué dans son royaume.</li>
+<li><strong>Le double</strong> (Roi de cœur, Dames et Complexe) : celui qui a la carte décide de doubler ou non.</li>
+<li><strong>Le jeu :</strong> dans les contrats de plis, on joue des plis jusqu'à la fin du contrat, et au Trix on construit les rangées jusqu'à ce que trois joueurs aient fini.</li>
+<li><strong>Les points :</strong> comptés pour chacun selon le contrat.</li>
+<li><strong>La donne suivante :</strong> le même royaume jusqu'à la fin de ses contrats, puis il passe au joueur suivant.</li>
+</ol>
+<h3>Exemple du contrat Dames</h3>
+<ul>
+<li>Le premier entame le Roi de trèfle.</li>
+<li>Le deuxième a du trèfle : il joue le 3 de trèfle.</li>
+<li>Le troisième n'a pas de trèfle, il est libre : il en profite pour jouer la Dame de cœur.</li>
+<li>Le quatrième joue le 9 de trèfle. Le Roi est le plus haut trèfle, donc le premier remporte le pli et paie moins 25 pour la Dame.</li>
+</ul>
+<h2 id="s10">Jouer dans l'application</h2>
+<ul>
+<li>Le maître du royaume voit les boutons des contrats restants et en choisit un.</li>
+<li>Pour le double, des boutons s'affichent : Double ou Terminé.</li>
+<li>À votre tour, les cartes jouables sont nettes et les autres estompées. Touchez une carte pour la jouer.</li>
+<li>Au Trix, si vous n'avez aucune carte à poser, un bouton Passe apparaît.</li>
+<li>Avec un lecteur d'écran : balayez vos cartes et touchez deux fois celle que vous voulez.</li>
+</ul>
+<h2 id="s11">Conseils pour débutants</h2>
+<ul>
+<li>Dans les contrats de plis vous voulez perdre les plis, alors jouez des petites cartes.</li>
+<li>Si vous n'avez plus d'une couleur, c'est l'occasion de donner les cartes dangereuses (Dames ou Roi de cœur) à un autre.</li>
+<li>Ne doublez une carte que si vous êtes sûr de pouvoir vous en débarrasser, car sa pénalité sur vous est doublée.</li>
+<li>Au Trix, gardez les cartes qui bloquent vos adversaires, et ne vous pressez pas de leur ouvrir le chemin.</li>
+</ul>
+<h2 id="s12">Gestes (deux doigts sur Android, trois doigts sur iPhone)</h2>
+<p>Ils ne fonctionnent qu'avec le lecteur d'écran activé, et on peut glisser n'importe où sur l'écran de la table.</p>
+<ul>
+<li><strong>De bas en haut :</strong> à qui le tour.</li>
+<li><strong>De haut en bas :</strong> les scores (et au Trix en équipes : qui a les 2).</li>
+<li><strong>De droite à gauche :</strong> les cartes sur la table, et au Trix la lecture des rangées.</li>
+<li><strong>De gauche à droite :</strong> le contrat en cours et les contrats restants du royaume.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Guide d'utilisation</a></p>
+</main>
+</body>
+</html>
