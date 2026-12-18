@@ -4,6 +4,8 @@ import { asLang, giftPush, invitePush, supportPush } from '../../shared/pushI18n
 import { COINS, EVERYONE_GIFT, ONE_TIME_GIFTS, MAX_ADS_PER_DAY } from '../../shared/economy';
 import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '../../shared/username';
 import { hasBadWord } from '../../shared/badwords';
+import { dayOfMonth, medalOf, monthKey, prevMonthKey } from '../../shared/stats';
+import { ensureChampions, monthName } from './stats';
 import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
@@ -687,6 +689,57 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const ids = await hub(user.uid).clearFriendsOnce();
       if (ids?.length) await Promise.all(ids.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
     };
+    // ───── الملف الشخصي للاعب: النبذة، وإحصائيات الشهر الحالي، وسجل الميداليات ─────
+    if (pathname === '/profile/view' && request.method === 'POST') {
+      const b = await body();
+      const byName = typeof b.username === 'string' && b.username.trim() ? await uidOfUsername(b.username.trim()) : null;
+      const uid = byName?.uid ?? (typeof b.uid === 'string' && b.uid ? b.uid : user.uid);
+      const username = byName?.username ?? (await usernameOf(uid).catch(() => ''));
+      if (!username) return json({ error: 'user-not-found' }, 404);
+      const now = Date.now();
+      await ensureChampions(env, now).catch(() => {});
+      const month = monthKey(now);
+      const [bio, stats, medals, friend, banned] = await Promise.all([
+        hub(uid).getBio(), hub(uid).monthStats(month), hub(uid).medals(),
+        uid === user.uid ? false : hub(user.uid).isFriend(uid), uid === user.uid ? false : hub(user.uid).isBanned(uid),
+      ]);
+      const sent = uid === user.uid ? false : (await hub(user.uid).sentRequests()).includes(uid);
+      return json({ uid, username, self: uid === user.uid, bio, month, stats, medals, friend, banned, sent });
+    }
+    if (pathname === '/profile/bio' && request.method === 'POST') {
+      const bio = String((await body()).bio ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
+      if (bio && hasBadWord(bio)) return json({ error: 'bad-word' }, 400);
+      await hub(user.uid).setBio(bio);
+      return json({ ok: true, bio });
+    }
+    // ميداليات الشهر للاعبين الطاولة في لعبتها (تطلع جنب أسمائهم)
+    if (pathname === '/profile/medals' && request.method === 'POST') {
+      const b = await body();
+      const kind = String(b.kind ?? '');
+      const uids = (Array.isArray(b.uids) ? b.uids : []).filter((x): x is string => typeof x === 'string').slice(0, 8);
+      const month = monthKey(Date.now());
+      const out: Record<string, number> = {};
+      await Promise.all(uids.map(async (u) => { const m = medalOf((await hub(u).monthStats(month))[kind]?.best ?? 0); if (m) out[u] = m; }));
+      return json({ medals: out });
+    }
+    // لوحة المتصدرين: أعلى ١٠ بالفوز المتتالي لكل لعبة في الشهر، وأبطال الشهر الماضي أول ٣ أيام
+    if (pathname === '/board' && request.method === 'POST') {
+      const now = Date.now();
+      const champions = await ensureChampions(env, now).catch(() => []);
+      const board = await env.HUBS.get(env.HUBS.idFromName('__board__')).board(monthKey(now));
+      const prev = prevMonthKey(now);
+      return json({ month: monthKey(now), board, ...(dayOfMonth(now) <= 3 && champions.length ? { champions: { month: prev, name: monthName(prev), list: champions } } : {}) });
+    }
+    // حظر لاعب من طاولاتك (من ملفه الشخصي)
+    if (pathname === '/bans/add' && request.method === 'POST') {
+      const target = String((await body()).uid ?? '');
+      if (!target || target === user.uid) return json({ error: 'bad-request' }, 400);
+      const name = await usernameOf(target).catch(() => '');
+      if (!name) return json({ error: 'user-not-found' }, 404);
+      await hub(user.uid).ban(target, name);
+      return json({ ok: true });
+    }
+
     if (pathname === '/friends/list' && request.method === 'POST') await devCleanup();
     if (pathname === '/friends/list' && request.method === 'POST') {
       const state = await hub(user.uid).getState();

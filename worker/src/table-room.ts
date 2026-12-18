@@ -1,3 +1,5 @@
+import { statChanges } from '../../shared/stats';
+import { recordMatch } from './stats';
 import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
 import { STAGING, configureStaging } from './staging';
 import { type BowlingProgress, bowlingTheme } from './bowling-room';
@@ -331,8 +333,12 @@ export class TableRoom extends DurableObject<Env> {
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
     const t = refreshLonoTimer(refreshChessClock(refreshClock(stampMatchOptions(t1))));
+    const prev = this.table;
     this.table = t;
     await this.ctx.storage.put('table', t);
+    // إحصائيات الشهر: انتهت المباراة، أو طلع شخص وسطها (خسارة عليه)
+    const ch = statChanges(prev ?? undefined, t);
+    if (ch?.entries.length) void recordMatch(this.env, ch.kind, ch.entries).catch((e) => console.log('stats', String(e)));
     // النتيجة تغيّرت (انتهت صكة أو جولة): نحدّث الملخص العام في الخلفية، عشان تطلع في قائمة الطاولات
     const score = t.isPrivate ? '' : scoreSummary(t);
     if (this.publishedScore !== undefined && score !== this.publishedScore) void this.publishNow(t);

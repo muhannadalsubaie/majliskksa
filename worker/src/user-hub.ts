@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { configureStaging } from './staging';
 import type { Env } from './env';
+import { addResult, medalOf, type GameStat, type MedalRec } from '../../shared/stats';
+
+export interface BoardEntry { uid: string; username: string; best: number; at: number }
 
 /**
  * مركز اللاعب (واحد لكل مستخدم): الأصدقاء، طلبات الصداقة، الحالة (متصل/غير متصل)،
@@ -118,6 +121,10 @@ export class UserHub extends DurableObject<Env> {
 
   /** تنبيه يطلع للاعب داخل التطبيق لو كان مفتوح (مثل: وصلتك هدية الباقة الاحترافية) */
   async notify(text: string) { await this.push({ type: 'notice', text }); }
+  /** حدث لحظي للتطبيق المفتوح بدون ما يتغير شي ثاني (مثل إعلان رقم قياسي) */
+  async sendEvent(e: Record<string, unknown>) {
+    for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify(e)); } catch { /* closed */ } }
+  }
 
   /** يرسل الحالة لكل اتصالات هذا اللاعب (قد يكون مفتوحاً على أكثر من جهاز) */
   private async push(extra?: Record<string, unknown>) {
@@ -468,6 +475,71 @@ export class UserHub extends DurableObject<Env> {
   }
 
   /** ملاحظة تشخيصية قصيرة (تُستخدم لآخر سبب رفض لطلبات SSV) */
+  // ───── الملف الشخصي: النبذة، وإحصائيات الشهر، وسجل الميداليات ─────
+  async getBio(): Promise<string> { return (await this.ctx.storage.get<string>('bio')) ?? ''; }
+  async setBio(bio: string): Promise<void> { await this.ctx.storage.put('bio', bio); }
+
+  async monthStats(month: string): Promise<Record<string, GameStat>> {
+    return (await this.ctx.storage.get<Record<string, GameStat>>(`st:${month}`)) ?? {};
+  }
+
+  async medals(): Promise<MedalRec[]> { return (await this.ctx.storage.get<MedalRec[]>('medals')) ?? []; }
+
+  /** نتيجة مباراة: يرجع إحصائية اللعبة بعدها، والميدالية لو ترقّت */
+  async recordResult(month: string, kind: string, res: 'w' | 'l' | 'd'): Promise<{ stat: GameStat; medal: number }> {
+    const all = await this.monthStats(month);
+    const before = all[kind];
+    const stat = addResult(before, res);
+    await this.ctx.storage.put(`st:${month}`, { ...all, [kind]: stat });
+    const m0 = medalOf(before?.best ?? 0);
+    const m1 = medalOf(stat.best);
+    if (m1 > m0) {
+      const list = (await this.medals()).filter((x) => !(x.m === month && x.k === kind && x.v < 4));
+      await this.ctx.storage.put('medals', [{ m: month, k: kind, v: m1 }, ...list].slice(0, 500));
+    }
+    return { stat, medal: m1 > m0 ? m1 : 0 };
+  }
+
+  /** تاج بطل الشهر في سجل الميداليات (مرة وحدة لكل شهر ولعبة) */
+  async addCrown(month: string, kind: string, n: number): Promise<boolean> {
+    const list = await this.medals();
+    if (list.some((x) => x.m === month && x.k === kind && x.v === 4)) return false;
+    await this.ctx.storage.put('medals', [{ m: month, k: kind, v: 4, n }, ...list].slice(0, 500));
+    return true;
+  }
+
+  // ───── لوحة المتصدرين (في مركز واحد اسمه __board__) ─────
+  /** يحدّث أعلى ١٠ للعبة في الشهر. record = صار الأول برقم جديد (١٠ وفوق) */
+  async boardUpdate(month: string, kind: string, e: BoardEntry): Promise<{ record: boolean }> {
+    const key = `bd:${month}`;
+    const all = (await this.ctx.storage.get<Record<string, BoardEntry[]>>(key)) ?? {};
+    const list = all[kind] ?? [];
+    const top0 = list[0];
+    const mine = list.find((x) => x.uid === e.uid);
+    if (mine && mine.best >= e.best) {
+      if (mine.username !== e.username) { mine.username = e.username; await this.ctx.storage.put(key, all); }
+      return { record: false };
+    }
+    const next = [...list.filter((x) => x.uid !== e.uid), e].sort((a, b) => b.best - a.best || a.at - b.at).slice(0, 10);
+    await this.ctx.storage.put(key, { ...all, [kind]: next });
+    const record = next[0].uid === e.uid && e.best >= 10 && (!top0 || e.best > top0.best);
+    return { record };
+  }
+
+  async board(month: string): Promise<Record<string, BoardEntry[]>> {
+    return (await this.ctx.storage.get<Record<string, BoardEntry[]>>(`bd:${month}`)) ?? {};
+  }
+
+  /** أبطال الشهر: يتحسبون مرة وحدة بس (أول طلب بعد ما يخلص الشهر) */
+  async finalizeChampions(month: string): Promise<{ first: boolean; list: (BoardEntry & { kind: string })[] }> {
+    const done = await this.ctx.storage.get<(BoardEntry & { kind: string })[]>(`ch:${month}`);
+    if (done) return { first: false, list: done };
+    const all = await this.board(month);
+    const list = Object.entries(all).filter(([, l]) => l.length).map(([kind, l]) => ({ ...l[0], kind }));
+    await this.ctx.storage.put(`ch:${month}`, list);
+    return { first: true, list };
+  }
+
   // ───── الحظر: من حظرهم هذا اللاعب لا يدخلون أي طاولة يملكها ─────
   async ban(uid: string, username: string): Promise<void> {
     const banned = await this.map('banned');
