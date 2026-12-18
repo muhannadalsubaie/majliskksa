@@ -240,10 +240,15 @@ export function newClassic(rng: Rng, seats: number[], o: { points?: number; team
   if (seats.length < 2 || seats.length > 6) fail('99 من 2 إلى 6 لاعبين');
   const pts = Math.min(50, Math.max(1, Math.round(o.points ?? 10)));
   const n = seats.length;
+  // الفرق حسب المقاعد (مثل صفحة المقاعد): فرق الاثنين [0،3] [1،4] [2،5]، وفرق الثلاثة [0،2،4] [1،3،5]
   let team: Record<number, number> | null = null;
-  if (o.teams === 2 && (n === 4 || n === 6)) team = Object.fromEntries(seats.map((x, i) => [x, i % (n / 2)]));
-  else if (o.teams === 3 && n === 6) team = Object.fromEntries(seats.map((x, i) => [x, i % 2]));
-  else if (o.teams) fail(o.teams === 3 ? 'فرق الثلاثة لستة لاعبين' : 'الفرق لأربعة أو ستة لاعبين');
+  if (o.teams === 2 || o.teams === 3) {
+    const k = o.teams === 2 ? 3 : 2;
+    team = Object.fromEntries(seats.map((x) => [x, x % k]));
+    const sizes = new Map<number, number>();
+    for (const x of seats) sizes.set(x % k, (sizes.get(x % k) ?? 0) + 1);
+    if (sizes.size < 2 || [...sizes.values()].some((v) => v !== o.teams)) fail(o.teams === 2 ? 'كل فريق لازم يكون فيه لاعبين' : 'فرق الثلاثة لازم ستة لاعبين');
+  }
   const starter = o.starter !== undefined && seats.includes(o.starter) ? o.starter : seats[0];
   const base: N99Classic = {
     mode: 'classic', seats, team, pointsStart: pts, points: Object.fromEntries(seats.map((x) => [x, pts])), hands: {}, deck: [], pile: [], total: 0, dir: 1,

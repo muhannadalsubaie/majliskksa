@@ -19,6 +19,11 @@ describe('99 كلاسيك', () => {
     expect(classicAfter(5, c('K'))).toBe(15);
     expect(classicAfter(5, c('4'))).toBe(9);
   });
+  it('الفرق حسب المقاعد', () => {
+    expect(() => newClassic(seededRng(1), [0, 1, 2, 3], { teams: 2 })).toThrow();
+    expect(newClassic(seededRng(1), [0, 1, 3, 4], { teams: 2 }).team).toEqual({ 0: 0, 1: 1, 3: 0, 4: 1 });
+    expect(newClassic(seededRng(1), [0, 1, 2, 3, 4, 5], { teams: 3 }).team).toEqual({ 0: 0, 1: 1, 2: 0, 3: 1, 4: 0, 5: 1 });
+  });
   it('المحطات', () => {
     expect(stationEffect(30, 33)).toMatchObject({ others: 1, self: 0 });
     expect(stationEffect(30, 34)).toMatchObject({ others: 0, self: 1 });
@@ -36,8 +41,8 @@ describe('99 كلاسيك', () => {
     expect(s.turn).toBe(2);
   });
   it('مباريات كاملة (فردي وفرق)', () => {
-    for (const [n, teams, seed] of [[2, 0, 1], [3, 0, 2], [4, 2, 3], [6, 2, 4], [6, 3, 5]] as const) {
-      const { state } = simulate(n99Engine, [...Array(n).keys()], { classic: true, points: 3, teams }, seed);
+    for (const [seats, teams, seed] of [[[0, 1], 0, 1], [[0, 1, 2], 0, 2], [[0, 1, 3, 4], 2, 3], [[0, 1, 2, 3, 4, 5], 2, 4], [[0, 1, 2, 3, 4, 5], 3, 5]] as const) {
+      const { state } = simulate(n99Engine, [...seats], { classic: true, points: 3, teams }, seed);
       const s = state as N99Classic;
       expect(s.phase).toBe('over');
       const left = s.seats.filter((x) => s.points[x] > 0).map((x) => (s.team ? s.team[x] : x));
