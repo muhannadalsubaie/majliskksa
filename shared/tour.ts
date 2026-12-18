@@ -59,6 +59,7 @@ export interface TourSpec {
   /** السماح بتأجيل وحدة لكل مباراة إذا وافق الفريقين */
   postpone: boolean;
   /** التفرج: أي أحد أو المشاركين بس */
+  /** التفرج: البطولات كلها مفتوحة للكل (الخيار القديم 'players' ما يتسوى بعد) */
   watch: 'all' | 'players';
   /** الفرق بالقرعة (ألعاب الفرق) */
   draw: boolean;
@@ -164,7 +165,7 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   if ((dayTo - dayFrom) * 60 < slotMins) return 'ساعات اللعب أقل من وقت المباراة';
   return {
     name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
-    pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: raw.watch === 'players' ? 'players' : 'all', draw: raw.draw === true,
+    pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: 'all', draw: raw.draw === true,
   };
 }
 

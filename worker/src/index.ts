@@ -780,6 +780,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const month = monthOf(Date.now());
       const proNow = async () => devAuth || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
       const res = (r: { error: string } | object) => ('error' in r ? json(r, 400) : json(r));
+      const friendSet = pathname === '/tours/public' ? new Set((await hub(user.uid).getState()).friends.map((f) => f.uid)) : new Set<string>();
 
       if (pathname === '/tours/quota') {
         return json({ made: await hub(user.uid).toursMade(month), max: TOURS_PER_MONTH, pro: await proNow() });
@@ -819,6 +820,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           await TOURS.get(id).create(tour);
           await hub(user.uid).addTourMade(month, 1);
           await Promise.all([user.uid, ...invited].map((u) => hub(u).addTour(tour.id).catch(() => {})));
+          await hub('__tours__').addPublicTour(tour.id).catch(() => {});
           return json({ id: tour.id });
         } finally {
           if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
@@ -833,6 +835,29 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, isOwner: v.isOwner, myInvite: v.myInvite, next: v.next, champ: v.champ, teams: v.entrants.length || v.players.length };
         }))).filter((x) => x && (x.myInvite !== 'd' || x.isOwner));
         return json({ tours: list });
+      }
+      // تبويب البطولات: كل البطولات (الشغالة أول، ثم اللي تنتظر الموافقات، ثم اللي خلصت قريب)
+      if (pathname === '/tours/public') {
+        const reg = hub('__tours__');
+        const ids = await reg.publicTours();
+        const now = Date.now();
+        const gone: string[] = [];
+        const list = (await Promise.all(ids.slice(0, 120).map(async (id) => {
+          const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
+          // الملغية، واللي خلصت من أكثر من أسبوعين: تطلع من القائمة
+          const lastAt = t ? Math.max(t.created, ...t.matches.map((m) => m.at)) : 0;
+          if (!t || t.phase === 'cancel' || (t.phase === 'done' && now - lastAt > 14 * 86_400_000)) { gone.push(id); return null; }
+          const v = tourPublic(t, user.uid, now);
+          const friendIn = t.players.some((p) => p.st !== 'd' && friendSet.has(p.uid));
+          const live = t.matches.filter((m) => m.st === 'live').length;
+          return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, teams: v.entrants.length || v.players.filter((p) => p.st !== 'd').length,
+            teamSize: t.spec.teamSize, format: t.spec.format, live, champ: v.champ, mine: v.entrants.some((e) => e.me) || v.isOwner || !!v.myInvite, friend: friendIn,
+            next: t.matches.filter((m) => m.st === 'wait' && m.a && m.b).reduce((a, m) => Math.min(a, m.at), Infinity) };
+        }))).filter((x): x is NonNullable<typeof x> => !!x);
+        if (gone.length) await reg.removePublicTours(gone).catch(() => {});
+        const rank = (x: (typeof list)[number]) => (x.phase === 'run' ? 0 : x.phase === 'invite' ? 1 : 2);
+        list.sort((a, b) => rank(a) - rank(b) || Number(b.mine) - Number(a.mine) || Number(b.friend) - Number(a.friend) || b.live - a.live);
+        return json({ tours: list.map((x) => ({ ...x, next: Number.isFinite(x.next) ? x.next : null })) });
       }
       if (!tid) return json({ error: 'bad-request' }, 400);
       const stub = tourStub(tid);

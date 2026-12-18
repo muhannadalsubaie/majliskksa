@@ -233,15 +233,16 @@ describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)
     const { ws: wws } = await w.enter(m1.table!, watcher);
     expect(wws).not.toBeNull();
     expect(wws!.events()).toContain('دخلت تتفرج');
-    // غريب: التفرج للمشاركين بس
+    // أي أحد (حتى من برا البطولة) يتفرج بصمت
     const stranger = await w.enter(m1.table!, 'zz');
-    expect('error' in stranger.r && stranger.r.error).toBe('tour-watch');
+    expect('error' in stranger.r).toBe(false);
+    expect(stranger.ws!.events()).toContain('دخلت تتفرج');
     // اللاعبين ما يدرون عن المتفرج: لا إعلان ولا اسم، بس العدد
     const pv = ws1[p1[0]].view();
     expect(pv.spectators).toEqual([]);
-    expect(pv.tour.watchers).toBe(1);
+    expect(pv.tour.watchers).toBe(2);
     expect(pv.voice).toEqual([]);
-    for (const u of p1) expect(ws1[u].events().join(' ')).not.toContain(watcher);
+    for (const u of p1) { expect(ws1[u].events().join(' ')).not.toContain(watcher); expect(ws1[u].events().join(' ')).not.toContain('zz'); }
     // الدردشة والتحكم مقفلين
     await w.say(m1.table!, ws1[p1[0]], { type: 'chat', text: 'هلا' });
     expect(ws1[p1[0]].sent.some((m) => m.type === 'error' && String(m.message ?? m.error ?? '').includes('الدردشة مقفلة'))).toBe(true);

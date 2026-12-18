@@ -221,7 +221,7 @@ export class TourRoom extends DurableObject<Env> {
       tourId: t.id, matchId: m.id, tourName: t.spec.name, label, kind: t.spec.kind, teamSize: t.spec.teamSize,
       complex: t.spec.complex, spanish: t.spec.spanish,
       a: { name: a.name, uids: a.uids, names: a.names }, b: { name: b.name, uids: b.uids, names: b.names },
-      members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro: t.spec.pro, watch: t.spec.watch,
+      members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro: t.spec.pro, watch: 'all',
     };
     const id = this.env.TABLES.newUniqueId();
     const tableId = id.toString();
@@ -348,7 +348,7 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     a: name(m.a), b: name(m.b), ea: m.a ?? null, eb: m.b ?? null, ha: hint(m.sa), hb: hint(m.sb), win: m.win ?? null, score: m.score ?? null, games: m.games ?? null, forfeit: !!m.forfeit, bye: !!m.bye,
     mine: mine(m), side: sideOfUid(t, m, uid), post: m.post ?? null, postponed: !!m.postponed, posts: m.posts ?? 0,
     canPostpone: canPostpone(t, m, uid, now),
-    canWatch: (m.st === 'open' || m.st === 'live') && !!m.table && (t.spec.watch === 'all' || t.entrants.some((e) => e.uids.includes(uid))),
+    canWatch: (m.st === 'open' || m.st === 'live') && !!m.table,
   }));
   const next = matches.filter((m) => m.mine && m.st !== 'done').sort((x, y) => x.at - y.at)[0] ?? null;
   const done = t.matches.filter((m) => m.st === 'done' && !m.bye);

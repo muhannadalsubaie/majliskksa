@@ -511,6 +511,16 @@ export class UserHub extends DurableObject<Env> {
     const list = (await this.tours()).filter((x) => x !== id);
     await this.ctx.storage.put('tours', [id, ...list].slice(0, 60));
   }
+  /** سجل البطولات العام (في مركز __tours__): كل بطولة تنسوى تطلع في تبويب البطولات */
+  async publicTours(): Promise<string[]> { return (await this.ctx.storage.get<string[]>('pubTours')) ?? []; }
+  async addPublicTour(id: string): Promise<void> {
+    const list = (await this.publicTours()).filter((x) => x !== id);
+    await this.ctx.storage.put('pubTours', [id, ...list].slice(0, 300));
+  }
+  async removePublicTours(ids: string[]): Promise<void> {
+    const drop = new Set(ids);
+    await this.ctx.storage.put('pubTours', (await this.publicTours()).filter((x) => !drop.has(x)));
+  }
   /** كم بطولة نظم هالشهر (الملغية قبل البداية ما تنحسب) */
   async toursMade(month: string): Promise<number> { return (await this.ctx.storage.get<number>(`tourMade:${month}`)) ?? 0; }
   async addTourMade(month: string, delta: number): Promise<number> {
