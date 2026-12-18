@@ -1,0 +1,438 @@
+/**
+ * البطولات الخاصة: منطق صافي (بدون خادم) يختبر لحاله.
+ * - المنظّم (مشترك) يحدد اللعبة ونوع البطولة والفرق والأوقات، والسيرفر يدير الباقي.
+ * - كل مباراة بين طرفين: فريق من اثنين (ألعاب الفرق) أو لاعب ضد لاعب.
+ * - الأنواع: دوري (كل واحد ضد الكل)، خروج المغلوب، ومجموعات ثم خروج المغلوب.
+ * - الفوز نقطتين والخسارة صفر، والتعادل بالنقاط ينفك بالمواجهة المباشرة ثم فارق النقاط ثم المسجّل.
+ */
+import type { GameKind } from './games';
+
+export type TourFormat = 'league' | 'knockout' | 'groups';
+
+/** الألعاب المسموحة في البطولات: فرق (٢ ضد ٢) و/أو فردي (١ ضد ١) */
+export const TOUR_KINDS: Partial<Record<GameKind, { teams: boolean; solo: boolean }>> = {
+  baloot: { teams: true, solo: false },
+  tarneeb: { teams: true, solo: false },
+  trix: { teams: true, solo: false },
+  domino: { teams: true, solo: true },
+  jackaroo: { teams: true, solo: true },
+  ludo: { teams: true, solo: true },
+  chess: { teams: false, solo: true },
+  lono: { teams: true, solo: true },
+  n99: { teams: false, solo: true },
+  farkle: { teams: false, solo: true },
+  scopa: { teams: true, solo: true },
+};
+
+export const TOUR_MIN = 4;
+export const TOUR_MAX = 16;
+export const TOURS_PER_MONTH = 3;
+/** الطاولة تنفتح قبل الموعد بـ٥ دقايق، واللي ما يضغط «جاهز» خلال ٥ دقايق من الموعد ينحسب غايب */
+export const OPEN_BEFORE_MS = 5 * 60_000;
+export const ABSENT_AFTER_MS = 5 * 60_000;
+/** الانقطاع أثناء المباراة: ٤ دقايق انتظار ثم روبوت */
+export const TOUR_AWAY_MS = 4 * 60_000;
+const RIYADH_MS = 3 * 3600_000;
+const DAY = 86_400_000;
+
+export interface TourSpec {
+  name: string;
+  kind: GameKind;
+  teamSize: 1 | 2;
+  /** التريكس والجاكارو: كمبلكس، والسكوبا: الإسبانية */
+  complex?: boolean;
+  spanish?: boolean;
+  format: TourFormat;
+  bestOf: 1 | 3;
+  finalBestOf: 1 | 3;
+  /** ثواني مؤقت الدور (٠ بدون). الشطرنج: دقايق الساعة */
+  turnLimit: number;
+  /** خيارات المشتركين (البلوت): تتفعل بس لو كل المشاركين مشتركين */
+  pro: { manualProjects: boolean; qaid: boolean; sawa: boolean; autoLast: boolean };
+  /** موعد البداية (٠ = أول ما يوافق الكل) */
+  startAt: number;
+  /** ساعات اللعب كل يوم بتوقيت السعودية (من - إلى) */
+  dayFrom: number;
+  dayTo: number;
+  /** وقت كل مباراة بالدقايق (المسافة بين الجولات) */
+  slotMins: number;
+  /** السماح بتأجيل وحدة لكل مباراة إذا وافق الفريقين */
+  postpone: boolean;
+  /** التفرج: أي أحد أو المشاركين بس */
+  watch: 'all' | 'players';
+  /** الفرق بالقرعة (ألعاب الفرق) */
+  draw: boolean;
+}
+
+/** p ينتظر، a وافق، d رفض */
+export interface TourPlayer { uid: string; name: string; st: 'p' | 'a' | 'd' }
+export interface TourEntrant { id: string; name: string; uids: string[]; names: string[] }
+
+/** مصدر طرف في المباراة: مشارك، الفايز من مباراة، أو مركز في مجموعة */
+export type TourSrc = { e: string } | { w: string } | { g: number; p: number };
+
+export interface TourMatch {
+  id: string;
+  /** L دوري، G مجموعات، K خروج المغلوب */
+  stage: 'L' | 'G' | 'K';
+  round: number;
+  group?: number;
+  /** الطرفين: غير موجود = لسا ما انعرف، null = فاضي (تأهل مباشر) */
+  a?: string | null;
+  b?: string | null;
+  sa?: TourSrc;
+  sb?: TourSrc;
+  at: number;
+  bestOf: 1 | 3;
+  st: 'wait' | 'open' | 'live' | 'done';
+  table?: string;
+  win?: 'a' | 'b' | 'none';
+  score?: [number, number];
+  games?: [number, number];
+  forfeit?: boolean;
+  bye?: boolean;
+  /** طلب تأجيل: الطرف اللي طلب والموعد الجديد */
+  post?: { by: 'a' | 'b'; at: number };
+  postponed?: boolean;
+  /** التذكيرات اللي انرسلت: d قبل بيوم، h قبل بساعة */
+  rem?: string;
+}
+
+export interface Tour {
+  id: string;
+  owner: { uid: string; name: string };
+  spec: TourSpec;
+  /** المدعوين كلهم */
+  players: TourPlayer[];
+  /** الفرق اللي حددها المنظّم (ألعاب الفرق بدون قرعة): uids */
+  teams?: string[][];
+  entrants: TourEntrant[];
+  matches: TourMatch[];
+  phase: 'invite' | 'run' | 'done' | 'cancel';
+  created: number;
+  /** آخر موعد للقبول */
+  inviteBy: number;
+  month: string;
+  champ?: string;
+  second?: string;
+  /** المجموعات: أرقام المشاركين في كل مجموعة */
+  groups?: string[][];
+}
+
+export type Rng = () => number;
+
+export const monthOf = (now: number) => new Date(now + RIYADH_MS).toISOString().slice(0, 7);
+
+function shuffle<T>(xs: T[], rng: Rng): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// ───── التحقق من المواصفات ─────
+
+const clampInt = (v: unknown, lo: number, hi: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : def);
+
+/** يرجع المواصفات المنظفة أو رسالة الخطأ */
+export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec | string {
+  const name = String(raw.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (!name) return 'اكتب اسم البطولة';
+  const kind = String(raw.kind ?? '') as GameKind;
+  const k = TOUR_KINDS[kind];
+  if (!k) return 'اللعبة ما تنفع للبطولات';
+  const teamSize = raw.teamSize === 2 ? 2 : 1;
+  if (teamSize === 2 && !k.teams) return 'هذي اللعبة فردي بس';
+  if (teamSize === 1 && !k.solo) return 'هذي اللعبة فرق بس';
+  const format = (['league', 'knockout', 'groups'] as const).includes(raw.format as TourFormat) ? raw.format as TourFormat : 'knockout';
+  const bestOf = raw.bestOf === 3 ? 3 : 1;
+  const finalBestOf = raw.finalBestOf === 3 ? 3 : bestOf;
+  const turnLimit = kind === 'chess' ? clampInt(raw.turnLimit, 1, 60, 10) : [0, 10, 15, 20, 30].includes(raw.turnLimit as number) ? raw.turnLimit as number : 0;
+  const p = (raw.pro ?? {}) as Record<string, unknown>;
+  const pro = { manualProjects: p.manualProjects === true, qaid: p.qaid === true, sawa: p.sawa !== false, autoLast: p.autoLast !== false };
+  let startAt = typeof raw.startAt === 'number' && Number.isFinite(raw.startAt) ? raw.startAt : 0;
+  if (startAt && startAt < now + 10 * 60_000) return 'موعد البداية لازم يكون بعد ١٠ دقايق على الأقل';
+  if (startAt > now + 30 * DAY) return 'موعد البداية بعيد (أكثر من شهر)';
+  if (startAt < 0) startAt = 0;
+  const dayFrom = clampInt(raw.dayFrom, 0, 23, 20);
+  const dayTo = clampInt(raw.dayTo, 1, 24, 24);
+  if (dayTo <= dayFrom) return 'ساعات اللعب غلط';
+  const slotMins = [20, 30, 45, 60, 90, 120].includes(raw.slotMins as number) ? raw.slotMins as number : 60;
+  if ((dayTo - dayFrom) * 60 < slotMins) return 'ساعات اللعب أقل من وقت المباراة';
+  return {
+    name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
+    pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: raw.watch === 'players' ? 'players' : 'all', draw: raw.draw === true,
+  };
+}
+
+// ───── الأوقات ─────
+
+const minuteOfDay = (t: number) => Math.floor(((t + RIYADH_MS) % DAY) / 60_000);
+const dayStart = (t: number) => t - ((t + RIYADH_MS) % DAY);
+
+/** أقرب وقت مسموح للعب من t (داخل ساعات اللعب) */
+export function alignSlot(spec: Pick<TourSpec, 'dayFrom' | 'dayTo' | 'slotMins'>, t: number): number {
+  const m = minuteOfDay(t);
+  const from = spec.dayFrom * 60;
+  const last = spec.dayTo * 60 - spec.slotMins;
+  if (m < from) return dayStart(t) + from * 60_000;
+  if (m > last) return dayStart(t) + DAY + from * 60_000;
+  return t;
+}
+
+/** مواعيد الجولات: الجولة الأولى من البداية، وكل جولة بعدها بوقت المباراة (وإذا خلص اليوم، اليوم اللي بعده) */
+export function slotTimes(spec: Pick<TourSpec, 'dayFrom' | 'dayTo' | 'slotMins'>, start: number, n: number): number[] {
+  const out: number[] = [];
+  let t = alignSlot(spec, start);
+  for (let i = 0; i < n; i++) {
+    out.push(t);
+    t = alignSlot(spec, t + spec.slotMins * 60_000);
+  }
+  return out;
+}
+
+// ───── الجداول ─────
+
+/** الدوري: جولات بطريقة الدائرة (كل واحد يلعب مرة في الجولة، والفردي يرتاح واحد) */
+export function roundRobin(ids: string[]): [string, string][][] {
+  const list: (string | null)[] = [...ids];
+  if (list.length % 2) list.push(null);
+  const n = list.length;
+  const rounds: [string, string][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const pairs: [string, string][] = [];
+    for (let i = 0; i < n / 2; i++) {
+      const x = list[i];
+      const y = list[n - 1 - i];
+      if (x !== null && y !== null) pairs.push(r % 2 ? [y, x] : [x, y]);
+    }
+    rounds.push(pairs);
+    // الأول ثابت، والباقي يدورون
+    list.splice(1, 0, list.pop()!);
+  }
+  return rounds;
+}
+
+/** ترتيب البذور في الشجرة: الأول والثاني ما يتقابلون إلا في النهائي */
+export function seedOrder(size: number): number[] {
+  let o = [0];
+  while (o.length < size) {
+    const n = o.length * 2;
+    o = o.flatMap((s) => [s, n - 1 - s]);
+  }
+  return o;
+}
+
+const nextPow2 = (n: number) => { let p = 1; while (p < n) p *= 2; return p; };
+
+/** شجرة خروج المغلوب من مصادر بالترتيب (الأقوى أول): البذور الزايدة تأهل مباشر */
+function knockout(srcs: TourSrc[], firstRound: number, bestOf: 1 | 3, finalBestOf: 1 | 3, idp: string): TourMatch[] {
+  const size = Math.max(2, nextPow2(srcs.length));
+  const order = seedOrder(size);
+  const rounds = Math.log2(size);
+  const out: TourMatch[] = [];
+  let prev: string[] = [];
+  for (let r = 0; r < rounds; r++) {
+    const n = size >> (r + 1);
+    const cur: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = `${idp}${r}-${i}`;
+      const m: TourMatch = { id, stage: 'K', round: firstRound + r, at: 0, bestOf: r === rounds - 1 ? finalBestOf : bestOf, st: 'wait' };
+      if (r === 0) {
+        const x = srcs[order[2 * i]];
+        const y = srcs[order[2 * i + 1]];
+        if (x) m.sa = x; else m.a = null;
+        if (y) m.sb = y; else m.b = null;
+      } else {
+        m.sa = { w: prev[2 * i] };
+        m.sb = { w: prev[2 * i + 1] };
+      }
+      out.push(m);
+      cur.push(id);
+    }
+    prev = cur;
+  }
+  return out;
+}
+
+/** عدد المجموعات: ٤ أو ٥ مجموعة وحدة (ثم نهائي)، وأكثر مجموعات من ٤ */
+export const groupCount = (n: number) => (n <= 5 ? 1 : Math.ceil(n / 4));
+
+/** يبني المشاركين من اللي وافقوا (والقرعة)، ويرتب الجدول كامل بالمواعيد */
+export function lockTour(t: Tour, now: number, rng: Rng): Tour {
+  const ok = new Set(t.players.filter((p) => p.st === 'a').map((p) => p.uid));
+  const name = (u: string) => t.players.find((p) => p.uid === u)?.name ?? '؟';
+  let teams: string[][];
+  if (t.spec.teamSize === 1) teams = t.players.filter((p) => ok.has(p.uid)).map((p) => [p.uid]);
+  else if (t.spec.draw || !t.teams?.length) {
+    const pool = shuffle(t.players.filter((p) => ok.has(p.uid)).map((p) => p.uid), rng);
+    teams = [];
+    for (let i = 0; i + 1 < pool.length; i += 2) teams.push([pool[i], pool[i + 1]]);
+  } else teams = t.teams.filter((x) => x.every((u) => ok.has(u)));
+  teams = teams.slice(0, TOUR_MAX);
+  if (teams.length < 2) return { ...t, phase: 'cancel', entrants: [], matches: [] };
+  const entrants: TourEntrant[] = teams.map((uids, i) => ({ id: `e${i}`, uids, names: uids.map(name), name: uids.map(name).join(' و') }));
+  const ids = shuffle(entrants.map((e) => e.id), rng);
+  const sp = t.spec;
+  const start = sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
+  let matches: TourMatch[] = [];
+  let groups: string[][] | undefined;
+  if (sp.format === 'league' || ids.length < 3) {
+    roundRobin(ids).forEach((pairs, r) => pairs.forEach(([a, b], i) => {
+      matches.push({ id: `L${r}-${i}`, stage: 'L', round: r, sa: { e: a }, sb: { e: b }, at: 0, bestOf: sp.bestOf, st: 'wait' });
+    }));
+  } else if (sp.format === 'knockout') {
+    matches = knockout(ids.map((e) => ({ e })), 0, sp.bestOf, sp.finalBestOf, 'K');
+  } else {
+    const g = groupCount(ids.length);
+    groups = Array.from({ length: g }, () => [] as string[]);
+    // توزيع الأفعى: ١ ٢ ٣ ٣ ٢ ١ …
+    ids.forEach((e, i) => { const row = Math.floor(i / g); groups![row % 2 ? g - 1 - (i % g) : i % g].push(e); });
+    let maxR = 0;
+    groups.forEach((gs, gi) => roundRobin(gs).forEach((pairs, r) => {
+      maxR = Math.max(maxR, r + 1);
+      pairs.forEach(([a, b], i) => matches.push({ id: `G${gi}-${r}-${i}`, stage: 'G', group: gi, round: r, sa: { e: a }, sb: { e: b }, at: 0, bestOf: sp.bestOf, st: 'wait' }));
+    }));
+    // المتأهلين: أول كل مجموعة ثم الثاني (الثاني من المجموعة اللي بعدها يقابل الأول)
+    const firsts: TourSrc[] = groups.map((_, gi) => ({ g: gi, p: 0 }));
+    const seconds: TourSrc[] = groups.map((_, gi) => ({ g: (gi + 1) % g, p: 1 }));
+    const srcs = g === 1 ? [firsts[0], { g: 0, p: 1 }] : [...firsts, ...seconds.reverse()];
+    matches.push(...knockout(srcs, maxR, sp.bestOf, sp.finalBestOf, 'K'));
+  }
+  // المواعيد: كل جولة في وقتها، والجولات بالترتيب
+  const rounds = Math.max(0, ...matches.map((m) => m.round)) + 1;
+  const times = slotTimes(sp, start, rounds);
+  matches = matches.map((m) => ({ ...m, at: times[m.round] }));
+  for (const m of matches) {
+    if (m.sa && 'e' in m.sa) m.a = m.sa.e;
+    if (m.sb && 'e' in m.sb) m.b = m.sb.e;
+  }
+  return resolveTour({ ...t, entrants, matches, groups, phase: 'run' });
+}
+
+// ───── الترتيب ─────
+
+export interface StandRow { id: string; p: number; w: number; l: number; pts: number; diff: number; scored: number }
+
+/** ترتيب مجموعة أو الدوري من المباريات اللي خلصت */
+export function standings(ids: string[], matches: TourMatch[]): StandRow[] {
+  const rows = new Map(ids.map((id) => [id, { id, p: 0, w: 0, l: 0, pts: 0, diff: 0, scored: 0 }]));
+  const h2h = new Map<string, string>();
+  for (const m of matches) {
+    if (m.st !== 'done' || m.bye || !m.a || !m.b) continue;
+    const A = rows.get(m.a);
+    const B = rows.get(m.b);
+    if (!A || !B) continue;
+    const [sa, sb] = m.score ?? [0, 0];
+    A.p++; B.p++;
+    A.scored += sa; B.scored += sb;
+    A.diff += sa - sb; B.diff += sb - sa;
+    if (m.win === 'a') { A.w++; A.pts += 2; B.l++; h2h.set(`${m.a}|${m.b}`, m.a); h2h.set(`${m.b}|${m.a}`, m.a); }
+    else if (m.win === 'b') { B.w++; B.pts += 2; A.l++; h2h.set(`${m.a}|${m.b}`, m.b); h2h.set(`${m.b}|${m.a}`, m.b); }
+    else { A.l++; B.l++; }
+  }
+  const all = [...rows.values()];
+  const tied = (pts: number) => all.filter((r) => r.pts === pts).length;
+  return all.sort((x, y) => {
+    if (y.pts !== x.pts) return y.pts - x.pts;
+    // المواجهة المباشرة: لو التعادل بين فريقين بس
+    const hw = tied(x.pts) === 2 ? h2h.get(`${x.id}|${y.id}`) : undefined;
+    if (hw === x.id) return -1;
+    if (hw === y.id) return 1;
+    if (y.diff !== x.diff) return y.diff - x.diff;
+    if (y.scored !== x.scored) return y.scored - x.scored;
+    return ids.indexOf(x.id) - ids.indexOf(y.id);
+  });
+}
+
+const winnerOf = (m: TourMatch): string | null => (m.st !== 'done' ? null : m.win === 'a' ? m.a ?? null : m.win === 'b' ? m.b ?? null : null);
+const loserOf = (m: TourMatch): string | null => (m.st !== 'done' ? null : m.win === 'a' ? m.b ?? null : m.win === 'b' ? m.a ?? null : null);
+
+/** يعبي الأطراف اللي انعرفت، ويكمل التأهل المباشر، ويعلن البطل لما يخلص كل شي */
+export function resolveTour(t0: Tour): Tour {
+  let t = { ...t0, matches: t0.matches.map((m) => ({ ...m })) };
+  const byId = new Map(t.matches.map((m) => [m.id, m]));
+  const groupDone = (g: number) => t.matches.filter((m) => m.stage === 'G' && m.group === g).every((m) => m.st === 'done');
+  const fill = (src: TourSrc | undefined): string | null | undefined => {
+    if (!src) return undefined;
+    if ('e' in src) return src.e;
+    if ('w' in src) { const m = byId.get(src.w); return m && m.st === 'done' ? winnerOf(m) : undefined; }
+    if (!groupDone(src.g)) return undefined;
+    const ids = t.groups?.[src.g] ?? [];
+    return standings(ids, t.matches.filter((m) => m.stage === 'G' && m.group === src.g))[src.p]?.id ?? null;
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    let changed = false;
+    for (const m of t.matches) {
+      if (m.st === 'done') continue;
+      if (m.a === undefined) { const v = fill(m.sa); if (v !== undefined) { m.a = v; changed = true; } }
+      if (m.b === undefined) { const v = fill(m.sb); if (v !== undefined) { m.b = v; changed = true; } }
+      // طرف فاضي: الثاني يتأهل مباشر (أو ولا أحد لو الاثنين فاضيين)
+      if (m.a !== undefined && m.b !== undefined && (m.a === null || m.b === null)) {
+        m.st = 'done'; m.bye = true; m.win = m.a ? 'a' : m.b ? 'b' : 'none'; changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  if (t.phase === 'run' && t.matches.every((m) => m.st === 'done')) {
+    if (t.spec.format === 'league' || !t.matches.some((m) => m.stage === 'K')) {
+      const st = standings(t.entrants.map((e) => e.id), t.matches);
+      t = { ...t, phase: 'done', champ: st[0]?.id, second: st[1]?.id };
+    } else {
+      const final = t.matches.filter((m) => m.stage === 'K').sort((x, y) => y.round - x.round)[0];
+      t = { ...t, phase: 'done', champ: winnerOf(final) ?? undefined, second: final.bye ? undefined : loserOf(final) ?? undefined };
+    }
+  }
+  return t;
+}
+
+/** نتيجة مباراة من الطاولة */
+export function recordTourResult(t: Tour, matchId: string, r: { win: 'a' | 'b' | 'none'; score?: [number, number]; games?: [number, number]; forfeit?: boolean }): Tour {
+  const m = t.matches.find((x) => x.id === matchId);
+  if (!m || m.st === 'done') return t;
+  return resolveTour({ ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, st: 'done', win: r.win, score: r.score ?? [0, 0], games: r.games, forfeit: r.forfeit, post: undefined } : x)) });
+}
+
+/** المباريات اللي جا وقت فتح طاولتها (الطرفين معروفين، وباقي ٥ دقايق أو أقل) */
+export const dueMatches = (t: Tour, now: number) => t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS);
+
+/** آخر موعد ممكن للتأجيل: قبل الجولة اللي بعدها */
+export function postponeLimit(t: Tour, m: TourMatch): number {
+  const later = t.matches.filter((x) => x.round > m.round && x.at > m.at).map((x) => x.at);
+  return later.length ? Math.min(...later) - OPEN_BEFORE_MS - 15 * 60_000 : m.at + 7 * DAY;
+}
+
+/** طلب تأجيل من طرف: يرجع الخطأ أو البطولة الجديدة */
+export function requestPostpone(t: Tour, matchId: string, side: 'a' | 'b', at: number, now: number): Tour | string {
+  if (!t.spec.postpone) return 'التأجيل مقفل في هذي البطولة';
+  const m = t.matches.find((x) => x.id === matchId);
+  if (!m || m.st !== 'wait' || !m.a || !m.b) return 'ما تقدر تأجل هذي المباراة';
+  if (m.postponed) return 'المباراة تأجلت مرة قبل';
+  if (now >= m.at - OPEN_BEFORE_MS) return 'فات وقت التأجيل';
+  if (at < now + 15 * 60_000 || at <= m.at) return 'الموعد الجديد لازم يكون بعد الموعد الحالي';
+  if (at > postponeLimit(t, m)) return 'الموعد الجديد بعد الجولة اللي بعدها';
+  return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: { by: side, at } } : x)) };
+}
+
+export function answerPostpone(t: Tour, matchId: string, side: 'a' | 'b', ok: boolean): Tour | string {
+  const m = t.matches.find((x) => x.id === matchId);
+  if (!m?.post || m.post.by === side || m.st !== 'wait') return 'ما فيه طلب تأجيل';
+  return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: undefined, ...(ok ? { at: m.post!.at, postponed: true } : {}) } : x)) };
+}
+
+/** وصف المرحلة للعرض: «الجولة ٣»، «المجموعة أ»، «ربع النهائي»… */
+const GROUP_LETTERS = 'أبجدهوزح';
+export function matchLabel(t: Tour, m: TourMatch): string {
+  if (m.stage === 'L') return `الجولة ${m.round + 1}`;
+  if (m.stage === 'G') return `المجموعة ${GROUP_LETTERS[m.group ?? 0] ?? ''}، الجولة ${m.round + 1}`;
+  const last = Math.max(...t.matches.filter((x) => x.stage === 'K').map((x) => x.round));
+  const left = last - m.round;
+  return left === 0 ? 'النهائي' : left === 1 ? 'نصف النهائي' : left === 2 ? 'ربع النهائي' : left === 3 ? 'دور الـ16' : `الدور ${m.round + 1}`;
+}
+
+export const groupName = (g: number) => `المجموعة ${GROUP_LETTERS[g] ?? ''}`;
+
+/** الطرف اللي فيه اللاعب */
+export const sideOfUid = (t: Tour, m: TourMatch, uid: string): 'a' | 'b' | null => {
+  const has = (id?: string | null) => !!id && t.entrants.find((e) => e.id === id)?.uids.includes(uid);
+  return has(m.a) ? 'a' : has(m.b) ? 'b' : null;
+};
