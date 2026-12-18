@@ -120,7 +120,7 @@ function chess(b: ChessState | null, a: ChessState): { keys: string[]; win?: num
 /** صوت سحب لكل ورقة سحبها اللاعب (عقوبة اسحب 2 أو 4 تطلع كذا صوت سحب ورا بعض) */
 function draws(b: LonoState, a: LonoState, seat: number, from: number): string[] {
   const n = Math.max(0, Math.min(12, (a.hands[seat]?.length ?? 0) - (b.hands[seat]?.length ?? 0)));
-  return [...Array(n).keys()].map((i) => (i === 0 && from === 0 ? 'lono-draw' : `lono-draw@${(from + i * 0.22).toFixed(2)}`));
+  return [...Array(n).keys()].map((i) => (i === 0 && from === 0 ? 'lono-draw' : `lono-draw@${(from + i * 0.15).toFixed(2)}`));
 }
 
 function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys: string[]; win?: number[] } {
