@@ -166,6 +166,14 @@ function toggle(s: FarkleState, seat: number, i: number): FarkleState {
   return { ...s, held };
 }
 
+/** إيماءة: يحدد كل النرد اللي يجيب نقاط دفعة وحدة */
+function pickAll(s: FarkleState, seat: number): FarkleState {
+  if (s.turn !== seat || s.phase !== 'pick') fail('ما تقدر الحين');
+  const held = scoringMask(s.dice).flatMap((ok, i) => (ok ? [i] : []));
+  if (!held.length) fail('ما فيه نرد يجيب نقاط');
+  return { ...s, held };
+}
+
 const parseIdx = (t: string) => (t ? t.split(',').map(Number).filter((x) => Number.isInteger(x)) : []);
 
 // ───── الروبوت ─────
@@ -287,6 +295,11 @@ export const farkleEngine: CardEngine<FarkleState> = {
     if (id === 'die') after = toggle(s, seat, Number(arg));
     else if (id === 'roll') after = doRoll(s, seat, arg !== undefined ? parseIdx(arg) : null, rng);
     else if (id === 'bank') after = doBank(s, seat, arg !== undefined ? parseIdx(arg) : null);
+    else if (id === 'all') {
+      after = pickAll(s, seat);
+      const pts = selPts(after, after.held) ?? 0;
+      return { state: after, events: [`${names[seat]} حدد ${after.held.map((i) => after.dice[i]).join(' و ')}، ${pts}`] };
+    }
     else return fail('حركة غير معروفة');
     return { state: after, events: events(s, after, names) };
   },
