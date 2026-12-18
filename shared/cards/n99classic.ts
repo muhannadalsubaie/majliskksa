@@ -126,6 +126,8 @@ function play(s: N99Classic, seat: number, id: number, choice: number | null, rn
   if (eff.bust) return { ...next, phase: 'bust', bust: seat };
   next = checkOver(next);
   if (next.phase === 'over') return next;
+  // وقف على 99: انخصم من الباقين، وتنتهي الجولة (يتصفر المجموع وتوزيع جديد)
+  if (eff.hit === 99) return { ...next, phase: 'roundOver', bust: null };
   if (card.r === '4') next = { ...next, dir: (next.dir === 1 ? -1 : 1) as 1 | -1 };
   // الولد يتخطى اللي بعدك (واحد ضد واحد: يرجع الدور لك)
   let to = stepAlive(next, seat);
@@ -204,7 +206,7 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
     if (!s.team) return `فاز ${names[w]}`;
     return `فاز ${s.seats.filter((x) => s.team![x] === s.team![w]).map((x) => names[x]).join(' و')}`;
   };
-  const turnText = s.phase === 'over' ? `انتهت، ${winText()}` : s.phase === 'roundOver' || s.phase === 'bust' ? `${names[s.bust ?? 0]} تعدى 99`
+  const turnText = s.phase === 'over' ? `انتهت، ${winText()}` : s.phase === 'roundOver' || s.phase === 'bust' ? (s.bust === null && s.last ? `${names[s.last.seat]} وقف على 99، جولة جديدة` : `${names[s.bust ?? 0]} تعدى 99`)
     : s.turn === me ? (s.phase === 'ace' ? 'دورك، الإكة 1 أو 11' : s.phase === 'ten' ? 'دورك، العشرة زايد أو ناقص' : 'دورك') : `دور ${names[s.turn]}`;
   const lastText = s.last ? `${names[s.last.seat]} ${s.last.text}` : 'ما فيه شي بعد';
   return {

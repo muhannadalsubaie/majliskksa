@@ -50,3 +50,20 @@ describe('99 كلاسيك', () => {
     }
   });
 });
+
+describe('99 كلاسيك: الوقوف على 99', () => {
+  it('ينخصم من الباقين وتبدأ جولة جديدة بمجموع صفر', () => {
+    let s = newClassic(seededRng(3), [0, 1, 2], { points: 10 });
+    const c: Card = { id: 999, r: '3', s: 'S' } as Card;
+    s = { ...s, total: 96, turn: 0, hands: { ...s.hands, 0: [c, ...s.hands[0].slice(1)] } } as N99Classic;
+    const a = classicApply(s, 0, { op: 'card', id: 999 }, seededRng(1));
+    expect(a.total).toBe(99);
+    expect(a.phase).toBe('roundOver');
+    expect(a.points[1]).toBe(8);
+    expect(a.points[0]).toBe(10);
+    const r = n99Engine.auto({ mode: 'classic', ...a } as never, seededRng(2), ['a', 'b', 'c']).state as unknown as N99Classic;
+    expect(r.total).toBe(0);
+    expect(r.round).toBe(a.round + 1);
+    expect(r.phase).toBe('play');
+  });
+});
