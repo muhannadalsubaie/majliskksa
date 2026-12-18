@@ -167,7 +167,7 @@ function countUi(s: N99Count, mySeat: number | null, names: string[]): CardsUi {
       total: { value: s.total, dir: s.dir, lives: s.livesStart },
       read: `المجموع ${s.total}، آخر ورقة ${top ? cardName(top) : 'ما فيه'}، الاتجاه ${dirText}`,
     },
-    hand: mine.map((c) => ({ id: c.id, r: c.r, s: c.s, label: `${cardName(c)}، ${countTip(s, c)}`, legal: myTurn && s.phase === 'play' && okCard(s.total, c), tip: countTip(s, c) })),
+    hand: mine.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: myTurn && s.phase === 'play' && okCard(s.total, c) })),
     select: false,
     buttons,
     reads: {

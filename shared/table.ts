@@ -67,6 +67,8 @@ export interface TableData {
   clock?: TurnClock;
   /** ساعة الشطرنج (رصيد وقت لكل لاعب) */
   chessClock?: ChessClock;
+  /** لونو: متى صار اللاعب على ورقة وحدة بدون ما يعلن (ثانية سماح ثم ٣ ثواني للكشف) */
+  lonoAt?: { seat: number; at: number };
   /** خيارات مباراة البلوت (مالك مشترك في الباقة الاحترافية، تنضبط قبل البداية بس) */
   manualProjects?: boolean;
   /**

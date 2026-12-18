@@ -66,7 +66,12 @@ describe('لونو', () => {
     const top = s.pile[s.pile.length - 1];
     s = { ...s, turn: 0, hands: { ...s.hands, 0: [{ id: 900, c: top.c, v: '7' }, { id: 901, c: 'B', v: '1' }] } };
     s = lonoEngine.apply(s, 0, { op: 'card', id: 900 }, seededRng(1), names).state;
-    expect(s.risk).toBe(0);
+    // ثانية سماح: ما أحد يقدر يكشفه، وهو يقدر يعلن
+    expect(s.pend).toBe(0);
+    expect(s.risk).toBeNull();
+    expect(() => lonoEngine.apply(s, 2, { op: 'button', id: 'catch' }, seededRng(1), names)).toThrow();
+    // خلص السماح (الطاولة توقّته): صار مكشوف، واللي بعده لعب ويبقى الكشف متاح
+    s = { ...s, pend: null, risk: 0 };
     s = lonoEngine.apply(s, 2, { op: 'button', id: 'catch' }, seededRng(1), names).state;
     expect(s.hands[0].length).toBe(3);
     expect(s.risk).toBeNull();
@@ -151,5 +156,19 @@ describe('سكوبا', () => {
       const { state } = simulate(scopaEngine, [...Array(n).keys()], opts, seed);
       expect(scopaEngine.over(state)).toBe(true);
     }
+  });
+});
+
+describe('فاركل: أقل حفظ وتحديد الكل', () => {
+  it('أقل حفظ بعد الدخول', () => {
+    const r = farkleEngine.newGame(seededRng(1), [0, 1], names, { minBank: 300 });
+    let s = { ...r.state, entered: [0], phase: 'pick' as const, dice: [1, 2, 3, 4, 6, 6], held: [], turnPts: 0 };
+    expect(() => farkleEngine.apply(s, 0, { op: 'button', id: 'bank:0' }, seededRng(1), names)).toThrow();
+    s = { ...s, turnPts: 200 };
+    expect(farkleEngine.apply(s, 0, { op: 'button', id: 'bank:0' }, seededRng(1), names).state.scores[0]).toBe(300);
+    s = { ...s, dice: [1, 5, 2, 2, 2, 3] };
+    const all = farkleEngine.apply(s, 0, { op: 'button', id: 'all' }, seededRng(1), names);
+    expect(all.state.held).toEqual([0, 1, 2, 3, 4]);
+    expect(farkleEngine.ui(all.state, 0, names).board.dice!.labels[2]).toBe('2، ثلاثة بـ200، محدد');
   });
 });

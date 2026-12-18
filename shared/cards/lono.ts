@@ -34,7 +34,9 @@ export interface LonoState {
   w4: { by: number; guilty: boolean } | null;
   /** اللي قالوا لونو */
   said: number[];
-  /** بقى له ورقة وما قال لونو: يقدر أحد يكشفه لين يتحرك اللي بعده */
+  /** رمى الورقة قبل الأخيرة وما قال لونو: ثانية سماح له يعلن قبل ما يصير مكشوف (الطاولة توقّتها) */
+  pend?: number | null;
+  /** مكشوف: أي أحد يقدر يكشفه، لمدة ٣ ثواني بعد السماح (الطاولة توقّتها) */
   risk: number | null;
   /** النقاط: لكل مقعد (فرق: نقاط الفريق عند المقعدين) */
   scores: Record<number, number>;
@@ -108,7 +110,8 @@ function drawCards(s: LonoState, seat: number, n: number, rng: Rng): LonoState {
     got.push(c);
   }
   const hand = [...s.hands[seat], ...got];
-  return { ...s, deck, pile, hands: { ...s.hands, [seat]: hand }, said: hand.length > 1 ? s.said.filter((x) => x !== seat) : s.said };
+  return { ...s, deck, pile, hands: { ...s.hands, [seat]: hand }, said: hand.length > 1 ? s.said.filter((x) => x !== seat) : s.said,
+    pend: s.pend === seat ? null : s.pend ?? null, risk: s.risk === seat ? null : s.risk };
 }
 
 function deal(s: LonoState, rng: Rng): LonoState {
@@ -123,7 +126,7 @@ function deal(s: LonoState, rng: Rng): LonoState {
   const turn = s.seats[(s.seats.indexOf(s.dealer) + 1) % s.seats.length];
   return {
     ...s, hands, deck, pile: [first], color: first.c === 'W' ? 'R' : first.c, dir: 1, turn, phase: 'play', penalty: 0, drawn: null, w4: null,
-    said: [], risk: null, last: null, winner: null,
+    said: [], risk: null, pend: null, last: null, winner: null,
   };
 }
 
@@ -147,17 +150,17 @@ function endRound(s: LonoState, seat: number): LonoState {
   const mates = s.teams ? s.seats.filter((x) => teamOf(s, x) === teamOf(s, seat)) : [seat];
   for (const x of mates) scores[x] += points;
   const over = scores[seat] >= s.target;
-  return { ...s, scores, phase: over ? 'over' : 'roundOver', lastRound: { winner: seat, points }, winner: over ? seat : null, risk: null };
+  return { ...s, scores, phase: over ? 'over' : 'roundOver', lastRound: { winner: seat, points }, winner: over ? seat : null, risk: null, pend: null };
 }
 
-/** اللاعب اللي عليه الدور بدأ حركته: ما عاد أحد يقدر يكشف اللي قبله */
-const clearRisk = (s: LonoState, seat: number): LonoState => (s.risk !== null && s.risk !== seat ? { ...s, risk: null } : s);
+/** الكشف ما ينقفل بحركة اللي بعده: يخلص بالوقت بس (٣ ثواني) */
+const clearRisk = (s: LonoState, _seat: number): LonoState => s;
 
 function afterPlay(s: LonoState, seat: number, c: LonoCard): LonoState {
   const hand = s.hands[seat];
   let next: LonoState = s;
   // بقى له ورقة وما قال لونو: معرّض للكشف
-  if (hand.length === 1 && !s.said.includes(seat)) next = { ...next, risk: seat };
+  if (hand.length === 1 && !s.said.includes(seat)) next = { ...next, pend: seat, risk: null };
   if (hand.length === 0) return endRound(next, seat);
   if (c.v === 'wild' || c.v === 'w4') return { ...next, phase: 'color' };
   if (c.v === 'skip') return { ...next, turn: step(next, seat, 2), phase: 'play' };
@@ -240,9 +243,9 @@ export function lonoAnswerW4(s: LonoState, seat: number, challenge: boolean, rng
 
 export function lonoSay(s: LonoState, seat: number): LonoState {
   if (s.phase === 'roundOver' || s.phase === 'over' || !s.seats.includes(seat)) fail('ما تقدر الحين');
-  if (s.hands[seat].length > 2) fail('تقولها لما يبقى معك ورقتين أو ورقة');
+  if (s.hands[seat].length !== 1) fail('تقولها لما تبقى معك ورقة وحدة');
   if (s.said.includes(seat)) return s;
-  return { ...s, said: [...s.said, seat], risk: s.risk === seat ? null : s.risk, last: { seat, text: 'قال لونو!' } };
+  return { ...s, said: [...s.said, seat], risk: s.risk === seat ? null : s.risk, pend: s.pend === seat ? null : s.pend ?? null, last: { seat, text: 'قال لونو!' } };
 }
 
 export function lonoCatch(s: LonoState, seat: number, rng: Rng): LonoState {
@@ -297,7 +300,8 @@ function ui(s: LonoState, mySeat: number | null, names: string[]): CardsUi {
     buttons.push({ id: 'accept', label: 'اسحب 4', primary: true });
     buttons.push({ id: 'challenge', label: 'اعترض' });
   }
-  if (me >= 0 && playing && mine.length <= 2 && mine.length > 0 && !s.said.includes(me)) buttons.push({ id: 'lono', label: 'لونو!', primary: true });
+  // لونو: بس بعد ما ترمي الورقة قبل الأخيرة، وما عليك عقوبة لازم تسحبها
+  if (me >= 0 && playing && mine.length === 1 && !s.said.includes(me) && !(s.turn === me && (s.penalty > 0 || s.phase === 'w4'))) buttons.push({ id: 'lono', label: 'لونو!', primary: true });
   if (me >= 0 && s.seats.includes(me) && s.risk !== null && s.risk !== me) buttons.push({ id: 'catch', label: `اكشف ${names[s.risk]}` });
   const legalNow = (c: LonoCard) => myTurn && (s.phase === 'play' || (s.phase === 'drawn' && c.id === s.drawn)) && lonoLegal(s, c);
   const scoreRows = s.teams
@@ -379,13 +383,13 @@ export const lonoEngine: CardEngine<LonoState> = {
     return { state: after, events: events(s, after, names, seat) };
   },
   bot(s, seat, rng) {
+    // رمى الورقة قبل الأخيرة: يعلن لونو (حتى لو مو دوره)
+    if (s.pend === seat && s.hands[seat].length === 1 && !s.said.includes(seat)) return { op: 'button', id: 'lono' };
     if (s.turn !== seat) return null;
     // يكشف اللي نسي لونو (مو شريكه)
     if (s.risk !== null && s.risk !== seat && (!s.teams || teamOf(s, s.risk) !== teamOf(s, seat)) && rng() < 0.8) return { op: 'button', id: 'catch' };
     if (s.phase === 'color') return { op: 'button', id: `color:${bestColor(s.hands[seat])}` };
     if (s.phase === 'w4') return { op: 'button', id: rng() < 0.15 ? 'challenge' : 'accept' };
-    // يقول لونو قبل ما يرمي الورقة قبل الأخيرة (وأحياناً ينسى)
-    if ((s.phase === 'play' || s.phase === 'drawn') && s.hands[seat].length === 2 && !s.said.includes(seat) && rng() < 0.9 && botPick(s, seat, rng)) return { op: 'button', id: 'lono' };
     if (s.phase === 'drawn') {
       const c = s.hands[seat].find((x) => x.id === s.drawn);
       return c && lonoLegal(s, c) ? { op: 'card', id: c.id } : { op: 'button', id: 'pass' };
@@ -395,6 +399,8 @@ export const lonoEngine: CardEngine<LonoState> = {
     return c ? { op: 'card', id: c.id } : { op: 'button', id: 'draw' };
   },
   turn: (s) => (s.phase === 'play' || s.phase === 'drawn' || s.phase === 'color' || s.phase === 'w4' ? s.turn : null),
+  // الروبوت اللي بقت له ورقة يعلن لونو (وأحياناً ينسى: حسب رقم الورقة، عشان ما يتغير بين مرة وثانية)
+  waiting: (s) => (s.pend != null && !s.said.includes(s.pend) && (s.hands[s.pend]?.[0]?.id ?? 0) % 10 !== 0 ? [s.pend] : []),
   autoDelay: (s) => (s.phase === 'roundOver' ? 5000 : null),
   auto(s, rng, names) {
     if (s.phase !== 'roundOver') return { state: s, events: [] };

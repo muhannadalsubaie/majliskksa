@@ -14,6 +14,8 @@ export interface OptControl {
   min?: number;
   max?: number;
   step?: number;
+  /** start: يظهر في «إعدادات المباراة» بعد ما تضغط ابدأ، مو في صفحة المقاعد (٠ = بدون) */
+  at?: 'start';
 }
 
 export const NEW_OPT_KINDS = ['lono', 'n99', 'farkle', 'scopa'];
@@ -46,6 +48,7 @@ export function optControls(t: TableData): OptControl[] {
       { key: 'target', label: 'الهدف', kind: 'number', value: farkleTarget(t), min: 1000, max: 100000, step: 1000 },
       { key: 'entry', label: 'أول دخول', kind: 'number', value: farkleEntry(t), min: 100, max: Math.min(10000, farkleTarget(t)), step: 100 },
       { key: 'three', label: 'ثلاث فاركل ورا بعض تنقص 1000', kind: 'toggle', value: flag(t, 'three') ? 1 : 0 },
+      { key: 'minBank', label: 'أقل حفظ بعد الدخول', kind: 'number', value: Math.min(1000, num(t, 'minBank', 0)), min: 0, max: 1000, step: 100, at: 'start' },
     ];
     case 'scopa': return [
       { key: 'mode', label: 'النوع', kind: 'choice', choices: ['سكوبا', 'سكوبا الإسبانية'], value: t.variant === 'spanish' ? 1 : 0 },
@@ -80,7 +83,7 @@ export function setOpt(t: TableData, key: string, value: unknown): TableData {
 
 /** نص الخيارات للإعلان بعد التغيير */
 export function optText(t: TableData): string {
-  return optControls(t).filter((c) => c.key !== 'mode').map((c) => `${c.label}: ${c.kind === 'choice' ? c.choices![c.value] : c.kind === 'toggle' ? (c.value ? 'نعم' : 'لا') : c.value}`).join('، ');
+  return optControls(t).filter((c) => c.key !== 'mode').map((c) => `${c.label}: ${c.kind === 'choice' ? c.choices![c.value] : c.kind === 'toggle' ? (c.value ? 'نعم' : 'لا') : c.at === 'start' && c.value === 0 ? 'بدون' : c.value}`).join('، ');
 }
 
 /** عدد اللاعبين المسموح (null = حسب المحرك) */
@@ -105,7 +108,7 @@ export function newGameOpts(t: TableData): Record<string, unknown> {
       teams: [0, 2, 3][num(t, 'teams', 0)] ?? 0, ...(owner >= 0 ? { starter: owner } : {}),
     };
   }
-  if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three') };
+  if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
   if (kind === 'scopa') return { spanish: t.variant === 'spanish', teams: flag(t, 'teams'), target: scopaTarget(t), doubles: flag(t, 'doubles') };
   return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel };
 }

@@ -13,6 +13,7 @@ import type { N99State } from './n99';
 import type { FarkleState } from './farkle';
 import { type ScopaState, scopaValue } from './scopa';
 import { farkleScore } from './farkle';
+import { stationEffect } from './n99classic';
 
 /** by: مقعد اللي سوى الحركة (صوت ورقتك يشتغل على جهازك وقت الضغط، فما يتكرر) */
 export interface CardsFx { n: number; keys: string[]; win?: number[]; by?: number }
@@ -116,6 +117,12 @@ function chess(b: ChessState | null, a: ChessState): { keys: string[]; win?: num
 }
 
 // ───── الألعاب الجديدة (أصوات اختارها صاحب التطبيق) ─────
+/** صوت سحب لكل ورقة سحبها اللاعب (عقوبة اسحب 2 أو 4 تطلع كذا صوت سحب ورا بعض) */
+function draws(b: LonoState, a: LonoState, seat: number, from: number): string[] {
+  const n = Math.max(0, Math.min(12, (a.hands[seat]?.length ?? 0) - (b.hands[seat]?.length ?? 0)));
+  return [...Array(n).keys()].map((i) => (i === 0 && from === 0 ? 'lono-draw' : `lono-draw@${(from + i * 0.22).toFixed(2)}`));
+}
+
 function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys: string[]; win?: number[] } {
   const keys: string[] = [];
   if (!b || a.round !== b.round) keys.push(...DEAL);
@@ -123,11 +130,11 @@ function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys
     if (act.op === 'card') {
       const c = b.hands[b.turn]?.find((x) => x.id === act.id);
       keys.push(c?.v === 'skip' ? 'lono-skip' : c?.v === 'rev' ? 'lono-reverse' : c?.v === 'd2' || c?.v === 'w4' ? 'lono-penalty' : c?.v === 'wild' ? 'lono-wild' : 'lono-play');
-    } else if (act.id === 'draw' || act.id === 'accept') keys.push(a.penalty === 0 && b.penalty > 0 ? 'lono-penalty' : 'lono-draw');
+    } else if (act.id === 'draw' || act.id === 'accept') keys.push(...draws(b, a, b.turn, 0));
     else if (act.id.startsWith('color:')) keys.push('lono-wild');
-    else if (act.id === 'challenge') keys.push('lono-challenge');
+    else if (act.id === 'challenge') { keys.push('lono-challenge'); for (const x of a.seats) keys.push(...draws(b, a, x, 0.5)); }
     else if (act.id === 'lono') keys.push('lono-call');
-    else if (act.id === 'catch') keys.push('lono-caught');
+    else if (act.id === 'catch' && b.risk !== null) keys.push('lono-caught', ...draws(b, a, b.risk, 0.5));
   }
   if (b && a.phase === 'roundOver' && b.phase !== 'roundOver') keys.push('c-round@0.8');
   if (b && a.phase === 'over' && b.phase !== 'over' && a.winner !== null) {
@@ -137,7 +144,7 @@ function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys
   return { keys };
 }
 
-function n99(b: N99State | null, a: N99State, act: CardAction | null): { keys: string[]; win?: number[] } {
+function n99(b: N99State | null, a: N99State, act: CardAction | null, seat: number): { keys: string[]; win?: number[] } {
   const keys: string[] = [];
   if (!b || a.round !== b.round) keys.push(...DEAL);
   if (a.mode === 'count' && (!b || b.mode === 'count')) {
@@ -155,6 +162,13 @@ function n99(b: N99State | null, a: N99State, act: CardAction | null): { keys: s
       const c = a.pile[a.pile.length - 1];
       keys.push(c.r === '9' ? 'n99-pass' : c.r === '10' && a.total < bb.total ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : a.total === 99 ? 'n99-king' : 'n99-play');
       if (a.total >= 90 && a.total < 99) keys.push('n99-danger@0.3');
+      // ٣٣ و٦٦: اللي وقف عليها يسمع صوت كسب، وخصومه صوت خسارة نقطة، واللي تعداها يسمع صوت خسارة غير
+      const e = stationEffect(bb.total, a.total);
+      const mates = (x: number) => (a.team ? a.seats.filter((y) => a.team![y] === a.team![x]) : [x]);
+      if (seat >= 0 && !e.bust && (e.hit === 33 || e.hit === 66)) {
+        const mine = mates(seat);
+        keys.push(`n99-st-hit@0.35#${mine.join(',')}`, `n99-st-lose@0.35#${a.seats.filter((x) => !mine.includes(x)).join(',')}`);
+      } else if (seat >= 0 && !e.bust && e.passed.some((x) => x === 33 || x === 66)) keys.push(`n99-st-pass@0.35#${seat}`);
     }
     if (bb && a.phase === 'bust' && bb.phase !== 'bust') keys.push('n99-bust');
     if (bb && a.seats.some((x) => bb.points[x] > 0 && a.points[x] <= 0)) keys.push('n99-out@0.5');
@@ -217,7 +231,7 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     case 'shayeb': r = shayeb(before as ShayebState | null, after as ShayebState); break;
     case 'chess': r = chess(before as ChessState | null, after as ChessState); break;
     case 'lono': r = lono(before as LonoState | null, after as LonoState, act); break;
-    case 'n99': r = n99(before as N99State | null, after as N99State, act); break;
+    case 'n99': r = n99(before as N99State | null, after as N99State, act, seat); break;
     case 'farkle': r = farkle(before as FarkleState | null, after as FarkleState, act); break;
     case 'scopa': r = scopa(before as ScopaState | null, after as ScopaState); break;
     default: return prev;

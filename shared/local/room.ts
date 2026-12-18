@@ -4,6 +4,7 @@
 import { parseAction } from '../baloot/parse';
 import { IllegalAction } from '../baloot/game';
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../chessClock';
+import { lonoDeadline, lonoTick, refreshLonoTimer } from '../lonoTimer';
 import { CardsError } from '../cards/types';
 import { DominoError } from '../domino/engine';
 import { setOpt, optText } from '../gameopts';
@@ -68,7 +69,7 @@ export class LocalRoom {
   /** الحالة الحالية (أول ما تنفتح الطاولة، أو طلب sync) */
   sync() { this.out.push(JSON.stringify({ type: 'state', view: viewFor(this.t, this.user.uid) })); }
 
-  private stamp(t: TableData): TableData { return refreshChessClock(refreshClock(stampMatchOptions(t))); }
+  private stamp(t: TableData): TableData { return refreshLonoTimer(refreshChessClock(refreshClock(stampMatchOptions(t))), this.now()); }
   private save(t: TableData) { this.t = this.stamp(t); }
 
   private broadcast(events: string[], voices?: string[]) {
@@ -276,7 +277,7 @@ export class LocalRoom {
   nextAt(): number | null {
     if (this.closed) return null;
     const t = this.t;
-    const at = Math.min(t.hold && holding(t, this.now()) ? t.hold.until : Infinity, this.botAt ?? Infinity, t.clock?.deadline ?? Infinity, chessDeadline(t) ?? Infinity);
+    const at = Math.min(t.hold && holding(t, this.now()) ? t.hold.until : Infinity, this.botAt ?? Infinity, t.clock?.deadline ?? Infinity, chessDeadline(t) ?? Infinity, lonoDeadline(t) ?? Infinity);
     return Number.isFinite(at) ? at : null;
   }
 
@@ -291,6 +292,13 @@ export class LocalRoom {
       cur = rest;
       this.save(cur);
       this.broadcast([]);
+    }
+    const lono = lonoTick(cur, now);
+    if (lono) {
+      this.save(lono);
+      this.broadcast([]);
+      this.schedule();
+      return;
     }
     const flag = chessFlag(cur, now);
     if (flag) {

@@ -224,7 +224,7 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
       total: { value: s.total, dir: s.dir, lives: 0 },
       read: `المجموع ${s.total}، آخر ورقة ${top ? cardName(top) : 'ما فيه'}، الاتجاه ${dirText}`,
     },
-    hand: mine.map((c) => ({ id: c.id, r: c.r, s: c.s, label: `${cardName(c)}، ${tip(s, c)}`, legal: myTurn && s.phase === 'play', tip: tip(s, c) })),
+    hand: mine.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: myTurn && s.phase === 'play' })),
     select: false,
     buttons,
     reads: {

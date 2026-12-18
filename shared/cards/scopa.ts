@@ -1,6 +1,6 @@
 // سكوبا بنوعيها: 40 ورقة (بدون 8 و9 و10)، القيم: الأكة 1، من 2 إلى 7، الولد 8، البنت 9، الشايب 10.
 //  • سكوبا: تاكل ورقة بنفس القيمة أو مجموعة مجموعها قيمة ورقتك (المفردة أولى).
-//  • الإسبانية: مجموع ورقتك مع اللي تاكله = 15، وإذا تقدر تاكل لازم تاكل.
+//  • الإسبانية: مجموع ورقتك مع اللي تاكله = 15. الورقة اللي تقدر تاكل تاكل، واللي ما تاكل تنرمي عادي (حتى لو عندك ورقة ثانية تاكل).
 //  • تنظيف الأرض = سكوبا (نقطة). آخر الصكة: الباقي لآخر واحد أكل.
 import { type Card, type Rng, type Suit, cardName, makeDeck, shuffle, sortHand, SUITS } from './deck';
 import { type CardAction, type CardEngine, type CardsUi, face, fail } from './types';
@@ -248,7 +248,7 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
   const me = mySeat ?? -1;
   const myTurn = (s.phase === 'play' || s.phase === 'choose') && s.turn === me;
   const mine = me >= 0 ? sortHand(s.hands[me] ?? []) : [];
-  const mustTake = s.spanish && myTurn && mine.some((c) => captures(s, c).length > 0);
+  const mustTake = false;
   const n = sides(s);
   const groundSum = s.ground.reduce((a, c) => a + scopaValue(c), 0);
   const buttons: CardsUi['buttons'] = [];
@@ -287,9 +287,9 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
       read: `${groundText}${s.spanish && s.ground.length ? `، المجموع ${groundSum}` : ''}`,
     },
     hand: mine.map((c) => {
-      const tip = tipFor(s, c);
+      // الورقة باسمها بس (بدون شرح وش تاكل)
       const legal = myTurn && s.phase === 'play' && (!mustTake || captures(s, c).length > 0);
-      return { id: c.id, r: c.r, s: c.s, label: `${cardName(c)}، ${tip}`, legal, tip };
+      return { id: c.id, r: c.r, s: c.s, label: cardName(c), legal };
     }),
     select: false,
     buttons,
@@ -330,10 +330,6 @@ export const scopaEngine: CardEngine<ScopaState> = {
     else if (a.id.startsWith('cap:') && s.phase === 'choose' && s.choose) after = doPlay(s, seat, s.choose.card, Number(a.id.slice(4)));
     else if (a.id === 'cancel' && s.phase === 'choose' && s.turn === seat) after = { ...s, phase: 'play', choose: null };
     else return fail('حركة غير معروفة');
-    if (a.op === 'card' && s.spanish) {
-      const c = s.hands[seat]?.find((x) => x.id === a.id);
-      if (c && !captures(s, c).length && s.hands[seat].some((x) => captures(s, x).length)) fail('لازم تاكل');
-    }
     return { state: after, events: events(s, after, names) };
   },
   bot: (s, seat) => bot(s, seat),

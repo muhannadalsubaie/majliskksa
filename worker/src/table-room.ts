@@ -30,6 +30,7 @@ import type { Env } from './env';
 import { Firestore } from './firestore';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
+import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -329,7 +330,7 @@ export class TableRoom extends DurableObject<Env> {
     let t0 = t00;
     const t1 = t0.voice ? (({ voice: _v, voiceSince: _s, ...rest }) => { void _v; void _s; return rest as TableData; })(t0) : t0;
     // مؤقت الدور: وقت جديد لو تغيّر الدور
-    const t = refreshChessClock(refreshClock(stampMatchOptions(t1)));
+    const t = refreshLonoTimer(refreshChessClock(refreshClock(stampMatchOptions(t1))));
     this.table = t;
     await this.ctx.storage.put('table', t);
     // النتيجة تغيّرت (انتهت صكة أو جولة): نحدّث الملخص العام في الخلفية، عشان تطلع في قائمة الطاولات
@@ -1600,7 +1601,7 @@ export class TableRoom extends DurableObject<Env> {
     // فحص النبضات ما دام فيه اتصالات تنبض
     const staleAt = this.nextStaleCheck();
     const pendingAt = await this.nextPendingOffline();
-    const clockAt = Math.min(t?.clock?.deadline ?? Infinity, (t && chessDeadline(t)) ?? Infinity);
+    const clockAt = Math.min(t?.clock?.deadline ?? Infinity, (t && chessDeadline(t)) ?? Infinity, (t && lonoDeadline(t)) ?? Infinity);
     const at = Math.min(holdUntil || Infinity, botAt ?? Infinity, awayAt ?? Infinity, lobbyAt ?? Infinity, staleAt ?? Infinity, pendingAt ?? Infinity, clockAt);
     // منبه في الماضي (وخصوصاً من داخل المنبه نفسه) ممكن ما يشتغل لين يصحّي الطاولة شي ثاني: دايماً بعد لحظة من الحين
     if (Number.isFinite(at)) await this.ctx.storage.setAlarm(Math.max(at, Date.now() + 100));
@@ -1669,6 +1670,14 @@ export class TableRoom extends DurableObject<Env> {
       await this.save(cur);
       this.broadcast([]);
     }
+    // لونو: خلصت ثانية السماح (صار مكشوف) أو خلصت ثواني الكشف
+    const lono = lonoTick(cur);
+    if (lono) {
+      await this.save(lono);
+      this.broadcast([]);
+      await this.schedule();
+      return;
+    }
     // ساعة الشطرنج خلصت: تنتهي المباراة (خسارة بالوقت، أو تعادل لو الخصم ما يقدر يكسب)
     const flag = chessFlag(cur);
     if (flag) {
@@ -1718,7 +1727,7 @@ export class TableRoom extends DurableObject<Env> {
     }
     if (step || !botAt || botAt <= Date.now() + 50) await this.schedule();
     else {
-      await this.ctx.storage.setAlarm(Math.min(botAt, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity, (this.table && chessDeadline(this.table)) ?? Infinity));
+      await this.ctx.storage.setAlarm(Math.min(botAt, cur.hold?.until ?? Infinity, nextAwayDeadline(cur) ?? Infinity, nextLobbyDeadline(cur) ?? Infinity, this.nextStaleCheck() ?? Infinity, this.table?.clock?.deadline ?? Infinity, (this.table && chessDeadline(this.table)) ?? Infinity, (this.table && lonoDeadline(this.table)) ?? Infinity));
     }
   }
 
