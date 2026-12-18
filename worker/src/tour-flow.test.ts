@@ -127,7 +127,7 @@ function world() {
       if (!best) {
         // المنبه أحياناً ينضبط بعد شوي (بعد ما يخلص الحفظ): ننتظر لحظة قبل ما نوقف
         let found = false;
-        for (let k = 0; k < 20 && !found; k++) { await new Promise((r) => setTimeout(r, 2)); await settle(); found = [...insts.values()].some((i) => i.alarm !== null); }
+        for (let k = 0; k < 100 && !found; k++) { await new Promise((r) => setTimeout(r, 3)); await settle(); found = [...insts.values()].some((i) => i.alarm !== null); }
         if (found) continue;
         break;
       }
