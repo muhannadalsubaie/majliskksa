@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { seededRng } from '../baloot/testing';
+import type { GameKind } from '../games';
+import { hasGame } from '../table';
+import { otherActive } from '../games';
+import { LocalRoom } from './room';
+
+/** طاولة بدون نت كاملة: اللاعب يطلع من مقعده والروبوتات تلعب لين تخلص المباراة */
+function play(kind: GameKind, variant = 'classic', seats = 4, maxTicks = 30000) {
+  let now = 1_000_000;
+  const room = new LocalRoom({ uid: 'me', username: 'أنا' }, kind, variant as never, { now: () => now, rng: seededRng(7) });
+  room.sync();
+  const m = (o: object) => room.message(JSON.stringify(o));
+  for (let i = 1; i < seats; i++) m({ type: 'replace', seat: i, uid: 'bot' });
+  m({ type: 'replace', seat: 0, uid: 'bot' });
+  m({ type: 'start' });
+  const errs = room.drain().filter((x) => x.includes('"error"'));
+  expect(errs, kind).toEqual([]);
+  expect(hasGame(room.t), kind).toBe(true);
+  let ticks = 0;
+  let ended = false;
+  while (ticks < maxTicks) {
+    const at = room.nextAt();
+    if (at === null) { ended = true; break; }
+    now = Math.max(now, at);
+    room.tick();
+    room.drain();
+    ticks++;
+  }
+  return { room, ended, ticks };
+}
+
+describe('الطاولة بدون نت', () => {
+  for (const [kind, seats] of [['baloot', 4], ['domino', 4], ['ludo', 4], ['jackaroo', 4], ['tarneeb', 4], ['trix', 4], ['konkan', 4], ['shayeb', 4],
+    ['chess', 2], ['lono', 4], ['n99', 4], ['farkle', 3], ['scopa', 2]] as const) {
+    it(`${kind}: الروبوتات تكمل المباراة`, () => {
+      const r = play(kind, 'classic', seats);
+      expect(r.ended, `${kind} ticks=${r.ticks}`).toBe(true);
+      const t = r.room.t;
+      const over = t.game ? t.game.phase === 'matchOver' : !otherActive(t);
+      expect(over, `${kind} انتهت`).toBe(true);
+    });
+  }
+  it('اللاعب يلعب حركة ويوصله رد', () => {
+    let now = 5_000;
+    const room = new LocalRoom({ uid: 'me', username: 'أنا' }, 'farkle', 'classic', { now: () => now });
+    room.message(JSON.stringify({ type: 'replace', seat: 1, uid: 'bot' }));
+    room.message(JSON.stringify({ type: 'start' }));
+    room.drain();
+    room.message(JSON.stringify({ type: 'cards', action: { op: 'button', id: 'roll' }, mid: 'a1' }));
+    const out = room.drain();
+    expect(out.some((x) => x.includes('"ack"'))).toBe(true);
+    expect(out.some((x) => x.includes('"state"'))).toBe(true);
+    now += 1;
+  });
+});
