@@ -463,9 +463,11 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     expect(await room.answer(other2[0], m2.id, true)).toEqual({ ok: true });
     expect((await room.get())!.matches.find((x) => x.id === m2.id)!.at).toBe(m2.at + 30 * 60_000);
     expect(await room.postpone(A[1], m3.id, m3.at + 30 * 60_000)).toEqual({ error: 'استخدمتوا التأجيل في مباراة ثانية' });
-    // الخصم في m3 (ما استخدم تأجيله) يقدر يطلب
-    const other3 = tour.entrants.find((e) => e.id === (m3.a === m.a ? m3.b : m3.a))!.uids;
-    expect(await room.postpone(other3[0], m3.id, m3.at + 30 * 60_000)).toEqual({ ok: true });
+    // الخصم اللي وافق في m2 بعد ما يقدر يأجل أي مباراة له
+    tour = (await room.get())!;
+    const e2 = tour.entrants.find((e) => e.uids.includes(other2[0]))!.id;
+    const mo = tour.matches.find((x) => x.id !== m2.id && x.st === 'wait' && (x.a === e2 || x.b === e2))!;
+    expect(await room.postpone(other2[0], mo.id, mo.at + 30 * 60_000)).toEqual({ error: 'استخدمتوا التأجيل في مباراة ثانية' });
     // قبل المباراة بأقل من نص ساعة: لا
     const m4 = tour.matches.find((x) => x.round === 0 && x.id !== m.id)!;
     const p4 = tour.entrants.find((e) => e.id === m4.a)!.uids[0];

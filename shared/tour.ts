@@ -426,15 +426,15 @@ export function requestPostpone(t: Tour, matchId: string, side: 'a' | 'b', at: n
   return { ...t, matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: { by: side, at }, posts: (x.posts ?? 0) + 1 } : x)) };
 }
 
-/** أي واحد من الطرف الثاني يوافق أو يرفض. الموافقة: الطرف اللي طلب خلص تأجيله في البطولة */
+/** أي واحد من الطرف الثاني يوافق أو يرفض. الموافقة: الطرفين خلص تأجيلهم في البطولة */
 export function answerPostpone(t: Tour, matchId: string, side: 'a' | 'b', ok: boolean, now = 0): Tour | string {
   const m = t.matches.find((x) => x.id === matchId);
   if (!m?.post || m.post.by === side || m.st !== 'wait') return 'ما فيه طلب تأجيل';
   if (now && now >= m.at - OPEN_BEFORE_MS) return 'فات وقت الرد، المباراة في موعدها';
-  const by = m.post.by === 'a' ? m.a : m.b;
+  // انقبل: الطرفين استخدموا تأجيلهم في البطولة
   return {
     ...t,
-    ...(ok && by ? { postUsed: [...(t.postUsed ?? []), by] } : {}),
+    ...(ok ? { postUsed: [...(t.postUsed ?? []), ...[m.a, m.b].filter((x): x is string => !!x)] } : {}),
     matches: t.matches.map((x) => (x.id === matchId ? { ...x, post: undefined, ...(ok ? { at: m.post!.at, postponed: true } : {}) } : x)),
   };
 }
