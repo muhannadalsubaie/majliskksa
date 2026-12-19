@@ -371,6 +371,8 @@ export class TableRoom extends DurableObject<Env> {
   private async publishNow(t: TableData) {
     try {
       // الطاولة الثابتة مخفية عن قائمة الانضمام: تنحفظ في مجموعة ما يقراها العميل، والخادم يعطيها لصاحبها واللي اختارهم بس
+      // طاولة البطولة اللي تفرجها للمشاركين بس: ما تطلع في القائمة العامة (يوصلونها من صفحة البطولة)
+      if (t.tour?.watch === 'players') { await this.db().remove('tables', t.id).catch(() => {}); return; }
       const coll = t.pinned ? 'pinnedTables' : 'tables';
       if (t.pinned) await this.db().remove('tables', t.id).catch(() => {});
       await this.db().set(coll, t.id, {
@@ -382,6 +384,8 @@ export class TableRoom extends DurableObject<Env> {
         ...(t.pinned ? { ownerName: t.pinned.ownerName } : {}),
         // اسم الطاولة (للمشترك): يظهر في القائمة بدل اسم المالك
         title: t.title ?? '',
+        // طاولة بطولة: في القائمة للتفرج بس (بدون طلب انضمام): «البطولة · الدور · فلان ضد فلان»
+        ...(t.tour ? { tour: JSON.stringify({ name: t.tour.tourName, label: t.tour.label, sides: t.tour.sides }), watchOnly: true } : {}),
         players: t.seats.filter(Boolean).length,
         // عدد كراسي الطاولة (قائمة الطاولات ترسم الكراسي الفاضية)
         seats: t.seats.length,
@@ -631,6 +635,8 @@ export class TableRoom extends DurableObject<Env> {
       const t = await this.load();
       if (!t) return { error: 'not-found' };
       if (inTable(t, user.uid)) return { ok: true, status: 'accepted' };
+      // طاولة البطولة: ما فيها طلب انضمام للمنظم، الدخول تفرج بس (والسيرفر يقرر من يتفرج)
+      if (t.tour) return { ok: true, status: 'accepted' };
       if (!t.isPrivate || user.uid === t.ownerUid || isJoinApproved(t, user.uid)) return { ok: true, status: 'accepted' };
       if (t.banned?.includes(user.uid)) return { error: 'banned' };
       const prev = t.joinRequests?.[user.uid];

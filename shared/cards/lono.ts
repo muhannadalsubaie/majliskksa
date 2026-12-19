@@ -61,6 +61,11 @@ export function lonoLabel(c: Pick<LonoCard, 'c' | 'v'>): string {
   if (c.v === 'd2') return `اسحب 2 ${k}`;
   return `${c.v} ${k}`;
 }
+/** ترتيب اليد في الشاشة: كل لون مع بعض (أحمر، أصفر، أخضر، أزرق، ثم الجوكرات)، وداخل اللون بالرقم ثم الرموز */
+const COLOR_ORDER: LonoColor[] = ['R', 'Y', 'G', 'B', 'W'];
+const VALUE_ORDER: LonoValue[] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'rev', 'd2', 'wild', 'w4'];
+export const sortLonoHand = (hand: LonoCard[]) => [...hand].sort((a, b) =>
+  COLOR_ORDER.indexOf(a.c) - COLOR_ORDER.indexOf(b.c) || VALUE_ORDER.indexOf(a.v) - VALUE_ORDER.indexOf(b.v) || a.id - b.id);
 export const lonoPoints = (c: LonoCard) => (c.v === 'wild' || c.v === 'w4' ? 50 : c.v === 'skip' || c.v === 'rev' || c.v === 'd2' ? 20 : Number(c.v));
 
 export function lonoDeck(): LonoCard[] {
@@ -329,7 +334,7 @@ function ui(s: LonoState, mySeat: number | null, names: string[]): CardsUi {
       lono: { color: s.color, dir: s.dir, penalty: s.penalty },
       read: `آخر ورقة ${t ? lonoLabel(t) : ''}، ${colorText}، الاتجاه ${dirText}${s.penalty ? `، العقوبة ${s.penalty}` : ''}`,
     },
-    hand: mine.map((c) => ({ id: c.id, r: '2', s: 'X', lono: { c: c.c, v: c.v }, label: lonoLabel(c), legal: legalNow(c) })),
+    hand: sortLonoHand(mine).map((c) => ({ id: c.id, r: '2', s: 'X', lono: { c: c.c, v: c.v }, label: lonoLabel(c), legal: legalNow(c) })),
     select: false,
     buttons,
     reads: {

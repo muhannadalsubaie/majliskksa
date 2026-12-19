@@ -196,3 +196,12 @@ describe('فاركل فرق', () => {
     }
   });
 });
+
+import { sortLonoHand } from './lono';
+import { describe as d2, it as i2, expect as e2 } from 'vitest';
+d2('لونو: ترتيب اليد', () => {
+  i2('كل لون مع بعض', () => {
+    const h = [{ id: 1, c: 'G', v: '5' }, { id: 2, c: 'R', v: '3' }, { id: 3, c: 'W', v: 'wild' }, { id: 4, c: 'G', v: '1' }, { id: 5, c: 'Y', v: 'skip' }, { id: 6, c: 'R', v: '9' }] as const;
+    e2(sortLonoHand(h.map((x) => ({ ...x }))).map((x) => x.id)).toEqual([2, 6, 5, 4, 1, 3]);
+  });
+});
