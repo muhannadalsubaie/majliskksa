@@ -15,7 +15,7 @@ import { ssvRewardProblem, verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
 import { BAN_DAYS, BAN_TYPES, type BanType, banMessage } from '../../shared/ban';
-import { DEV_USERNAMES, SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_3M_ID, PRO_3M_MS, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
+import { SUPPORT_USERNAMES, isReservedUsername, PRO_FREE_MONTH_ID, PRO_3M_ID, PRO_3M_MS, PRO_GIFT_ID, PRO_OPEN, extendGift, isPro, proUntilOf } from '../../shared/pro';
 
 /** تغيير اسم المستخدم: مرة كل ستة أشهر (١٨٢ يوم) */
 const RENAME_EVERY_MS = 182 * 24 * 3600 * 1000;
@@ -262,8 +262,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         for (const d of devices) if (await presence.banSeen(me.uid, d, ip)) hit = true;
         if (!hit) return;
         // الجوال محظور: لو هذا حساب المطوّر (جرّب الحظر على حساب ثاني في نفس جواله) ما ينحظر، وإلا ينضاف للحظر
-        const name = devAuth ? '' : String((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', me.uid))?.username ?? '');
-        const dev = (await isUnlimited(me, env.UNLIMITED_EMAIL_SHA256)) || (!!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
+        // المطور بإيميله بس (مو باسمه)
+        const dev = await isUnlimited(me, env.UNLIMITED_EMAIL_SHA256);
         if (dev) await presence.banForget(me.uid); else await presence.banSpread(me.uid, devices.filter(Boolean));
       })().catch(() => {});
       if (ctx) ctx.waitUntil(seen);
@@ -480,9 +480,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // صلاحيات الحساب (مطوّر، دعم، ظهور الباقة) تتحدث كل ما يفتح التطبيق
       {
         const name = String((await db.get('users', user.uid))?.username ?? '');
-        // حساب المطوّر: بالإيميل، أو باسم المستخدم الرسمي (يستقبل تذاكر الدعم)
-        const dev = unlimited || (!!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
+        // حساب المطوّر: بإيميله بس (مو باسمه)، فيبقى مطوّر لو غيّر اسمه
+        const dev = unlimited;
         await db.update('users', user.uid, { dev });
+        // قائمة حسابات المطوّر (لتنبيهات البلاغات وغيرها بدون ما نعتمد على الاسم)
+        if (dev) await db.set('devs', user.uid, { at: new Date() }).catch(() => {});
         // فريق الدعم: يطلع لهم صندوق التذاكر في التطبيق
         const support = dev || (!!name && SUPPORT_USERNAMES.some((u) => usernameKey(u) === usernameKey(name)));
         await db.update('users', user.uid, { support });
@@ -683,10 +685,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     const body = async () => (await request.clone().json().catch(() => ({}))) as Record<string, unknown>;
     /** حساب المطور (نفس علامة العملات اللا محدودة) */
     const isDev = async () => {
-      if (devAuth || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return true;
-      const name = await usernameOf(user.uid).catch(() => '');
-      return !!name && DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name));
+      // بالإيميل بس (مو بالاسم)
+      return devAuth || (await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256));
     };
+    /** حساب مطوّر لاعب ثاني: علامته المحفوظة من إيميله (مو من اسمه) */
+    const isDevUid = async (uid: string) => (await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).getFull('users', uid).catch(() => null))?.dev === true;
     /** فريق الدعم: المطور، أو واحد من SUPPORT_USERNAMES (التذاكر بس، مو باقي صلاحيات المطور) */
     const isSupport = async () => {
       if (await isDev()) return true;
@@ -703,8 +706,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
 
     // حساب المطور: صداقاته القديمة كلها تنلغي مرة وحدة (من الطرفين) أول ما يفتح التطبيق أو الأصدقاء بعد التحديث
     const devCleanup = async () => {
-      const name = await usernameOf(user.uid).catch(() => '');
-      if (!name || !DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(name))) return;
+      if (!(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return;
       const ids = await hub(user.uid).clearFriendsOnce();
       if (ids?.length) await Promise.all(ids.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
     };
@@ -1007,9 +1009,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const myName = await usernameOf(user.uid);
       if (!myName) return json({ error: 'no-username' }, 400);
       // حساب المطور: ما يستقبل طلبات صداقة، وهو اللي يضيف (يصير صديق على طول بدون طلب)
-      const isDevName = (n: string) => DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(n));
-      if (isDevName(target.username)) return json({ error: 'requests-off' }, 403);
-      if (isDevName(myName)) {
+      if (await isDevUid(target.uid)) return json({ error: 'requests-off' }, 403);
+      if (await isDev()) {
         await hub(user.uid).addFriend(target);
         await hub(target.uid).addFriend({ uid: user.uid, username: myName }, `أضافك ${myName} لأصدقائه`);
         return json({ ok: true, friends: true });
@@ -1266,7 +1267,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       } else target = (await support().supportGet(String(b.id ?? '')))?.target;
       if (!target) return json({ error: 'not-found' }, 404);
       // ما ينحظر المطور ولا نفسك
-      if (target.uid === user.uid || DEV_USERNAMES.some((u) => usernameKey(u) === usernameKey(target!.name))) return json({ error: 'forbidden' }, 403);
+      if (target.uid === user.uid || (await isDevUid(target.uid))) return json({ error: 'forbidden' }, 403);
       const presence = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
       if (pathname === '/support/ban') {
         const types = (Array.isArray(b.types) ? b.types : []).filter((x): x is BanType => BAN_TYPES.includes(x as BanType));
