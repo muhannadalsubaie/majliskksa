@@ -129,7 +129,7 @@ function lono(b: LonoState | null, a: LonoState, act: CardAction | null): { keys
   if (b && act) {
     if (act.op === 'card') {
       const c = b.hands[b.turn]?.find((x) => x.id === act.id);
-      keys.push(c?.v === 'skip' ? 'lono-skip' : c?.v === 'rev' ? 'lono-reverse' : c?.v === 'd2' || c?.v === 'w4' ? 'lono-penalty' : c?.v === 'wild' ? 'lono-wild' : 'lono-play');
+      keys.push(c?.v === 'skip' ? 'lono-skip' : c?.v === 'rev' ? 'lono-reverse' : c?.v === 'd2' ? 'lono-d2' : c?.v === 'w4' ? 'lono-d4' : c?.v === 'wild' ? 'lono-wild' : 'lono-play');
     } else if (act.id === 'draw' || act.id === 'accept') keys.push(...draws(b, a, b.turn, 0));
     else if (act.id.startsWith('color:')) keys.push('lono-wild');
     else if (act.id === 'challenge') { keys.push('lono-challenge'); for (const x of a.seats) keys.push(...draws(b, a, x, 0.5)); }
