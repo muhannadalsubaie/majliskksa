@@ -923,9 +923,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (pathname === '/tours/cancel') {
         const r = await stub.cancel(user.uid);
         if ('error' in r) return json(r, 400);
-        await hub(user.uid).addTourMade(r.month, -1);
+        if (r.month) await hub(user.uid).addTourMade(r.month, -1);
         return json({ ok: true });
       }
+      if (pathname === '/tours/round-time') return res(await stub.roundTime(user.uid, String(b.key ?? '').slice(0, 4), Number(b.at) || 0));
       const match = typeof b.match === 'string' ? b.match.slice(0, 20) : '';
       if (pathname === '/tours/postpone') return res(await stub.postpone(user.uid, match, Number(b.at) || 0));
       if (pathname === '/tours/postpone-answer') return res(await stub.answer(user.uid, match, b.ok === true));

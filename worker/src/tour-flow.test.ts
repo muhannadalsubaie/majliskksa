@@ -288,9 +288,9 @@ describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)
     expect(r2.st).toBe('done');
     expect(r2.win).toBe('a');
     expect(r2.forfeit).toBe(true);
-    // الطاولة تنقفل بعد دقيقة
+    // الفايز مباراته الجاية تنتظر المباراة الأولى: الطاولة تبقى له لين موعد النهائي (أو تنفتح طاولة النهائي بدري)
     await w.runUntil(Date.now() + 70_000);
-    expect(w.tableData(m2.table!)).toBeUndefined();
+    expect(w.tableData(m2.table!)?.tour.waitNext).toBeGreaterThan(Date.now());
 
     // ── المباراة الأولى تكمل بالمؤقت لين تخلص ──
     await w.runUntil(Date.now() + 6 * 3600_000, () => { const x = w.tableData(m1.table!); return !x || !!x.tour?.done; });
@@ -382,7 +382,7 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     expect(PUSHES.some((p) => p.body.includes('ما اكتمل العدد'))).toBe(true);
   });
 
-  it('المنظم يلغي قبل البداية بس', async () => {
+  it('المنظم يلغي أي وقت (حتى بعد ما وافق الكل)', async () => {
     const w = world();
     const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4);
     const room = w.tour(t.id);
@@ -393,6 +393,9 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     const room2 = w.tour(t2.id);
     await room2.create(t2);
     for (let i = 0; i < 4; i++) await room2.respond(U(i), true);
+    // انقفلت وما انلعبت مباراة: تنلغي وترجع له من بطولات الشهر
+    expect(await room2.cancel('org')).toEqual({ ok: true, month: '2026-12' });
+    expect((await room2.get())!.phase).toBe('cancel');
     expect(await room2.cancel('org')).toEqual({ error: 'tour-locked' });
   });
 
@@ -632,4 +635,104 @@ describe('البطولة العامة (المطور)', () => {
     const v = tourPublic(tour, 'p0');
     expect(v.matches[0].label).toBe('دور الـ64');
   });
+});
+
+describe('البداية بدري والانتظار في الطاولة', () => {
+  it('النهائي ينفتح لما يخلص نصف النهائي، واللاعبين ينسحبون لمقاعدهم، وإذا واحد قال «لا» ترجع لموعدها', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'knockout', voice: true, chat: true }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    const semis = tour.matches.filter((m) => m.round === 0);
+    await w.runUntil(semis[0].at - 5 * 60_000 + 1000);
+    tour = (await room.get())!;
+    const [s1, s2] = tour.matches.filter((m) => m.round === 0);
+    expect(s1.st).toBe('open');
+    // الصوت والكتابة وصلوا للطاولة
+    expect(w.tableData(s1.table!).tour.voice).toBe(true);
+    expect(w.tableData(s1.table!).tour.chat).toBe(true);
+    // الأولى خلصت (الطاولة سجلت النهاية): الفايز ينتظر في طاولته (النهائي بعد ساعتين)
+    const inst = w.insts.get(s1.table!)!;
+    const doneT = { ...w.tableData(s1.table!) };
+    doneT.tour = { ...doneT.tour, done: true, closeAt: Date.now() + 60_000 };
+    inst.store.set('table', doneT);
+    (inst.obj as any).table = doneT;
+    await room.result(s1.id, { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    expect(w.tableData(s1.table!)?.tour.waitNext).toBeGreaterThan(Date.now());
+    tour = (await room.get())!;
+    expect(tour.matches.find((m) => m.round === 1)!.st).toBe('wait');
+    // الثانية خلصت: النهائي ينفتح الحين (بدري)، وكل لاعب يوصله «انتقل لمقعدك»
+    await room.result(s2.id, { win: 'b', score: [0, 1], games: [0, 1] });
+    await w.settle();
+    tour = (await room.get())!;
+    let fin = tour.matches.find((m) => m.round === 1)!;
+    expect(fin.st).toBe('open');
+    expect(fin.early).toBe(true);
+    const finAt = fin.at;
+    expect(finAt).toBe(semis[0].at + 2 * 3600_000);
+    const players = [...tour.entrants.find((e) => e.id === fin.a)!.uids, ...tour.entrants.find((e) => e.id === fin.b)!.uids];
+    for (const u of players) expect(w.hubs.get(u)?.sendEvent?.some((a: any) => a[0].type === 'tourSeat' && a[0].tableId === fin.table)).toBe(true);
+    expect(w.tableData(fin.table!).tour.early).toBe(true);
+    // الطاولة القديمة تنقفل بعد ما انتقلوا
+    await w.runUntil(Date.now() + 40_000);
+    expect(w.tableData(s1.table!)).toBeUndefined();
+    // واحد جاهز والثاني «لا، في الموعد»: تنقفل وترجع لموعدها
+    const ws: Record<string, FakeWs> = {};
+    for (const u of players) { const { ws: x } = await w.enter(fin.table!, u); ws[u] = x!; }
+    await w.say(fin.table!, ws[players[0]], { type: 'tourReady' });
+    await w.say(fin.table!, ws[players[1]], { type: 'tourReady', on: false, no: true });
+    expect(w.tableData(fin.table!).tour.done).toBe(true);
+    await w.settle();
+    tour = (await room.get())!;
+    fin = tour.matches.find((m) => m.round === 1)!;
+    expect(fin.st).toBe('wait');
+    expect(fin.noEarly).toBe(true);
+    // وفي موعده ينفتح عادي
+    await w.runUntil(finAt - 5 * 60_000 + 1000);
+    tour = (await room.get())!;
+    fin = tour.matches.find((m) => m.round === 1)!;
+    expect(fin.st).toBe('open');
+    expect(fin.early).toBe(false);
+  }, 60_000);
+
+  it('الكل جاهز في الطاولة البدرية: تبدأ على طول', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'knockout' }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    await w.runUntil(tour.matches[0].at - 5 * 60_000 + 1000);
+    tour = (await room.get())!;
+    for (const m of tour.matches.filter((x) => x.round === 0)) await room.result(m.id, { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    tour = (await room.get())!;
+    const fin = tour.matches.find((m) => m.round === 1)!;
+    const players = [...tour.entrants.find((e) => e.id === fin.a)!.uids, ...tour.entrants.find((e) => e.id === fin.b)!.uids];
+    for (const u of players) { const { ws } = await w.enter(fin.table!, u); await w.say(fin.table!, ws!, { type: 'tourReady' }); }
+    expect(w.tableData(fin.table!).tour.started).toBe(true);
+    expect(Date.now()).toBeLessThan(fin.at - 3600_000);
+  }, 60_000);
+
+  it('المنظم يلغي وهي شغالة: الطاولات تنقفل بدون نتايج', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'knockout' }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    let tour = (await room.get())!;
+    await w.runUntil(tour.matches[0].at - 5 * 60_000 + 1000);
+    tour = (await room.get())!;
+    const s1 = tour.matches[0];
+    expect(s1.st).toBe('open');
+    expect(await room.cancel('org')).toEqual({ ok: true, month: '' });
+    await w.settle();
+    expect(w.tableData(s1.table!).tour.cancelled).toBe(true);
+    await w.runUntil(Date.now() + 30_000);
+    expect(w.tableData(s1.table!)).toBeUndefined();
+    expect((await room.get())!.phase).toBe('cancel');
+  }, 60_000);
 });

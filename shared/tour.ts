@@ -65,6 +65,11 @@ export interface TourSpec {
   watch: 'all' | 'players';
   /** الفرق بالقرعة (ألعاب الفرق) */
   draw: boolean;
+  /** المحادثة بين لاعبين المباراة (المنظّم يقرر): الصوت (المتفرجين يسمعونهم) والكتابة (المتفرجين يقرونها) */
+  voice?: boolean;
+  chat?: boolean;
+  /** مواعيد يحددها المنظّم لجولات معينة: K0 النهائي، K1 نصف النهائي…، L3 الجولة ٤ في الدوري، G0 أول جولة مجموعات */
+  roundAt?: Record<string, number>;
 }
 
 /** p ينتظر، a وافق، d رفض */
@@ -101,6 +106,10 @@ export interface TourMatch {
   posts?: number;
   /** التذكيرات اللي انرسلت: d قبل بيوم، h قبل بساعة */
   rem?: string;
+  /** الطاولة انفتحت بدري (الطرفين خلصوا قبل الموعد) */
+  early?: boolean;
+  /** اللاعبين رفضوا البداية بدري: تنفتح في موعدها بس */
+  noEarly?: boolean;
 }
 
 export interface Tour {
@@ -169,9 +178,20 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   if (dayTo <= dayFrom) return 'ساعات اللعب غلط';
   const slotMins = [20, 30, 45, 60, 90, 120].includes(raw.slotMins as number) ? raw.slotMins as number : 60;
   if ((dayTo - dayFrom) * 60 < slotMins) return 'ساعات اللعب أقل من وقت المباراة';
+  // مواعيد الجولات اللي حددها المنظّم (اختياري)
+  const roundAt: Record<string, number> = {};
+  if (raw.roundAt && typeof raw.roundAt === 'object') {
+    for (const [k, v] of Object.entries(raw.roundAt as Record<string, unknown>).slice(0, 40)) {
+      if (!/^[KLG]\d{1,2}$/.test(k) || typeof v !== 'number' || !Number.isFinite(v)) continue;
+      if (v < now + 10 * 60_000) return 'موعد الجولة لازم يكون بعد ١٠ دقايق على الأقل';
+      if (v > now + 60 * DAY) return 'موعد الجولة بعيد (أكثر من شهرين)';
+      roundAt[k] = v;
+    }
+  }
   return {
     name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
     pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: 'all', draw: raw.draw === true,
+    voice: raw.voice === true, chat: raw.chat === true, ...(Object.keys(roundAt).length ? { roundAt } : {}),
   };
 }
 
@@ -314,6 +334,15 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   // المواعيد: كل جولة في وقتها، والجولات بالترتيب
   const rounds = Math.max(0, ...matches.map((m) => m.round)) + 1;
   const times = slotTimes(sp, start, rounds);
+  // مواعيد المنظّم للجولات: تغلب التلقائي، والجولات اللي بعدها ما تصير قبلها
+  const lastK = Math.max(-1, ...matches.filter((m) => m.stage === 'K').map((m) => m.round));
+  const keyOf = (m: TourMatch) => (m.stage === 'K' ? `K${lastK - m.round}` : `${m.stage}${m.round}`);
+  const fixed: Record<number, number> = {};
+  for (const m of matches) { const v = sp.roundAt?.[keyOf(m)]; if (v) fixed[m.round] = v; }
+  for (let r = 0; r < rounds; r++) {
+    if (fixed[r]) times[r] = fixed[r];
+    else if (r > 0 && times[r] <= times[r - 1]) times[r] = alignSlot(sp, times[r - 1] + sp.slotMins * 60_000);
+  }
   matches = matches.map((m) => ({ ...m, at: times[m.round] }));
   for (const m of matches) {
     if (m.sa && 'e' in m.sa) m.a = m.sa.e;
@@ -407,6 +436,35 @@ export function recordTourResult(t: Tour, matchId: string, r: { win: 'a' | 'b' |
 
 /** المباريات اللي جا وقت فتح طاولتها (الطرفين معروفين، وباقي ٥ دقايق أو أقل) */
 export const dueMatches = (t: Tour, now: number) => t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS);
+
+/** البداية بدري: لو الطرفين انعرفوا وموعدهم في نفس اليوم خلال ٣ ساعات، تنفتح طاولتهم على طول (يبدون لو ضغطوا كلهم «جاهز») */
+export const EARLY_MS = 3 * 3600_000;
+export function earlyMatches(t: Tour, now: number): TourMatch[] {
+  const busy = new Set(t.matches.filter((m) => m.st === 'open' || m.st === 'live').flatMap((m) => [m.a, m.b]));
+  // بس للي لعبوا قبل (خلصوا مباراة): أول مباراة لكل واحد تنفتح في موعدها
+  const played = new Set(t.matches.filter((m) => m.st === 'done' && !m.bye).flatMap((m) => [m.a, m.b]));
+  return t.matches.filter((m) => m.st === 'wait' && m.a && m.b && !m.noEarly && !busy.has(m.a) && !busy.has(m.b) && played.has(m.a) && played.has(m.b)
+    && m.at - now > OPEN_BEFORE_MS && m.at - now <= EARLY_MS && dayStart(m.at) === dayStart(now));
+}
+
+/** الجولة اللي فيها المباراة (لتعديل المنظّم): نفس مفاتيح roundAt */
+export function roundKey(t: Tour, m: TourMatch): string {
+  if (m.stage !== 'K') return `${m.stage}${m.round}`;
+  const last = Math.max(...t.matches.filter((x) => x.stage === 'K').map((x) => x.round));
+  return `K${last - m.round}`;
+}
+
+/** المنظّم يغيّر موعد جولة (المباريات اللي ما انفتحت بعد) */
+export function setRoundTime(t: Tour, key: string, at: number, now: number): Tour | string {
+  if (t.phase !== 'run' && t.phase !== 'invite') return 'البطولة خلصت';
+  if (at < now + 10 * 60_000) return 'الموعد لازم يكون بعد ١٠ دقايق على الأقل';
+  if (at > now + 60 * DAY) return 'الموعد بعيد (أكثر من شهرين)';
+  if (t.phase === 'invite') return { ...t, spec: { ...t.spec, roundAt: { ...(t.spec.roundAt ?? {}), [key]: at } } };
+  const ms = t.matches.filter((m) => roundKey(t, m) === key && !m.bye);
+  if (!ms.length) return 'الجولة مو موجودة';
+  if (ms.some((m) => m.st !== 'wait')) return 'الجولة بدأت';
+  return { ...t, matches: t.matches.map((m) => (roundKey(t, m) === key && m.st === 'wait' ? { ...m, at, rem: '', early: false, noEarly: false } : m)) };
+}
 
 /** آخر موعد ممكن للتأجيل: قبل الجولة اللي بعدها */
 export function postponeLimit(t: Tour, m: TourMatch): number {

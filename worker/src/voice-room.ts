@@ -27,7 +27,11 @@ export interface VoiceRequest {
 }
 
 /** ما تعطيه الطاولة عن الشخص: اسمه (null = مو في الطاولة) والمكتومين من المالك */
-export interface VoiceInfo { name: string | null; blocked: string[] }
+export interface VoiceInfo {
+  name: string | null; blocked: string[];
+  /** طاولة البطولة: اللاعب يسمع اللاعبين بس (ما يسمع المتفرجين) */
+  only?: string[];
+}
 
 type Member = VoiceMember & { name: string };
 
@@ -134,6 +138,7 @@ export class VoiceRoom extends DurableObject<Env> {
         const remote = typeof req.uid === 'string' ? members[req.uid] : undefined;
         if (!remote || remote.mic === false || req.uid === uid) throw new Error('bad-request');
         if (blocked(req.uid as string)) throw new Error('voice-blocked');
+        if (info.only && !info.only.includes(req.uid as string)) throw new Error('voice-blocked');
         // سحب بعرض من التطبيق (نسخ قديمة): نرفضه قبل ما يوصل للخدمة عشان الاتصال يبقى سليم
         if (req.offer !== undefined) throw new Error('bad-request');
         try {

@@ -33,7 +33,7 @@ import { Firestore } from './firestore';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
-import { type TourReport, type TourTableInfo, allReady, canWatch, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
+import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
 import { absentDeadline } from '../../shared/tourTable';
 
 /**
@@ -81,9 +81,16 @@ type ClientMessage =
   /** التطبيق يفهم رسالة «voice» الخفيفة (قائمة المحادثة الصوتية بدون الطاولة كاملة) */
   | { type: 'caps'; voice?: boolean }
   /** طاولة البطولة: اللاعب جاهز (أو ألغى) */
-  | { type: 'tourReady'; on?: boolean };
+  | { type: 'tourReady'; on?: boolean; no?: boolean };
 
 /** طاولة البطولة: المسموح للاعبين (اللعب بس)، والباقي يديره السيرفر */
+/** الساعة بتوقيت السعودية للرسائل: «٩:٣٠ م» */
+function tourClock(at: number): string {
+  const d = new Date(at + 3 * 3600_000);
+  const h = d.getUTCHours(), m = d.getUTCMinutes();
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'ص' : 'م'}`;
+}
+
 const TOUR_ALLOWED = new Set<string>(['action', 'domino', 'jackaroo', 'ludo', 'cards', 'tourReady', 'leave']);
 
 /** الدردشة الكتابية: حد طول الرسالة، وأقل مدة بين رسالتين لنفس الشخص */
@@ -416,7 +423,7 @@ export class TableRoom extends DurableObject<Env> {
     const v = viewFor(this.withVoice(t), uid);
     if (!t.tour) return v;
     const player = t.tour.uids.includes(uid);
-    return { ...v, spectators: player ? [] : v.spectators, voice: [], tour: tourView(t, uid, t.spectators.length) };
+    return { ...v, spectators: player ? [] : v.spectators, voice: this.voiceFor(t, uid, v.voice), tour: tourView(t, uid, t.spectators.length) };
   }
 
   /** إعلان لكل المتصلين (بدون الحالة) */
@@ -483,6 +490,44 @@ export class TableRoom extends DurableObject<Env> {
       }
     }
     return false;
+  }
+
+  /** البطولة: الفايز ينتظر هنا المباراة الجاية لين تخلص المباراة الثانية (الطاولة تبقى لين موعدها) */
+  async tourHold(until: number): Promise<void> {
+    return this.serial(async () => {
+      const t = await this.load();
+      const tt = t?.tour;
+      if (!t || !tt?.done || tt.cancelled) return;
+      await this.save({ ...t, tour: { ...tt, waitNext: until, closeAt: until } });
+      this.broadcast([`المباراة الجاية في موعدها ${tourClock(until)}. تقدر تنتظر هنا: إذا خلصت المباراة الثانية تنفتح طاولتكم وتنتقل لها على طول، أو اطلع وارجع في الموعد`]);
+      await this.ctx.storage.setAlarm(Math.min(until, Date.now() + this.grace()));
+    }, 'tourHold');
+  }
+
+  /** البطولة: المباراة الجاية انفتحت، الطاولة القديمة تنقفل بعد شوي */
+  async tourMoved(): Promise<void> {
+    return this.serial(async () => {
+      const t = await this.load();
+      const tt = t?.tour;
+      if (!t || !tt?.done) return;
+      const closeAt = Date.now() + 30_000;
+      await this.save({ ...t, tour: { ...tt, waitNext: undefined, closeAt } });
+      await this.ctx.storage.setAlarm(closeAt);
+    }, 'tourMoved');
+  }
+
+  /** المنظّم لغى البطولة: الطاولة تنقفل بدون نتيجة */
+  async tourCancel(): Promise<void> {
+    return this.serial(async () => {
+      const t = await this.load();
+      const tt = t?.tour;
+      if (!t || !tt || tt.cancelled) return;
+      const closeAt = Date.now() + 20_000;
+      const next: TableData = { ...t, game: t.game, tour: { ...tt, done: true, started: false, nextAt: undefined, cancelled: true, closeAt } };
+      await this.save(next);
+      this.broadcast(['المنظّم لغى البطولة. الطاولة تنقفل بعد ٢٠ ثانية']);
+      await this.ctx.storage.setAlarm(closeAt);
+    }, 'tourCancel');
   }
 
   /** السيرفر (البطولة) يفتح طاولة المباراة: اللاعبين في مقاعدهم، وبعدها ينتظر «جاهز» */
@@ -815,7 +860,7 @@ export class TableRoom extends DurableObject<Env> {
     const view = viewFor(this.withVoice(t), '').voice;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
-      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: this.vf(t, a.uid) })); } catch { /* اتصال مغلق */ }
+      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid) })); } catch { /* اتصال مغلق */ }
     }
   }
 
@@ -823,8 +868,10 @@ export class TableRoom extends DurableObject<Env> {
   async voiceInfo(uid: string): Promise<VoiceInfo> {
     const t = await this.load();
     if (!t) return { name: null, blocked: [] };
-    // طاولة البطولة: المحادثة الصوتية مقفلة (حتى بين اللاعبين)
-    if (t.tour) return { name: null, blocked: [] };
+    // طاولة البطولة: اللاعبين يتكلمون بينهم لو سمح المنظّم (والمتفرجين يسمعونهم)،
+    // والمتفرجين لهم صوت بينهم دايم، واللاعبين ما يسمعونهم
+    const tourPlayer = !!t.tour?.uids.includes(uid);
+    if (t.tour && tourPlayer && !t.tour.voice) return { name: null, blocked: [] };
     await this.loadVoice();
     // المحظورين من المطوّر من المحادثة الصوتية: مثل المكتوم من المالك (ما ينسمع صوته أبداً، حتى لو كان فاتح المايك قبل الحظر)
     const inVoice = [...new Set([uid, ...Object.keys(this.voiceMap)])];
@@ -835,7 +882,13 @@ export class TableRoom extends DurableObject<Env> {
       this.devVoiceBanned = next;
       await this.ctx.storage.put('devVoice', [...next]);
     }
-    return { name: memberName(t, uid), blocked: [...new Set([...voiceBlockedOf(t), ...devBanned])] };
+    return { name: memberName(t, uid), blocked: [...new Set([...voiceBlockedOf(t), ...devBanned])], ...(tourPlayer ? { only: t.tour!.uids.filter(Boolean) } : {}) };
+  }
+
+  /** قائمة الصوت لكل شخص: في طاولة البطولة اللاعب يشوف اللاعبين بس */
+  private voiceFor(t: TableData, uid: string, list: TableView['voice']): TableView['voice'] {
+    if (!t.tour || !t.tour.uids.includes(uid)) return list;
+    return t.tour.voice ? list.filter((m) => t.tour!.uids.includes(m.uid)) : [];
   }
 
   /**
@@ -870,9 +923,11 @@ export class TableRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
       try {
-        if (events.length && a.uid !== except) this.out(ws, JSON.stringify({ type: 'events', events }));
+        // البطولة: اللاعبين ما يوصلهم شي عن صوت المتفرجين
+        const hide = !!t.tour && t.tour.uids.includes(a.uid) && !!except && !t.tour.uids.includes(except);
+        if (events.length && a.uid !== except && !hide) this.out(ws, JSON.stringify({ type: 'events', events }));
         // التطبيقات الجديدة: رسالة صغيرة فيها القائمة بس. القديمة: الحالة كاملة كالسابق
-        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: view } : { type: 'state', view: this.vf(t, a.uid) }));
+        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid) }));
       } catch { /* اتصال مغلق */ }
     }
   }
@@ -1127,7 +1182,8 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private chat(ws: WebSocket, t: TableData, uid: string, raw: unknown): string | null {
-    if (t.tour) return 'الدردشة مقفلة في طاولة البطولة';
+    // البطولة: اللاعبين يكتبون لو سمح المنظّم، والمتفرجين يقرون بس
+    if (t.tour && !(t.tour.chat && t.tour.uids.includes(uid))) return t.tour.chat ? 'الكتابة للاعبين بس' : 'الدردشة مقفلة في طاولة البطولة';
     if ((ws.deserializeAttachment() as { chatOff?: boolean }).chatOff) return 'الدردشة غير مفعّلة عندك';
     if (!inTable(t, uid)) return 'لست في هذه الطاولة';
     // الكلمات البذيئة تنستبدل بنجوم (والسجل يحفظ النص الأصلي للبلاغات)
@@ -1550,10 +1606,23 @@ export class TableRoom extends DurableObject<Env> {
         const tt = t.tour;
         if (!tt || tt.started || tt.done || tt.nextAt || !tt.uids.includes(uid) || seatOf(t, uid) === null) throw new Error('bad-request');
         const on = msg.on !== false;
+        // البداية بدري: «لا، في الموعد»
+        const no = !on && msg.no === true && !!tt.early && tt.wins[0] + tt.wins[1] === 0;
         const ready = on ? [...new Set([...tt.ready, uid])] : tt.ready.filter((u) => u !== uid);
-        const next: TableData = { ...t, tour: { ...tt, ready } };
+        const noList = no ? [...new Set([...(tt.no ?? []), uid])] : (tt.no ?? []).filter((u) => u !== uid);
+        const next: TableData = { ...t, tour: { ...tt, ready, ...(tt.early ? { no: noList } : {}) } };
+        if (earlyDeclined(next)) {
+          // ردوا كلهم وما اتفقوا يبدون بدري: الطاولة تنقفل والمباراة ترجع لموعدها
+          const closed: TableData = { ...next, tour: { ...next.tour!, done: true, closeAt: Date.now() + 15_000 } };
+          await this.save(closed);
+          this.broadcast([`${memberName(t, uid) ?? 'لاعب'} يبي يلعب في الموعد`, `ما بدأت بدري. المباراة في موعدها ${tourClock(tt.at)}، والطاولة تنقفل الحين`]);
+          const stub = this.tourStub(tt.id);
+          if (stub) this.ctx.waitUntil(stub.earlyNo(tt.match).catch(() => {}));
+          await this.ctx.storage.setAlarm(Date.now() + 15_000);
+          break;
+        }
         await this.save(next);
-        this.broadcast([`${memberName(t, uid) ?? 'لاعب'} ${on ? 'جاهز' : 'ألغى الجاهزية'}`]);
+        this.broadcast([`${memberName(t, uid) ?? 'لاعب'} ${on ? 'جاهز' : no ? 'يبي يلعب في الموعد' : 'ألغى الجاهزية'}`]);
         if (allReady(next)) await this.tourStart(next);
         break;
       }

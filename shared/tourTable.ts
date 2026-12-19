@@ -46,6 +46,17 @@ export interface TourTable {
   seatUid?: string[];
   /** أسماء اللاعبين (لرجوع اللاعب لمقعده من الاتصال) */
   names?: string[];
+  /** المحادثة بين اللاعبين (المنظّم يقرر) */
+  voice?: boolean;
+  chat?: boolean;
+  /** انفتحت بدري: «تبدون الحين؟» (جاهز أو لا) */
+  early?: boolean;
+  /** اللي قالوا «لا، في الموعد» */
+  no?: string[];
+  /** خلصت والفايز ينتظر المباراة الجاية لين تخلص المباراة الثانية (موعدها) */
+  waitNext?: number;
+  /** البطولة انلغت */
+  cancelled?: boolean;
 }
 
 export interface TourReport { win: 'a' | 'b' | 'none'; score: [number, number]; games: [number, number]; forfeit?: boolean }
@@ -58,6 +69,7 @@ export interface TourTableInfo {
   members: string[];
   at: number; bestOf: 1 | 3; turnLimit: number;
   pro: TourTable['pro']; watch: 'all' | 'players';
+  voice?: boolean; chat?: boolean; early?: boolean;
 }
 
 export const absentDeadline = (tt: TourTable) => tt.at + ABSENT_AFTER_MS;
@@ -93,6 +105,7 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
       id: info.tourId, match: info.matchId, tourName: info.tourName, label: info.label, sides: [info.a.name, info.b.name],
       uids, names: seats.map((m) => m?.username ?? ''), sideOf, members: info.members, ready: [], at: info.at, bestOf: info.bestOf, wins: [0, 0], score: [0, 0],
       turnLimit: info.turnLimit, pro: info.pro, watch: info.watch,
+      ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early ? { early: true, no: [] } : {}),
     },
   };
 }
@@ -216,5 +229,14 @@ export function tourView(t: TableData, uid: string, watchers: number) {
     seats: tt.uids, sideOf: tt.sideOf, ready: tt.ready, at: tt.at, deadline: absentDeadline(tt),
     bestOf: tt.bestOf, wins: tt.wins, started: !!tt.started, done: !!tt.done, nextAt: tt.nextAt ?? null,
     watchers, player: tt.uids.includes(uid),
+    voice: !!tt.voice, chat: !!tt.chat, early: !!tt.early && !tt.started && tt.wins[0] + tt.wins[1] === 0, no: tt.no ?? [],
+    waitNext: tt.done ? tt.waitNext ?? null : null, cancelled: !!tt.cancelled,
   };
+}
+
+/** البداية بدري: كل اللاعبين ردوا وفيه أحد قال «لا»؟ (الطاولة تنقفل وترجع المباراة لموعدها) */
+export function earlyDeclined(t: TableData): boolean {
+  const tt = t.tour;
+  if (!tt?.early || tt.started || tt.done || !(tt.no ?? []).length) return false;
+  return tt.uids.filter(Boolean).every((u) => tt.ready.includes(u) || (tt.no ?? []).includes(u));
 }
