@@ -32,10 +32,10 @@ export interface N99Count {
 export function n99After(total: number, c: Card, ace: 1 | 11 = 1): number {
   switch (c.r) {
     case 'A': return total + ace;
-    case '4': case '9': return total;
+    case '4': case '9': case 'J': return total;
     case '10': return Math.max(0, total - 10);
     case 'K': return 99;
-    case 'J': case 'Q': return total + 10;
+    case 'Q': return total + 10;
     default: return total + Number(c.r);
   }
 }
@@ -92,9 +92,13 @@ function countPlay(s: N99Count, seat: number, id: number, ace: 1 | 11 | null, rn
   let text = `لعب ${cardName(card)}`;
   if (card.r === '4') { next = { ...next, dir: (next.dir === 1 ? -1 : 1) as 1 | -1 }; text += '، وعكس الاتجاه'; }
   else if (card.r === '9') text += '، وتمرير';
+  else if (card.r === 'J') text += '، وتخطى اللي بعده';
   else if (card.r === 'K') text += '، المجموع 99';
   else if (card.r === 'A') text += ` بـ${ace ?? 1}`;
-  next = { ...next, turn: stepAlive(next, seat), last: { seat, text: `${text}. المجموع ${total}` } };
+  // الولد يتخطى اللي بعدك (اثنين بس: يرجع الدور لك)
+  let to = stepAlive(next, seat);
+  if (card.r === 'J') to = stepAlive(next, to);
+  next = { ...next, turn: to, last: { seat, text: `${text}. المجموع ${total}` } };
   return checkBust(next);
 }
 
@@ -123,7 +127,7 @@ function countBot(s: N99Count, seat: number, rng: Rng): CardAction | null {
   const ok = s.hands[seat].filter((c) => okCard(s.total, c));
   if (!ok.length) return null;
   // يحتفظ بالأوراق المنقذة (4، 9، 10، شايب) ويلعب أعلى رقم ما يقرّب الخطر
-  const safe = (c: Card) => (c.r === '4' || c.r === '9' || c.r === '10' || c.r === 'K' ? 1 : 0);
+  const safe = (c: Card) => (c.r === '4' || c.r === '9' || c.r === 'J' || c.r === '10' || c.r === 'K' ? 1 : 0);
   const score = (c: Card) => {
     const t = n99After(s.total, c, 1);
     if (safe(c)) return -100 + (c.r === 'K' ? 5 : 0) + (s.total > 85 ? 200 : 0) - (c.r === '10' && s.total > 80 ? -50 : 0);
@@ -137,7 +141,7 @@ function countTip(s: N99Count, c: Card): string {
   if (!okCard(s.total, c)) return 'تخسر';
   if (c.r === 'A') { const a = n99After(s.total, c, 11); return a <= 99 ? `يصير ${s.total + 1} أو ${a}` : `يصير ${s.total + 1}`; }
   const t = n99After(s.total, c);
-  return c.r === '4' ? `يصير ${t}، وتعكس` : c.r === '9' ? `يصير ${t}، تمرير` : `يصير ${t}`;
+  return c.r === '4' ? `يصير ${t}، وتعكس` : c.r === '9' ? `يصير ${t}، تمرير` : c.r === 'J' ? `يصير ${t}، وتتخطى اللي بعدك` : `يصير ${t}`;
 }
 
 function countUi(s: N99Count, mySeat: number | null, names: string[]): CardsUi {

@@ -151,7 +151,7 @@ function n99(b: N99State | null, a: N99State, act: CardAction | null, seat: numb
     const bb = b as typeof a | null;
     if (bb && act && a.pile.length > bb.pile.length) {
       const c = a.pile[a.pile.length - 1];
-      keys.push(c.r === 'K' ? 'n99-king' : c.r === '9' ? 'n99-pass' : c.r === '10' ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : 'n99-play');
+      keys.push(c.r === 'K' ? 'n99-king' : c.r === '9' ? 'n99-pass' : c.r === '10' ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : c.r === 'J' ? 'lono-skip' : 'n99-play');
       if (a.total >= 90 && a.total < 99 && c.r !== 'K') keys.push('n99-danger@0.3');
     }
     if (bb && a.phase === 'roundOver' && bb.phase === 'bust') keys.push('n99-bust');
@@ -160,15 +160,18 @@ function n99(b: N99State | null, a: N99State, act: CardAction | null, seat: numb
     const bb = b as typeof a | null;
     if (bb && act && a.pile.length > bb.pile.length) {
       const c = a.pile[a.pile.length - 1];
-      keys.push(c.r === '9' ? 'n99-pass' : c.r === '10' && a.total < bb.total ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : a.total === 99 ? 'n99-king' : 'n99-play');
+      keys.push(c.r === '9' ? 'n99-pass' : c.r === '10' && a.total < bb.total ? 'n99-minus' : c.r === '4' ? 'n99-reverse' : a.total === 99 ? 'n99-king' : c.r === 'J' ? 'lono-skip' : 'n99-play');
       if (a.total >= 90 && a.total < 99) keys.push('n99-danger@0.3');
-      // ٣٣ و٦٦: اللي وقف عليها يسمع صوت كسب، وخصومه صوت خسارة نقطة، واللي تعداها يسمع صوت خسارة غير
+      // المحطات (33 و66 و99): اللي وقف عليها وفريقه يسمعون صوت كسب، وخصومه صوت خسارة نقطة.
+      // اللي تعداها يسمع صوت خسارته، والباقين يسمعون صوت «تعداها»
       const e = stationEffect(bb.total, a.total);
       const mates = (x: number) => (a.team ? a.seats.filter((y) => a.team![y] === a.team![x]) : [x]);
-      if (seat >= 0 && !e.bust && (e.hit === 33 || e.hit === 66)) {
+      if (seat >= 0 && !e.bust && e.hit !== null) {
         const mine = mates(seat);
         keys.push(`n99-st-hit@0.35#${mine.join(',')}`, `n99-st-lose@0.35#${a.seats.filter((x) => !mine.includes(x)).join(',')}`);
-      } else if (seat >= 0 && !e.bust && e.passed.some((x) => x === 33 || x === 66)) keys.push(`n99-st-pass@0.35#${seat}`);
+      } else if (seat >= 0 && !e.bust && e.passed.length) {
+        keys.push(`n99-st-lose@0.35#${seat}`, `n99-st-pass@0.35#${a.seats.filter((x) => x !== seat).join(',')}`);
+      }
     }
     if (bb && a.phase === 'bust' && bb.phase !== 'bust') keys.push('n99-bust');
     if (bb && a.seats.some((x) => bb.points[x] > 0 && a.points[x] <= 0)) keys.push('n99-out@0.5');

@@ -95,6 +95,33 @@ describe('99 الحركة', () => {
     expect(n99After(50, c('9'))).toBe(50);
     expect(n99After(50, c('A'), 11)).toBe(61);
     expect(n99After(50, c('Q'))).toBe(60);
+    expect(n99After(50, c('J'))).toBe(50);
+  });
+  it('الولد: صفر ويتخطى اللي بعدك (اثنين: يرجع لك)، وصوته تخطي', () => {
+    const mk = (seats: number[]): N99Count => ({
+      mode: 'count', seats, livesStart: 3, lives: Object.fromEntries(seats.map((x) => [x, 3])),
+      hands: Object.fromEntries(seats.map((x) => [x, x === 0 ? [{ id: 1, r: 'J', s: 'S' }, { id: 2, r: '5', s: 'S' }] : [{ id: 10 + x, r: '5', s: 'H' }]])),
+      deck: [{ id: 50, r: '3', s: 'D' }, { id: 51, r: '3', s: 'C' }], pile: [], total: 40, dir: 1, turn: 0, phase: 'play', ace: null, bust: null,
+      dealer: 0, round: 1, last: null, winner: null,
+    } as N99Count);
+    const four = n99Engine.apply(mk([0, 1, 2, 3]), 0, { op: 'card', id: 1 }, () => 0.5, ['أ', 'ب', 'ج', 'د']).state as N99Count;
+    expect(four.total).toBe(40);
+    expect(four.turn).toBe(2);
+    const two = n99Engine.apply(mk([0, 1]), 0, { op: 'card', id: 1 }, () => 0.5, ['أ', 'ب', 'ج', 'د']).state as N99Count;
+    expect(two.turn).toBe(0);
+    expect(cardsFx('n99', mk([0, 1, 2, 3]), four, { op: 'card', id: 1 }, 0)?.keys[0]).toBe('lono-skip');
+  });
+  it('٩٩ كلاسيك: أصوات المحطات للكل', () => {
+    const b = { mode: 'classic', seats: [0, 1, 2, 3], team: null, points: { 0: 10, 1: 10, 2: 10, 3: 10 }, pile: [], total: 30, phase: 'play', round: 1 } as never;
+    const hit = cardsFx('n99', b, { ...(b as object), pile: [{ id: 1, r: '3', s: 'S' }], total: 33 }, { op: 'card', id: 1 }, 0)!.keys;
+    expect(hit).toContain('n99-st-hit@0.35#0');
+    expect(hit).toContain('n99-st-lose@0.35#1,2,3');
+    const pass = cardsFx('n99', b, { ...(b as object), pile: [{ id: 1, r: '7', s: 'S' }], total: 37 }, { op: 'card', id: 1 }, 0)!.keys;
+    expect(pass).toContain('n99-st-lose@0.35#0');
+    expect(pass).toContain('n99-st-pass@0.35#1,2,3');
+    const b90 = { ...(b as object), total: 89 } as never;
+    const k99 = cardsFx('n99', b90, { ...(b as object), pile: [{ id: 1, r: 'K', s: 'S' }], total: 99, phase: 'roundOver' }, { op: 'card', id: 1 }, 2)!.keys;
+    expect(k99).toContain('n99-st-lose@0.35#0,1,3');
   });
   it('مباريات كاملة (العدّ)', () => {
     for (const [n, seed] of [[2, 1], [3, 2], [6, 3]] as const) {
