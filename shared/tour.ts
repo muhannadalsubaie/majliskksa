@@ -70,6 +70,33 @@ export interface TourSpec {
   chat?: boolean;
   /** مواعيد يحددها المنظّم لجولات معينة: K0 النهائي، K1 نصف النهائي…، L3 الجولة ٤ في الدوري، G0 أول جولة مجموعات */
   roundAt?: Record<string, number>;
+  /** خيارات اللعبة (الهدف، الدخول، الأرواح…): نفس خيارات صفحة المقاعد، تنطبق على كل طاولات البطولة */
+  gameOpts?: Record<string, number>;
+}
+
+/** خيارات كل لعبة في البطولة: [المفتاح، أقل، أكثر، الخطوة، الافتراضي] */
+export const TOUR_GAME_OPTS: Partial<Record<GameKind, [string, number, number, number, number][]>> = {
+  lono: [['target', 50, 5000, 50, 500]],
+  n99: [['mode', 0, 1, 1, 0], ['points', 1, 50, 1, 10], ['lives', 1, 50, 1, 3]],
+  farkle: [['target', 1000, 100000, 1000, 10000], ['entry', 100, 10000, 100, 500], ['three', 0, 1, 1, 0], ['minBank', 0, 1000, 100, 0]],
+  scopa: [['target', 11, 51, 1, 0], ['doubles', 0, 1, 1, 0]],
+  tarneeb: [['target', 5, 500, 1, 31]],
+  domino: [['target', 10, 1000, 10, 100]],
+  trix: [['twos', 0, 1, 1, 1]],
+};
+
+/** ينظف خيارات اللعبة من التطبيق (اللي برا الحدود ينضبط عليها) */
+export function cleanGameOpts(kind: GameKind, raw: unknown): Record<string, number> | undefined {
+  const defs = TOUR_GAME_OPTS[kind];
+  if (!defs || !raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, min, max, step] of defs) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    out[k] = Math.min(max, Math.max(min, Math.round(v / step) * step));
+  }
+  if (kind === 'farkle' && out.entry && out.target && out.entry > out.target) out.entry = out.target;
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** p ينتظر، a وافق، d رفض */
@@ -192,6 +219,7 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
     name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
     pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: 'all', draw: raw.draw === true,
     voice: raw.voice === true, chat: raw.chat === true, ...(Object.keys(roundAt).length ? { roundAt } : {}),
+    ...(cleanGameOpts(kind, raw.gameOpts) ? { gameOpts: cleanGameOpts(kind, raw.gameOpts) } : {}),
   };
 }
 

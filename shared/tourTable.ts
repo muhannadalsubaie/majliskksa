@@ -70,6 +70,8 @@ export interface TourTableInfo {
   at: number; bestOf: 1 | 3; turnLimit: number;
   pro: TourTable['pro']; watch: 'all' | 'players';
   voice?: boolean; chat?: boolean; early?: boolean;
+  /** خيارات اللعبة من المنظّم */
+  gameOpts?: Record<string, number>;
 }
 
 export const absentDeadline = (tt: TourTable) => tt.at + ABSENT_AFTER_MS;
@@ -99,6 +101,15 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
   if (info.kind === 'domino') t = setGameOptions(t, { teams: info.teamSize === 2 });
   if (info.kind === 'scopa' && info.spanish) t = setOpt(t, 'mode', 1);
   if ((info.kind === 'scopa' || info.kind === 'lono') && info.teamSize === 2) t = setOpt(t, 'teams', 1);
+  // خيارات المنظّم: الهدف والدخول والأرواح…
+  const go = info.gameOpts ?? {};
+  if (['lono', 'n99', 'farkle', 'scopa'].includes(info.kind)) {
+    // 99: النوع أول (الكلاسيك أو الحركة)، بعدين الباقي
+    if (info.kind === 'n99' && typeof go.mode === 'number') t = setOpt(t, 'mode', go.mode);
+    for (const [k, v] of Object.entries(go)) if (!(info.kind === 'n99' && k === 'mode')) t = setOpt(t, k, v);
+  } else if (info.kind === 'tarneeb' || info.kind === 'domino') {
+    if (typeof go.target === 'number') t = setGameOptions(t, { target: go.target });
+  } else if (info.kind === 'trix' && typeof go.twos === 'number') t = { ...t, trixTwos: go.twos !== 0 };
   return {
     ...t,
     tour: {

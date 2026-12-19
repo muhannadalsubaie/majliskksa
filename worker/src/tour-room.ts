@@ -324,7 +324,7 @@ export class TourRoom extends DurableObject<Env> {
       complex: t.spec.complex, spanish: t.spec.spanish,
       a: { name: a.name, uids: a.uids, names: a.names }, b: { name: b.name, uids: b.uids, names: b.names },
       members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro: t.spec.pro, watch: 'all',
-      voice: !!t.spec.voice, chat: !!t.spec.chat, early,
+      voice: !!t.spec.voice, chat: !!t.spec.chat, early, ...(t.spec.gameOpts ? { gameOpts: t.spec.gameOpts } : {}),
     };
     const id = this.env.TABLES.newUniqueId();
     const tableId = id.toString();
