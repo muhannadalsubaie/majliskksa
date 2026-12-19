@@ -58,6 +58,10 @@ export function optControls(t: TableData): OptControl[] {
       { key: 'target', label: 'الهدف', kind: 'number', value: scopaTarget(t), min: 11, max: 51, step: 1 },
       ...(t.variant === 'spanish' ? [{ key: 'doubles', label: 'المضاعفات', kind: 'toggle' as const, value: flag(t, 'doubles') ? 1 : 0 }] : []),
     ];
+    // الكنكان: باقي خياراته (فردي/فرق ونهاية المباراة) لها أدواتها الخاصة
+    case 'konkan': return [
+      { key: 'open', label: 'أول نزول', kind: 'choice', choices: ['51', '72'], value: num(t, 'open', 0) ? 1 : 0 },
+    ];
     default: return [];
   }
 }
@@ -112,5 +116,6 @@ export function newGameOpts(t: TableData): Record<string, unknown> {
   }
   if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), teams: flag(t, 'teams'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
   if (kind === 'scopa') return { spanish: t.variant === 'spanish', teams: flag(t, 'teams'), target: scopaTarget(t), doubles: flag(t, 'doubles') };
-  return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: kind === 'konkan' ? t.konkanTarget : t.tarneebTarget, level: t.chessLevel };
+  if (kind === 'konkan') return { teams: t.variant === 'teams', target: t.konkanTarget, open: num(t, 'open', 0) ? 72 : 51 };
+  return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: t.tarneebTarget, level: t.chessLevel };
 }
