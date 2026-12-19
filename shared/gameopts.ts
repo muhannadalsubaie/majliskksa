@@ -38,7 +38,8 @@ export function optControls(t: TableData): OptControl[] {
       return [
         { key: 'mode', label: 'النوع', kind: 'choice', choices: ['99 كلاسيك', '99 الحركة', '99 المجلس'], value: mode },
         ...(mode === 0 ? [
-          { key: 'teams', label: 'اللعب', kind: 'choice' as const, choices: ['فردي', 'فرق من اثنين', 'فرق من ثلاثة'], value: Math.min(2, Math.max(0, num(t, 'teams', 0))) },
+          // فرق من اثنين: فريقين (٤ لاعبين)، والمالك يضيف فريق ثالث (٦) لو يبي
+          { key: 'teams', label: 'اللعب', kind: 'choice' as const, choices: ['فردي', 'فرق'], value: Math.min(1, Math.max(0, num(t, 'teams', 0))) },
           { key: 'points', label: 'النقاط', kind: 'number' as const, value: num(t, 'points', 10), min: 1, max: 50, step: 1 },
         ] : []),
         ...(mode === 1 ? [{ key: 'lives', label: 'الأرواح', kind: 'number' as const, value: num(t, 'lives', 3), min: 1, max: 50, step: 1 }] : []),
@@ -91,8 +92,7 @@ export function optText(t: TableData): string {
 export function optCounts(t: TableData): number[] | null {
   if (t.kind === 'lono' && t.variant === 'teams') return [4];
   if (t.kind === 'n99' && t.variant === 'tricks') return [3];
-  if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 1) return [4, 6];
-  if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) === 2) return [6];
+  if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) >= 1) return [4, 6];
   if (t.kind === 'scopa' && flag(t, 'teams')) return [4];
   if (t.kind === 'farkle' && flag(t, 'teams')) return [4, 6];
   return null;
@@ -107,7 +107,7 @@ export function newGameOpts(t: TableData): Record<string, unknown> {
     const owner = t.seats.findIndex((m) => m?.uid === t.ownerUid);
     return {
       tricks: t.variant === 'tricks', lives: num(t, 'lives', 3), classic, points: num(t, 'points', 10),
-      teams: [0, 2, 3][num(t, 'teams', 0)] ?? 0, ...(owner >= 0 ? { starter: owner } : {}),
+      teams: num(t, 'teams', 0) >= 1 ? 2 : 0, ...(owner >= 0 ? { starter: owner } : {}),
     };
   }
   if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), teams: flag(t, 'teams'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
