@@ -609,7 +609,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       } finally { await hub(user.uid).unlock('username'); }
     }
 
-    // تغيير اسم المستخدم: مرة كل ٦ أشهر، والاسم القديم يصير متاح لغيرك.
+    // تغيير اسم المستخدم: مرة كل ٦ أشهر (المطور أي وقت)، والاسم القديم يصير متاح لغيرك.
     // { check: true } يرجع متى يقدر يغيّر بدون ما يغيّر شي
     if (pathname === '/profile/rename' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { username?: unknown; check?: unknown };
@@ -622,14 +622,16 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!current) return json({ error: 'no-username' }, 400);
       // آخر تغيير بالمللي ثانية (رقم، لأن قارئ Firestore عندنا يقرأ الأرقام والنصوص بس)
       const last = Number(profile?.usernameChangedMs ?? 0);
-      const nextAt = last ? last + RENAME_EVERY_MS : 0;
+      // حساب المطور يغيّر اسمه أي وقت (بلا حد الستة أشهر)
+      const devAcct = await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256);
+      const nextAt = last && !devAcct ? last + RENAME_EVERY_MS : 0;
       if (body.check === true) return json({ ok: true, nextAt: nextAt > Date.now() ? nextAt : 0 });
       if (nextAt > Date.now()) return json({ error: 'too-soon', nextAt }, 429);
       const raw = typeof body.username === 'string' ? body.username : '';
       const invalid = validateUsername(raw);
       if (invalid) return json({ error: invalid }, 400);
       // أسماء المطور والدعم محجوزة (تعطي صلاحيات): ما ياخذها إلا حساب مطوّر
-      if (isReservedUsername(raw, usernameKey) && !(await isUnlimited(user, env.UNLIMITED_EMAIL_SHA256))) return json({ error: 'taken' }, 409);
+      if (isReservedUsername(raw, usernameKey) && !devAcct) return json({ error: 'taken' }, 409);
       const username = cleanUsername(raw);
       if (username === current) return json({ error: 'same' }, 400);
       const oldKey = usernameKey(current), newKey = usernameKey(raw);
@@ -646,7 +648,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       } else await db.update('usernames', newKey, { username });
       const friends = await hub(user.uid).friendIds();
       for (const f of friends) await hub(f).renameFriend(user.uid, username);
-      return json({ ok: true, username, nextAt: now + RENAME_EVERY_MS });
+      return json({ ok: true, username, nextAt: devAcct ? 0 : now + RENAME_EVERY_MS });
       } finally { if (body.check !== true) await hub(user.uid).unlock('username'); }
     }
 
