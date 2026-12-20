@@ -37,6 +37,9 @@ on:
       rig_aces:
         description: أول توزيع جديد فيه هاللاعب (اسم المستخدم) يعطيه الأكات الأربع مرة وحدة بدل النشر
         default: ''
+      who_name:
+        description: للتشخيص (قراءة فقط) — مين يحمل اسم المستخدم هذا، بدل النشر
+        default: ''
       staging_only:
         description: ينشر الخادم التجريبي بس ويترك الأساسي مثل ما هو (yes)
         default: ''
@@ -48,7 +51,7 @@ concurrency: worker-deploy
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_dispatch' || (inputs.tail_minutes == '' && inputs.grant_gift == '' && inputs.rename_from == '' && inputs.rig_aces == '' && inputs.probe_seconds == '' && inputs.public_guide_on == '')
+    if: github.event_name != 'workflow_dispatch' || (inputs.tail_minutes == '' && inputs.grant_gift == '' && inputs.rename_from == '' && inputs.rig_aces == '' && inputs.probe_seconds == '' && inputs.public_guide_on == '' && inputs.who_name == '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -260,6 +263,22 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: npx --yes tsx@4.19.2 scripts/grant-everyone-gift.ts | tee -a $GITHUB_STEP_SUMMARY
+
+  who-name:
+    if: github.event_name == 'workflow_dispatch' && inputs.who_name != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix worker
+      - name: Who
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          WHO_NAME: ${{ inputs.who_name }}
+        shell: bash -eo pipefail {0}
+        run: npx -y tsx@4.19.2 scripts/who-name.ts | tee -a $GITHUB_STEP_SUMMARY
 
   rename:
     if: github.event_name == 'workflow_dispatch' && inputs.rename_from != ''
