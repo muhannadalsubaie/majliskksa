@@ -88,6 +88,8 @@ jobs:
           SHA=$(tr -d ' \n' < worker/site-public.sha)
           git fetch --depth=1 origin "$SHA"
           rm -rf worker/site && git checkout FETCH_HEAD -- worker/site
+          # الشطرنج ما نزل للناس: صفحته ما تنرفع للموقع العام
+          rm -f worker/site/howto/chess.html
           echo "public site from $SHA: $(grep -c . worker/site/guide.html) lines in guide"
       - name: Deploy
         if: inputs.staging_only != 'yes'

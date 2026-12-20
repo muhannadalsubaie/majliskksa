@@ -20,6 +20,7 @@ import {
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
+import { newOnly, oldKonkanWords } from './old-app';
 import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
@@ -803,14 +804,14 @@ export class TableRoom extends DurableObject<Env> {
   /** طاولة صديق: هل ما زال فيها، وهل هي مقفلة */
   /** الطاولة من الأشياء الجديدة (لعبة جديدة أو بطولة) اللي ما تشوفها النسخة القديمة؟ */
   private hiddenFromOld(t: TableData): boolean {
-    return !STAGING && this.env.HIDE_NEW === '1' && (NEW_KINDS.includes(kindOf(t)) || !!t.tour || !!t.tourWait);
+    return !STAGING && this.env.HIDE_NEW === '1' && newOnly(t);
   }
   /** اتصال هاللاعب بالطاولة من النسخة الجديدة من التطبيق؟ */
   private newApp(uid: string): boolean {
     return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= 2; });
   }
   /** طاولة لعبة جديدة أو بطولة: النسخة القديمة من التطبيق ما تعرف تشغّلها (دائماً، حتى بعد فتح الإخفاء) */
-  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && !STAGING && (NEW_KINDS.includes(kindOf(t)) || !!t.tour || !!t.tourWait); }
+  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && !STAGING && newOnly(t); }
 
   async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean } | null> {
     const t = await this.load();
@@ -1161,7 +1162,9 @@ export class TableRoom extends DurableObject<Env> {
    * عشان توصل بنفس ترتيبها.
    */
   private outQ = new WeakMap<WebSocket, Promise<void>>();
-  private out(ws: WebSocket, text: string) {
+  private out(ws: WebSocket, text0: string) {
+    // النسخة القديمة من التطبيق: كلام الكنكان القديم (قبل «مشروع» و«أول نزول»)
+    const text = !STAGING && this.table && kindOf(this.table) === 'konkan' && ((ws.deserializeAttachment() as { gen?: number } | null)?.gen ?? 0) < 2 ? oldKonkanWords(text0) : text0;
     const z = (ws.deserializeAttachment() as { caps?: { z?: boolean } }).caps?.z === true;
     const prev = this.outQ.get(ws);
     // رسالة صغيرة (أو تطبيق ما يدعم الضغط) وما قبلها شي ينتظر: ترسل على طول
@@ -1636,6 +1639,11 @@ export class TableRoom extends DurableObject<Env> {
         // خيارات اللعبة من صفحة المقاعد (المالك، وقبل ما تبدأ اللعبة)
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
+        // كنكان أول نزول ٧٢: جديد، والنسخة القديمة من التطبيق ما تعرفه
+        if (!STAGING && kindOf(t) === 'konkan' && msg.key === 'open' && Number(msg.value)
+          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u))) {
+          throw new Error('فيه لاعب في الطاولة يحتاج يحدّث التطبيق عشان أول نزول 72');
+        }
         const next = typeof msg.key === 'string' ? setOpt(t, msg.key, msg.value) : setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
         if (next === t) break;
         await this.save(next);

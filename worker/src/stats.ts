@@ -13,6 +13,12 @@ export async function pushTo(env: Env, uid: string, title: string, body: string,
   if (dead.length) await hub(env, uid).removePushTokens(dead).catch(() => {});
 }
 
+/** يشوف الأشياء الجديدة؟ قبل نزول التحديث (HIDE_NEW) النسخة القديمة ما يوصلها شي عن الأرقام القياسية والأبطال */
+async function seesNew(env: Env, uid: string): Promise<boolean> {
+  if (env.HIDE_NEW !== '1') return true;
+  return (await hub(env, uid).appGen().catch(() => 0)) >= 2;
+}
+
 /** نص الإعلان: «فلان كسر الرقم القياسي في البلوت: 12 فوز متتالي، وأخذ الميدالية الذهبية» */
 export const recordText = (name: string, kind: string, best: number) =>
   `${name} كسر الرقم القياسي في ${GAME_NAMES[kind as GameKind] ?? kind}: ${best} فوز متتالي، وأخذ الميدالية ${MEDAL_NAMES[3]}`;
@@ -29,8 +35,8 @@ export async function recordMatch(env: Env, kind: GameKind, entries: StatEntry[]
       if (!record) continue;
       const text = recordText(e.username, kind, stat.best);
       const online = await env.PRESENCE.get(env.PRESENCE.idFromName('global')).players().catch(() => [] as { uid: string }[]);
-      await Promise.all(online.slice(0, 1000).map((p) => hub(env, p.uid).sendEvent({ type: 'record', text, uid: e.uid, kind, best: stat.best }).catch(() => {})));
-      await pushTo(env, e.uid, 'مبروك! رقم قياسي 🥇', `كسرت الرقم القياسي في ${GAME_NAMES[kind] ?? kind}: ${stat.best} فوز متتالي، وأخذت الميدالية ${MEDAL_NAMES[3]}`, 'record');
+      await Promise.all(online.slice(0, 1000).map(async (p) => { if (await seesNew(env, p.uid)) await hub(env, p.uid).sendEvent({ type: 'record', text, uid: e.uid, kind, best: stat.best }).catch(() => {}); }));
+      if (await seesNew(env, e.uid)) await pushTo(env, e.uid, 'مبروك! رقم قياسي 🥇', `كسرت الرقم القياسي في ${GAME_NAMES[kind] ?? kind}: ${stat.best} فوز متتالي، وأخذت الميدالية ${MEDAL_NAMES[3]}`, 'record');
     } catch (err) { console.log('stats', String(err)); }
   }
 }
@@ -41,7 +47,7 @@ export async function ensureChampions(env: Env, now = Date.now()) {
   const r = await boardHub(env).finalizeChampions(month);
   if (!r.first) return r.list;
   for (const c of r.list) {
-    if (await hub(env, c.uid).addCrown(month, c.kind, c.best).catch(() => false)) {
+    if (await hub(env, c.uid).addCrown(month, c.kind, c.best).catch(() => false) && (await seesNew(env, c.uid))) {
       await pushTo(env, c.uid, 'مبروك! بطل الشهر 👑', `أنت بطل ${GAME_NAMES[c.kind as GameKind] ?? c.kind} لشهر ${monthName(month)}: ${c.best} فوز متتالي`, 'champion').catch(() => {});
     }
   }
