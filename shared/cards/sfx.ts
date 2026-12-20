@@ -5,7 +5,7 @@
 import type { CardAction, CardGameKind } from './types';
 import type { TarneebState } from './tarneeb';
 import type { TrixState } from './trix';
-import { type KonkanState, OPEN_MIN, pendingValue } from './konkan';
+import { type KonkanState, openMinOf, pendingValue } from './konkan';
 import type { ShayebState } from './shayeb';
 import type { ChessState } from './chess';
 import type { LonoState } from './lono';
@@ -73,8 +73,9 @@ function konkan(b: KonkanState | null, a: KonkanState, act: CardAction | null, s
     if (id === 'draw:stock') keys.push('c-draw');
     else if (id === 'draw:pile') keys.push('c-take');
     else if (id === 'meld') {
-      // الفتح (أول ما يكمل تنزيله الـ51 أو أكثر): صوت مشروع، وغيره التنزيل العادي
-      const opened = !b.opened[seat] && pendingValue(b) < OPEN_MIN && (a.opened[seat] || pendingValue(a) >= OPEN_MIN);
+      // الفتح (أول ما توصل مشاريعه أول نزول: ٥١ أو ٧٢ حسب اختيار صاحب الطاولة): صوت مشروع، وغيره التنزيل العادي
+      const min = openMinOf(b);
+      const opened = !b.opened[seat] && pendingValue(b) < min && (a.opened[seat] || pendingValue(a) >= min);
       keys.push(opened ? 'c-open' : 'c-meld');
     } else if (id.startsWith('pile:meld:')) keys.push('c-layoff');
     else if (id === 'undo' || id === 'return') keys.push('c-undo');

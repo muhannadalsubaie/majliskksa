@@ -19,3 +19,18 @@ describe('الكنكان: أول نزول', () => {
     expect(openMinOf(s51)).toBe(51);
   });
 });
+
+import { cardsFx } from './sfx';
+import type { KonkanState } from './konkan';
+
+describe('الكنكان: صوت الفتح حسب أول نزول', () => {
+  // ثلاث صور (٣٠) + ثلاث إكك (٣٣) = ٦٣: يفتح على ٥١، وما يفتح على ٧٢
+  const meld = (id: number, r: 'K' | 'A') => ({ id, owner: 0, kind: 'set' as const, cards: (['S', 'H', 'D'] as const).map((s, i) => ({ id: id * 10 + i, r, s })) });
+  const fx = (openMin?: number) => {
+    const base = { round: 1, opened: { 0: false }, melds: [], pending: [], hands: { 0: [] }, ...(openMin ? { openMin } : {}) } as unknown as KonkanState;
+    const after = { ...base, melds: [meld(1, 'K'), meld(2, 'A')], pending: [1, 2] } as unknown as KonkanState;
+    return cardsFx('konkan', base, after, { op: 'button', id: 'meld' }, 0)?.keys ?? [];
+  };
+  it('٥١: صوت الفتح', () => { expect(fx()).toContain('c-open'); });
+  it('٧٢: ٦٣ ما يكفي، صوت تنزيل عادي', () => { expect(fx(72)).toContain('c-meld'); expect(fx(72)).not.toContain('c-open'); });
+});
