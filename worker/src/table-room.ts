@@ -33,7 +33,7 @@ import { Firestore } from './firestore';
 import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnClock';
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
-import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
+import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markInstantAway, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
 import { absentDeadline } from '../../shared/tourTable';
 
 /**
@@ -453,7 +453,8 @@ export class TableRoom extends DurableObject<Env> {
     } as ClientMessage, true);
     const cur = this.table;
     if (!cur?.tour) return;
-    await this.save(markStarted(cur));
+    const live = (uid: string) => this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid === uid);
+    await this.save(markInstantAway(markStarted(cur), live, Date.now()));
     this.broadcast([]);
     if (first) { const stub = this.tourStub(tt.id); if (stub) this.ctx.waitUntil(stub.live(tt.match, this.ctx.id.toString()).catch(() => {})); }
   }
@@ -537,7 +538,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.save(t);
       await this.publish(t);
       await this.ctx.storage.put('emptySince', Date.now());
-      await this.ctx.storage.setAlarm(Math.min(Date.now() + this.grace(), absentDeadline(t.tour!)));
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + this.grace(), absentDeadline(t.tour!), t.tour!.nextAt ?? Infinity));
     }, 'createTour');
   }
 

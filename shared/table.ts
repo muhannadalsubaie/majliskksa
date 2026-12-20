@@ -22,10 +22,10 @@ import { type OptControl, optControls, optCounts } from './gameopts';
 /** أسماء المقاعد (للنصوص) */
 export const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? `المقعد ${i + 1}`);
 import { BOT_REPLACE_AFTER_MS, KICK_BLOCK_MS, LOBBY_LEAVE_AFTER_MS, SPECTATOR_LEAVE_AFTER_MS } from './economy';
-import { TOUR_AWAY_MS } from './tour';
+import { INSTANT_AWAY_MS, TOUR_AWAY_MS } from './tour';
 import type { TourTable } from './tourTable';
 /** مهلة حجز المقعد: البطولة ٤ دقايق (بعد ٢٠ ثانية الانقطاع القصير)، والعادي ٣ */
-export const awayMs = (t: { tour?: unknown }) => (t.tour ? TOUR_AWAY_MS - 20_000 : BOT_REPLACE_AFTER_MS);
+export const awayMs = (t: { tour?: { instant?: boolean } }) => (t.tour ? (t.tour.instant ? INSTANT_AWAY_MS : TOUR_AWAY_MS) - 20_000 : BOT_REPLACE_AFTER_MS);
 
 export interface Member { uid: string; username: string; isBot: boolean }
 

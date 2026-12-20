@@ -29,7 +29,7 @@ export { BowlingRoom } from './bowling-room';
 export { TourRoom } from './tour-room';
 import { notesFor, publicNote } from './notes';
 import { tourPublic } from './tour-room';
-import { cleanSpec, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
+import { cleanSpec, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
 import { pushTo } from './stats';
 
 /** إطارات الصورة بالترتيب، وعدد ألوان الاسم */
@@ -806,11 +806,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const play = b.play === true;
         const players = [...(play ? [{ uid: user.uid, name: username, st: 'a' as const }] : []), ...invited.map((u) => ({ uid: u, name: fname.get(u)!, st: 'p' as const }))];
         const teamsN = Math.floor(players.length / spec.teamSize);
-        if (teamsN < TOUR_MIN || teamsN > TOUR_MAX || players.length % spec.teamSize) {
+        // الفورية: يكفي مدعو واحد، والعدد لين المقاعد (والفرق تنرتّب بالقرعة، واللي بدون شريك ياخذ روبوت)
+        if (spec.instant) {
+          if (!invited.length) return json({ error: 'tour-spec', message: 'ادعُ واحد من أخوياك على الأقل' }, 400);
+          if (players.length > (spec.seats ?? 4) * spec.teamSize) return json({ error: 'tour-spec', message: `المقاعد ${spec.seats}${spec.teamSize === 2 ? ' فرق' : ' لاعبين'} بس` }, 400);
+        } else if (teamsN < TOUR_MIN || teamsN > TOUR_MAX || players.length % spec.teamSize) {
           return json({ error: 'tour-spec', message: `العدد لازم يكون من ${TOUR_MIN} إلى ${TOUR_MAX} ${spec.teamSize === 2 ? 'فرق (لاعبين زوجي)' : 'لاعبين'}` }, 400);
         }
         let teams: string[][] | undefined;
-        if (spec.teamSize === 2 && !spec.draw) {
+        if (spec.teamSize === 2 && !spec.draw && !spec.instant) {
           const all = new Set(players.map((p) => p.uid));
           const raw = (Array.isArray(b.teams) ? b.teams : []) as unknown[];
           teams = raw.filter((x): x is string[] => Array.isArray(x) && x.length === 2 && x.every((u) => typeof u === 'string' && all.has(u)));
@@ -822,7 +826,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         try {
           if (!devAuth && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
           const id = TOURS.newUniqueId();
-          const inviteBy = spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
+          const inviteBy = spec.instant ? now + INSTANT_CANCEL_MS : spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
           const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month };
           await TOURS.get(id).create(tour);
           await hub(user.uid).addTourMade(month, 1);
@@ -932,6 +936,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (r.month) await hub(user.uid).addTourMade(r.month, -1);
         return json({ ok: true });
       }
+      if (pathname === '/tours/fill') return res(await stub.fill(user.uid, String(b.mode ?? '')));
       if (pathname === '/tours/round-time') return res(await stub.roundTime(user.uid, String(b.key ?? '').slice(0, 4), Number(b.at) || 0));
       const match = typeof b.match === 'string' ? b.match.slice(0, 20) : '';
       if (pathname === '/tours/postpone') return res(await stub.postpone(user.uid, match, Number(b.at) || 0));

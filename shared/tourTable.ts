@@ -10,7 +10,7 @@ import type { GameKind, GameVariant } from './games';
 import { type Member, type TableData, newTable, seatCount, setGameOptions } from './table';
 import { setOpt } from './gameopts';
 import { matchResult } from './stats';
-import { ABSENT_AFTER_MS, TOUR_AWAY_MS } from './tour';
+import { ABSENT_AFTER_MS, TOUR_AWAY_MS, isBotUid } from './tour';
 
 export interface TourTable {
   id: string;
@@ -57,6 +57,8 @@ export interface TourTable {
   waitNext?: number;
   /** البطولة انلغت */
   cancelled?: boolean;
+  /** البطولة الفورية: تبدأ لحالها بعد العد (بدون «جاهز»)، والروبوتات لاعبين */
+  instant?: boolean;
 }
 
 export interface TourReport { win: 'a' | 'b' | 'none'; score: [number, number]; games: [number, number]; forfeit?: boolean }
@@ -72,11 +74,20 @@ export interface TourTableInfo {
   voice?: boolean; chat?: boolean; early?: boolean;
   /** خيارات اللعبة من المنظّم */
   gameOpts?: Record<string, number>;
+  instant?: boolean;
 }
 
 export const absentDeadline = (tt: TourTable) => tt.at + ABSENT_AFTER_MS;
 /** مهلة الانقطاع في البطولة (بعد ٢٠ ثانية الانقطاع القصير) */
 export const tourAwayMs = TOUR_AWAY_MS - 20_000;
+/** الفورية: اللاعبين اللي مو متصلين وقت البداية ينحسبون منقطعين (بعد دقيقتين يحل مكانهم روبوت) */
+export function markInstantAway(t: TableData, connected: (uid: string) => boolean, now: number): TableData {
+  if (!t.tour?.instant) return t;
+  const away = { ...(t.away ?? {}) };
+  let changed = false;
+  for (const m of t.seats) if (m && !m.isBot && away[m.uid] === undefined && !connected(m.uid)) { away[m.uid] = now; changed = true; }
+  return changed ? { ...t, away } : t;
+}
 
 /** الطاولة الجديدة: الطرف الأول في المقاعد الزوجية والثاني في الفردية (الشريكين متقابلين) */
 export function newTourTable(id: string, info: TourTableInfo, now: number): TableData {
@@ -86,7 +97,7 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
   const sideOf: number[] = Array.from({ length: n }, () => -1);
   const put = (seat: number, side: 0 | 1, k: number) => {
     const s = side ? info.b : info.a;
-    seats[seat] = { uid: s.uids[k], username: s.names[k], isBot: false };
+    seats[seat] = { uid: s.uids[k], username: s.names[k], isBot: isBotUid(s.uids[k]) };
     uids[seat] = s.uids[k];
     sideOf[seat] = side;
   };
@@ -116,7 +127,9 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
       id: info.tourId, match: info.matchId, tourName: info.tourName, label: info.label, sides: [info.a.name, info.b.name],
       uids, names: seats.map((m) => m?.username ?? ''), sideOf, members: info.members, ready: [], at: info.at, bestOf: info.bestOf, wins: [0, 0], score: [0, 0],
       turnLimit: info.turnLimit, pro: info.pro, watch: info.watch,
-      ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early ? { early: true, no: [] } : {}),
+      ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early && !info.instant ? { early: true, no: [] } : {}),
+      // الفورية: العد التنازلي لين الموعد وتبدأ لحالها
+      ...(info.instant ? { instant: true, nextAt: Math.max(info.at, now + 3000) } : {}),
     },
   };
 }
@@ -125,17 +138,19 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
 export function allReady(t: TableData): boolean {
   const tt = t.tour;
   if (!tt) return false;
-  const want = tt.uids.filter(Boolean);
+  const want = tt.uids.filter((u) => u && !isBotUid(u));
   return want.every((u) => tt.ready.includes(u) && t.seats.some((m) => m?.uid === u && !m.isBot));
 }
 
 /** بعد ما تبدأ المباراة: طرف كل مقعد (بعض الألعاب ترتب المقاعد) */
 export function markStarted(t: TableData): TableData {
   const tt = t.tour!;
-  const seatUid = t.seats.map((m, i) => (m && !m.isBot ? m.uid : tt.seatUid?.[i] ?? ''));
+  // روبوت البطولة الفورية لاعب أصلي (مو بديل عن أحد)
+  const own = (m: Member | null): m is Member => !!m && (!m.isBot || tt.uids.includes(m.uid));
+  const seatUid = t.seats.map((m, i) => (own(m) ? m.uid : tt.seatUid?.[i] ?? ''));
   const sideFor = (u: string) => { const k = tt.uids.indexOf(u); return k >= 0 ? tt.sideOf[k] : -1; };
   // المباراة الثانية والثالثة: المقعد اللي فيه روبوت يبقى على طرفه من قبل
-  const seatSide = t.seats.map((m, i) => (m && !m.isBot ? sideFor(m.uid) : tt.seatSide?.[i] ?? -1));
+  const seatSide = t.seats.map((m, i) => (own(m) ? sideFor(m.uid) : tt.seatSide?.[i] ?? -1));
   return { ...t, tour: { ...tt, started: true, nextAt: undefined, seatSide, seatUid } };
 }
 
@@ -187,7 +202,7 @@ export function tourOnSave(prev: TableData | undefined | null, t: TableData, now
 /** انتهت مهلة الحضور وما بدأت: الطرف اللي كل لاعبينه جاهزين يفوز، والطرفين ناقصين خسارة للاثنين */
 export function tourDeadline(t: TableData, now: number): { table: TableData; report: TourReport; events: string[] } | null {
   const tt = t.tour;
-  if (!tt || tt.started || tt.done || tt.wins[0] + tt.wins[1] > 0 || now < absentDeadline(tt)) return null;
+  if (!tt || tt.instant || tt.started || tt.done || tt.wins[0] + tt.wins[1] > 0 || now < absentDeadline(tt)) return null;
   const complete = [0, 1].map((k) => tt.uids.every((u, i) => tt.sideOf[i] !== k || !u || tt.ready.includes(u)));
   const win: TourReport['win'] = complete[0] && !complete[1] ? 'a' : complete[1] && !complete[0] ? 'b' : 'none';
   const text = win === 'none' ? 'انتهت مهلة الحضور: الطرفين ما اكتملوا، خسارة للاثنين' : `انتهت مهلة الحضور: فاز ${tt.sides[win === 'a' ? 0 : 1]} بالغياب`;
@@ -241,7 +256,7 @@ export function tourView(t: TableData, uid: string, watchers: number) {
     bestOf: tt.bestOf, wins: tt.wins, started: !!tt.started, done: !!tt.done, nextAt: tt.nextAt ?? null,
     watchers, player: tt.uids.includes(uid),
     voice: !!tt.voice, chat: !!tt.chat, early: !!tt.early && !tt.started && tt.wins[0] + tt.wins[1] === 0, no: tt.no ?? [],
-    waitNext: tt.done ? tt.waitNext ?? null : null, cancelled: !!tt.cancelled,
+    waitNext: tt.done ? tt.waitNext ?? null : null, cancelled: !!tt.cancelled, instant: !!tt.instant,
   };
 }
 

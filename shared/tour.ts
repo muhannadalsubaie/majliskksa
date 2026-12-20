@@ -35,6 +35,22 @@ export const ABSENT_AFTER_MS = 5 * 60_000;
 /** الانقطاع أثناء المباراة: ٤ دقايق انتظار ثم روبوت */
 export const TOUR_AWAY_MS = 4 * 60_000;
 const RIYADH_MS = 3 * 3600_000;
+
+// ───── البطولة الشخصية الفورية: بدون مواعيد، أول ما يكتمل العدد تبدأ وتمشي من مباراة لمباراة ─────
+/** أول جولة تبدأ بعد ١٠ ثواني، وكل مباراة بعدها بعد ٥ ثواني من فتح طاولتها */
+export const INSTANT_START_MS = 10_000;
+export const INSTANT_NEXT_MS = 5_000;
+/** المنقطع (أو اللي ما دخل) ينتظرونه دقيقتين وبعدها يكمل عنه روبوت */
+export const INSTANT_AWAY_MS = 2 * 60_000;
+/** ما اكتمل العدد: بعد ٥ دقايق تطلع للمنظم الخيارات (روبوتات، قرعة، إلغاء)، وبعد ١٥ دقيقة تنلغي لحالها */
+export const INSTANT_FILL_MS = 5 * 60_000;
+export const INSTANT_CANCEL_MS = 15 * 60_000;
+export const INSTANT_SEATS = [4, 8, 16] as const;
+/** الروبوتات في البطولة: «bot:رقم» (ما لهم حساب ولا كأس) */
+export const isBotUid = (u: string) => u.startsWith('bot:');
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const arNum = (n: number) => String(n).replace(/\d/g, (d) => AR_DIGITS[+d]);
+export const botName = (u: string) => `روبوت ${arNum(Number(u.slice(4)) || 1)}`;
 const DAY = 86_400_000;
 
 export interface TourSpec {
@@ -72,6 +88,9 @@ export interface TourSpec {
   roundAt?: Record<string, number>;
   /** خيارات اللعبة (الهدف، الدخول، الأرواح…): نفس خيارات صفحة المقاعد، تنطبق على كل طاولات البطولة */
   gameOpts?: Record<string, number>;
+  /** البطولة الفورية (الشخصية): بدون مواعيد، وعدد الأماكن ٤ أو ٨ أو ١٦ */
+  instant?: boolean;
+  seats?: number;
 }
 
 /** خيارات كل لعبة في البطولة: [المفتاح، أقل، أكثر، الخطوة، الافتراضي] */
@@ -164,6 +183,8 @@ export interface Tour {
   teamReqs?: { from: string; fromName: string; to: string; toName: string; at: number }[];
   /** المشاركين اللي تأجلت لهم مباراة (كل طرف يأجل مباراة وحدة بس في البطولة كلها) */
   postUsed?: string[];
+  /** الفورية: المنظم اختار يكمل الأماكن الناقصة بروبوتات */
+  bots?: boolean;
 }
 
 export type Rng = () => number;
@@ -191,12 +212,16 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   if (teamSize === 2 && !k.teams) return 'هذي اللعبة فردي بس';
   if (teamSize === 1 && !k.solo) return 'هذي اللعبة فرق بس';
   const format = (['league', 'knockout', 'groups'] as const).includes(raw.format as TourFormat) ? raw.format as TourFormat : 'knockout';
+  const instant = raw.instant === true;
+  const seats = instant ? (INSTANT_SEATS as readonly number[]).includes(raw.seats as number) ? raw.seats as number : 0 : 0;
+  if (instant && !seats) return 'اختر عدد الأماكن: ٤ أو ٨ أو ١٦';
+  if (instant && format === 'league' && seats > 8) return 'الدوري لـ٤ أو ٨ بس، والـ١٦ خروج المغلوب أو مجموعات';
   const bestOf = raw.bestOf === 3 ? 3 : 1;
   const finalBestOf = raw.finalBestOf === 3 ? 3 : bestOf;
   const turnLimit = kind === 'chess' ? clampInt(raw.turnLimit, 1, 60, 10) : [0, 10, 15, 20, 30].includes(raw.turnLimit as number) ? raw.turnLimit as number : 0;
   const p = (raw.pro ?? {}) as Record<string, unknown>;
   const pro = { manualProjects: p.manualProjects === true, qaid: p.qaid === true, sawa: p.sawa !== false, autoLast: p.autoLast !== false };
-  let startAt = typeof raw.startAt === 'number' && Number.isFinite(raw.startAt) ? raw.startAt : 0;
+  let startAt = !instant && typeof raw.startAt === 'number' && Number.isFinite(raw.startAt) ? raw.startAt : 0;
   if (startAt && startAt < now + 10 * 60_000) return 'موعد البداية لازم يكون بعد ١٠ دقايق على الأقل';
   if (startAt > now + 30 * DAY) return 'موعد البداية بعيد (أكثر من شهر)';
   if (startAt < 0) startAt = 0;
@@ -207,7 +232,7 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   if ((dayTo - dayFrom) * 60 < slotMins) return 'ساعات اللعب أقل من وقت المباراة';
   // مواعيد الجولات اللي حددها المنظّم (اختياري)
   const roundAt: Record<string, number> = {};
-  if (raw.roundAt && typeof raw.roundAt === 'object') {
+  if (!instant && raw.roundAt && typeof raw.roundAt === 'object') {
     for (const [k, v] of Object.entries(raw.roundAt as Record<string, unknown>).slice(0, 40)) {
       if (!/^[KLG]\d{1,2}$/.test(k) || typeof v !== 'number' || !Number.isFinite(v)) continue;
       if (v < now + 10 * 60_000) return 'موعد الجولة لازم يكون بعد ١٠ دقايق على الأقل';
@@ -217,7 +242,8 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   }
   return {
     name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
-    pro, startAt, dayFrom, dayTo, slotMins, postpone: raw.postpone === true, watch: 'all', draw: raw.draw === true,
+    pro, startAt, dayFrom: instant ? 0 : dayFrom, dayTo: instant ? 24 : dayTo, slotMins: instant ? 20 : slotMins, postpone: !instant && raw.postpone === true, watch: 'all', draw: raw.draw === true,
+    ...(instant ? { instant: true, seats } : {}),
     voice: raw.voice === true, chat: raw.chat === true, ...(Object.keys(roundAt).length ? { roundAt } : {}),
     ...(cleanGameOpts(kind, raw.gameOpts) ? { gameOpts: cleanGameOpts(kind, raw.gameOpts) } : {}),
   };
@@ -319,7 +345,9 @@ export const groupCount = (n: number) => (n <= 5 ? 1 : Math.ceil(n / 4));
 /** يبني المشاركين من اللي وافقوا (والقرعة)، ويرتب الجدول كامل بالمواعيد */
 export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   const ok = new Set(t.players.filter((p) => p.st === 'a').map((p) => p.uid));
-  const name = (u: string) => t.players.find((p) => p.uid === u)?.name ?? '؟';
+  const name = (u: string) => (isBotUid(u) ? botName(u) : t.players.find((p) => p.uid === u)?.name ?? '؟');
+  let botN = 0;
+  const bot = () => `bot:${++botN}`;
   let teams: string[][];
   if (t.spec.teamSize === 1) teams = t.players.filter((p) => ok.has(p.uid)).map((p) => [p.uid]);
   else {
@@ -328,13 +356,17 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
     const taken = new Set(teams.flat());
     const pool = shuffle(t.players.filter((p) => ok.has(p.uid) && !taken.has(p.uid)).map((p) => p.uid), rng);
     for (let i = 0; i + 1 < pool.length; i += 2) teams.push([pool[i], pool[i + 1]]);
+    // الفورية: اللي بقى بدون شريك يكمل معه روبوت
+    if (t.spec.instant && pool.length % 2) teams.push([pool[pool.length - 1], bot()]);
   }
-  teams = teams.slice(0, t.open?.max ?? TOUR_MAX);
+  // الفورية: المنظم اختار يكمل الأماكن الناقصة بروبوتات
+  if (t.spec.instant && t.bots) while (teams.length < (t.spec.seats ?? 4)) teams.push(Array.from({ length: t.spec.teamSize }, bot));
+  teams = teams.slice(0, t.open?.max ?? t.spec.seats ?? TOUR_MAX);
   if (teams.length < 2) return { ...t, phase: 'cancel', entrants: [], matches: [] };
   const entrants: TourEntrant[] = teams.map((uids, i) => ({ id: `e${i}`, uids, names: uids.map(name), name: uids.map(name).join(' و') }));
   const ids = shuffle(entrants.map((e) => e.id), rng);
   const sp = t.spec;
-  const start = sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
+  const start = sp.instant ? now + INSTANT_START_MS : sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
   let matches: TourMatch[] = [];
   let groups: string[][] | undefined;
   if (sp.format === 'league' || ids.length < 3) {
@@ -361,13 +393,14 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   }
   // المواعيد: كل جولة في وقتها، والجولات بالترتيب
   const rounds = Math.max(0, ...matches.map((m) => m.round)) + 1;
-  const times = slotTimes(sp, start, rounds);
+  // الفورية: كل المباريات «الحين»، وكل وحدة تنفتح أول ما ينعرف طرفينها ويفضون
+  const times = sp.instant ? Array.from({ length: rounds }, () => start) : slotTimes(sp, start, rounds);
   // مواعيد المنظّم للجولات: تغلب التلقائي، والجولات اللي بعدها ما تصير قبلها
   const lastK = Math.max(-1, ...matches.filter((m) => m.stage === 'K').map((m) => m.round));
   const keyOf = (m: TourMatch) => (m.stage === 'K' ? `K${lastK - m.round}` : `${m.stage}${m.round}`);
   const fixed: Record<number, number> = {};
   for (const m of matches) { const v = sp.roundAt?.[keyOf(m)]; if (v) fixed[m.round] = v; }
-  for (let r = 0; r < rounds; r++) {
+  for (let r = 0; r < rounds && !sp.instant; r++) {
     if (fixed[r]) times[r] = fixed[r];
     else if (r > 0 && times[r] <= times[r - 1]) times[r] = alignSlot(sp, times[r - 1] + sp.slotMins * 60_000);
   }
@@ -463,11 +496,26 @@ export function recordTourResult(t: Tour, matchId: string, r: { win: 'a' | 'b' |
 }
 
 /** المباريات اللي جا وقت فتح طاولتها (الطرفين معروفين، وباقي ٥ دقايق أو أقل) */
-export const dueMatches = (t: Tour, now: number) => t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS);
+export const dueMatches = (t: Tour, now: number) => {
+  const due = t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS);
+  if (!t.spec.instant) return due;
+  // الفورية (الدوري والمجموعات): مباراتك تنفتح أول ما تفضى أنت وخصمك (كل واحد مباراة وحدة بالمرة)
+  const busy = new Set(t.matches.filter((m) => m.st === 'open' || m.st === 'live').flatMap((m) => [m.a, m.b]));
+  return due.filter((m) => {
+    if (busy.has(m.a) || busy.has(m.b)) return false;
+    busy.add(m.a); busy.add(m.b);
+    return true;
+  });
+};
+/** الفورية: كم مشارك (أو فريق) وافق للحين */
+export const instantCount = (t: Tour) => Math.floor(t.players.filter((p) => p.st === 'a').length / t.spec.teamSize);
+/** أقل عدد عشان تبدأ بالقرعة أو بالموجودين: ٤ في الفردي، وفريقين في الفرق */
+export const instantMin = (t: Tour) => (t.spec.teamSize === 2 ? 2 : 4);
 
 /** البداية بدري: لو الطرفين انعرفوا وموعدهم في نفس اليوم خلال ٣ ساعات، تنفتح طاولتهم على طول (يبدون لو ضغطوا كلهم «جاهز») */
 export const EARLY_MS = 3 * 3600_000;
 export function earlyMatches(t: Tour, now: number): TourMatch[] {
+  if (t.spec.instant) return []; // الفورية تمشي على dueMatches بس
   const busy = new Set(t.matches.filter((m) => m.st === 'open' || m.st === 'live').flatMap((m) => [m.a, m.b]));
   // بس للي لعبوا قبل (خلصوا مباراة): أول مباراة لكل واحد تنفتح في موعدها
   const played = new Set(t.matches.filter((m) => m.st === 'done' && !m.bye).flatMap((m) => [m.a, m.b]));
