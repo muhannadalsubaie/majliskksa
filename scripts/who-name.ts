@@ -41,4 +41,11 @@ for (const u of uids) {
   console.log(`- الدخول بـ: ${prov}${acc?.disabled ? ' (موقوف)' : ''}`);
   console.log(`- إنشاء الحساب: ${when(acc?.createdAt)} · آخر دخول: ${when(acc?.lastLoginAt)} · آخر نشاط: ${when(acc?.lastRefreshAt)}`);
   console.log(`- آخر تغيير اسم: ${when(p?.usernameChangedMs)}`);
+  // وش الأسماء المحجوزة باسم هالحساب (وتاريخ حجزها)
+  const q = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runQuery`, {
+    method: 'POST', headers: H,
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'usernames' }], where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: u } } }, limit: 10 } }),
+  });
+  const held = ((await q.json()) as { document?: { name: string; createTime?: string; fields?: { username?: { stringValue?: string } } } }[]).filter((x) => x.document);
+  console.log(`- الأسماء المحجوزة له: ${held.map((x) => `${x.document!.fields?.username?.stringValue ?? decodeURIComponent(x.document!.name.split('/').pop()!)} (${when(x.document!.createTime)})`).join('، ') || 'ولا اسم'}`);
 }
