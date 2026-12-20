@@ -440,6 +440,9 @@ export class UserHub extends DurableObject<Env> {
   /** آخر مرة فتح صفحة التنبيهات (اللي بعدها جديد) */
   async notesSeen(): Promise<number> { return (await this.ctx.storage.get<number>('notesSeen')) ?? 0; }
   async markNotesSeen(at: number): Promise<void> { await this.ctx.storage.put('notesSeen', at); }
+  /** آخر نسخة تطبيق اتصل منها (0 = القديمة) */
+  async appGen(): Promise<number> { return (await this.ctx.storage.get<number>('gen')) ?? 0; }
+
   async pushInvite(invite: TableInvite): Promise<void> {
     // دعوة طاولة من صديق (مو مقعد بطولة): تنحفظ في التنبيهات بعد
     if (invite.code) void this.addNote({ kind: 'table', text: `${invite.fromName} دعاك لطاولة${invite.game ? ` ${invite.game}` : ''}` }).catch(() => {});
@@ -818,6 +821,9 @@ export class UserHub extends DurableObject<Env> {
       }
     }
     const counts = new URL(request.url).searchParams.get('counts') === '1';
+    // نسخة التطبيق (الجديدة ترسل gen=2): الدعوات للأشياء الجديدة ما توصل للنسخة القديمة
+    const gen = Number(new URL(request.url).searchParams.get('gen') ?? 0) || 0;
+    await this.ctx.storage.put('gen', gen);
     pair[1].serializeAttachment({ at: Date.now(), uid, device, ...(counts ? { counts: true } : {}) });
     // عدد المتصلين في التطبيق كله: كل نسخ التطبيق تتصل هنا (حتى القديمة اللي ما تعرف غرفة المتصلين)
     // (المخفي ما ينحسب: الباقة الاحترافية)

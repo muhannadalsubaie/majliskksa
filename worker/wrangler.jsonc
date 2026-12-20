@@ -20,14 +20,17 @@
       { "name": "TABLES", "class_name": "TableRoom" },
       { "name": "HUBS", "class_name": "UserHub" },
       { "name": "VOICES", "class_name": "VoiceRoom" },
-      { "name": "PRESENCE", "class_name": "Presence" }
+      { "name": "PRESENCE", "class_name": "Presence" },
+      // البطولات (للنسخة الجديدة من التطبيق بس لين ينزل التحديث)
+      { "name": "TOURS", "class_name": "TourRoom" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["TableRoom"] },
     { "tag": "v2", "new_sqlite_classes": ["UserHub"] },
     { "tag": "v3", "new_sqlite_classes": ["VoiceRoom"] },
-    { "tag": "v4", "new_sqlite_classes": ["Presence"] }
+    { "tag": "v4", "new_sqlite_classes": ["Presence"] },
+    { "tag": "v5", "new_sqlite_classes": ["TourRoom"] }
   ],
   "vars": {
     "FIREBASE_PROJECT_ID": "majlisk-87eef",
@@ -42,7 +45,9 @@
     // المحادثة الصوتية: معرّف تطبيق Cloudflare Realtime (ليس سرياً)
     "REALTIME_APP_ID": "b9dc7cb41b0be4a33dfb022a20110f94",
     // الخادم التجريبي السري: أسماء المستخدمين اللي يطلع لهم زر التحويل (مفصولة بفاصلة). فاضي = ولا أحد
-    "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور"
+    "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور,مهند",
+    // "1" = الأشياء الجديدة (ألعاب جديدة وبطولات) مخفية عن النسخة القديمة من التطبيق. يصير "0" يوم ما تنشر التحديث للناس
+    "HIDE_NEW": "1"
   },
   // الخادم التجريبي السري (worker/src/staging.ts): عامل منفصل majlisk-api-staging بنفس الكود وحسابات Firebase.
   // طاولاته ومتصلينه وأصدقاؤه منفصلة تماماً، والقاعدة المشتركة قراءة بس (إلا stg_tables)، والعملات والإشعارات مقفلة.
@@ -80,7 +85,7 @@
       ],
       "vars": {
         "STAGING": "1",
-        "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور",
+        "STAGING_USERS": "البرجوازي,ياسر,محمد,خالد,يوسف,المطور,مهند",
         "FIREBASE_PROJECT_ID": "majlisk-87eef",
         "ADS_TEST_REWARDS": "0",
         "ALLOW_SANDBOX_PURCHASES": "0",

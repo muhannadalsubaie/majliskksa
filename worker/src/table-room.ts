@@ -20,7 +20,7 @@ import {
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
-import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
 import { LudoError } from '../../shared/ludo/engine';
@@ -379,9 +379,12 @@ export class TableRoom extends DurableObject<Env> {
     try {
       // الطاولة الثابتة مخفية عن قائمة الانضمام: تنحفظ في مجموعة ما يقراها العميل، والخادم يعطيها لصاحبها واللي اختارهم بس
       // طاولة البطولة اللي تفرجها للمشاركين بس: ما تطلع في القائمة العامة (يوصلونها من صفحة البطولة)
-      if (t.tour?.watch === 'players' || t.tourWait) { await this.db().remove('tables', t.id).catch(() => {}); return; }
-      const coll = t.pinned ? 'pinnedTables' : 'tables';
-      if (t.pinned) await this.db().remove('tables', t.id).catch(() => {});
+      if (t.tour?.watch === 'players' || t.tourWait) { await this.db().remove('tables', t.id).catch(() => {}); await this.db().remove('newTables', t.id).catch(() => {}); return; }
+      // الجديد (ألعاب جديدة وطاولات البطولات) مخفي عن النسخة القديمة لين ينزل التحديث: مجموعة ما يقراها العميل، والخادم يعطيها للنسخة الجديدة
+      const hide = this.hiddenFromOld(t);
+      const coll = t.pinned ? 'pinnedTables' : hide ? 'newTables' : 'tables';
+      if (coll !== 'tables') await this.db().remove('tables', t.id).catch(() => {});
+      if (coll !== 'newTables' && !STAGING) await this.db().remove('newTables', t.id).catch(() => {});
       await this.db().set(coll, t.id, {
         ...(t.pinned ? { owner: t.pinned.owner, viewers: JSON.stringify(t.pinned.viewers ?? []) } : {}),
         ownerName: memberName(t, t.ownerUid) ?? t.seats.find((m) => m && !m.isBot)?.username ?? '',
@@ -798,12 +801,22 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** طاولة صديق: هل ما زال فيها، وهل هي مقفلة */
-  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant } | null> {
+  /** الطاولة من الأشياء الجديدة (لعبة جديدة أو بطولة) اللي ما تشوفها النسخة القديمة؟ */
+  private hiddenFromOld(t: TableData): boolean {
+    return !STAGING && this.env.HIDE_NEW === '1' && (NEW_KINDS.includes(kindOf(t)) || !!t.tour || !!t.tourWait);
+  }
+  /** اتصال هاللاعب بالطاولة من النسخة الجديدة من التطبيق؟ */
+  private newApp(uid: string): boolean {
+    return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= 2; });
+  }
+  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && this.hiddenFromOld(t); }
+
+  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean } | null> {
     const t = await this.load();
     if (!t || !(seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid))) return null;
     // الطاولة الثابتة مخفية: ما نكشف إنه فيها إلا لصاحبها واللي يقدرون يشوفونها
     if (t.pinned && viewer && viewer !== t.pinned.owner && !(t.pinned.viewers ?? []).includes(viewer) && !inTable(t, viewer)) return null;
-    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic' };
+    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { isNew: true } : {}) };
   }
 
   /** اسم لعبة الطاولة (لنص إشعار الدعوة) */
@@ -1018,7 +1031,7 @@ export class TableRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     const ua = request.headers.get('User-Agent') ?? '';
     const plat = /okhttp|android/i.test(ua) ? 'أندرويد' : /cfnetwork|darwin|iphone|ios/i.test(ua) ? 'آيفون' : 'آخر';
-    pair[1].serializeAttachment({ uid, plat, at: Date.now() });
+    pair[1].serializeAttachment({ uid, plat, at: Date.now(), gen: Number(new URL(request.url).searchParams.get('gen') ?? 0) || 0 });
     // مركز اللاعب يعرف طاولته الحالية (حظر المطوّر يوصل لها على طول، مهما كانت طريقة دخوله)
     this.ctx.waitUntil(this.env.HUBS.get(this.env.HUBS.idFromName(uid)).setTable(this.ctx.id.toString()).catch(() => {}));
     const t = await this.load();
@@ -1609,7 +1622,7 @@ export class TableRoom extends DurableObject<Env> {
         // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
         if (BETA_KINDS.includes(kind) && !isBetaUser(this.env.BETA_GAME_USERS, memberName(t, uid) ?? '')) throw new Error('bad-request');
         // البولينج: الخادم التجريبي بس
-        if (STAGING_KINDS.includes(kind) && (!STAGING || !this.env.BOWLING)) throw new Error('bad-request');
+        if (STAGING_KINDS.includes(kind) && (stagingOnly(kind) ? !STAGING || !this.env.BOWLING : !STAGING && !this.newApp(uid))) throw new Error('bad-request');
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
         await this.abortBowling(t);

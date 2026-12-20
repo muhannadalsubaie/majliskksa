@@ -80,6 +80,15 @@ jobs:
             if [ "$OK" = "true" ]; then echo "registered subdomain: $NAME"; exit 0; fi
           done
           echo "could not register a workers.dev subdomain" && exit 1
+      # الموقع العام (الدليل وكيفية اللعب) يبقى على نسخته القديمة لين ينزل التحديث: worker/site-public.sha فيه رقم النسخة.
+      # يوم النشر للناس: احذف الملف (ويصير HIDE_NEW = "0")
+      - name: Keep the public site on its released version
+        if: inputs.staging_only != 'yes' && hashFiles('worker/site-public.sha') != ''
+        run: |
+          SHA=$(tr -d ' \n' < worker/site-public.sha)
+          git fetch --depth=1 origin "$SHA"
+          rm -rf worker/site && git checkout FETCH_HEAD -- worker/site
+          echo "public site from $SHA: $(grep -c . worker/site/guide.html) lines in guide"
       - name: Deploy
         if: inputs.staging_only != 'yes'
         uses: cloudflare/wrangler-action@v3
@@ -124,6 +133,8 @@ jobs:
         run: |
           if [ -z "$APPSTORE_IAP_KEY" ]; then echo "App Store purchase key not set yet"; exit 0; fi
           for n in APPSTORE_IAP_KEY APPSTORE_IAP_KEY_ID APPSTORE_IAP_ISSUER_ID; do printf '%s' "${!n}" | npx wrangler secret put $n; done
+      - name: Staging gets this branch's site
+        run: rm -rf worker/site && git checkout HEAD -- worker/site
       # الخادم التجريبي السري (majlisk-api-staging): نفس الكود، منعزل عن الناس (worker/src/staging.ts)
       - name: Deploy staging (secret test server)
         uses: cloudflare/wrangler-action@v3

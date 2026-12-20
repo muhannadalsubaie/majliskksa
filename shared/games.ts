@@ -27,6 +27,13 @@ export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'bowling' | C
  * اللعب نفسه (الرميات) في غرفة البولينج (worker/src/bowling-room.ts)، والطاولة تحفظ بس رقم المباراة والنتيجة.
  */
 export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'farkle', 'scopa'];
+/**
+ * الألعاب الجديدة اللي تنزل مع التحديث الجاي: في الخادم العام تشتغل بس للنسخة الجديدة من التطبيق
+ * (النسخة القديمة ما تعرفها ولا تشوف طاولاتها)، والبولينج والشطرنج يبقون للتجريبي
+ */
+export const NEW_KINDS: GameKind[] = ['lono', 'n99', 'farkle', 'scopa'];
+/** يحتاج الخادم التجريبي؟ (ألعاب التجريبي ما عدا الجديدة) */
+export const stagingOnly = (k: GameKind): boolean => STAGING_KINDS.includes(k) && !NEW_KINDS.includes(k);
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */

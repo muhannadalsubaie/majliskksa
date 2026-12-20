@@ -6,7 +6,7 @@ import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '.
 import { hasBadWord } from '../../shared/badwords';
 import { dayOfMonth, medalOf, monthKey, prevMonthKey } from '../../shared/stats';
 import { ensureChampions, monthName } from './stats';
-import { type GameKind, type GameVariant, BETA_KINDS, STAGING_KINDS, GAME_NAMES, VARIANTS } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
@@ -58,11 +58,13 @@ export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     configureStaging(env);
     const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-    const ids = await db.listIds('tables');
-    for (const id of ids) {
-      if (!/^[0-9a-f]{64}$/.test(id)) { await db.remove('tables', id); continue; }
-      const alive = await env.TABLES.get(env.TABLES.idFromString(id)).checkAlive().catch(() => false);
-      if (!alive) await db.remove('tables', id);
+    for (const coll of STAGING ? ['tables'] : ['tables', 'newTables']) {
+      const ids = await db.listIds(coll);
+      for (const id of ids) {
+        if (!/^[0-9a-f]{64}$/.test(id)) { await db.remove(coll, id); continue; }
+        const alive = await env.TABLES.get(env.TABLES.idFromString(id)).checkAlive().catch(() => false);
+        if (!alive) await db.remove(coll, id);
+      }
     }
   },
 
@@ -359,6 +361,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     }
 
     const user = await verifyUser(request, env.FIREBASE_PROJECT_ID, devAuth);
+    // النسخة الجديدة من التطبيق ترسل X-App-Gen: 2 (القديمة ما ترسل شي)
+    const newApp = Number(request.headers.get('X-App-Gen') ?? 0) >= 2;
     if (!user) return json({ error: 'unauthenticated' }, 401);
     if (await stagingDenied(user.uid)) return json({ error: 'staging' }, 403);
     const hub = (uid: string) => env.HUBS.get(env.HUBS.idFromName(uid));
@@ -385,7 +389,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({
         betaGames: isBetaUser(env.BETA_GAME_USERS, uname) ? BETA_KINDS : [],
         // ألعاب الخادم التجريبي (تطلع بس لما يكون التطبيق متصل فيه)
-        stagingGames: STAGING ? STAGING_KINDS : [],
+        // والألعاب الجديدة في الخادم العام: للنسخة الجديدة من التطبيق بس
+        stagingGames: STAGING ? STAGING_KINDS : newApp ? NEW_KINDS : [],
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
@@ -411,7 +416,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
       if (BETA_KINDS.includes(kind) && !isBetaUser(env.BETA_GAME_USERS, username)) return json({ error: 'bad-request' }, 400);
       // ألعاب الخادم التجريبي (البولينج): ما تنشأ في الخادم العام أبداً
-      if (STAGING_KINDS.includes(kind) && !STAGING) return json({ error: 'bad-request' }, 400);
+      if (STAGING_KINDS.includes(kind) && !STAGING && (stagingOnly(kind) || !newApp)) return json({ error: 'bad-request' }, 400);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       // طاولة ثابتة بكلمة مرور: للمشترك في الباقة الاحترافية بس (طاولة وحدة لكل مشترك)
       const password = typeof body.password === 'string' ? body.password.trim() : '';
@@ -550,6 +555,13 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         }
         const { owner: _o, viewers: _v, ...pub } = d as Record<string, unknown>; void _o; void _v;
         out.push({ id, ...pub, locked: true });
+      }
+      // الأشياء الجديدة (ألعاب جديدة وطاولات البطولات) قبل نزول التحديث: للنسخة الجديدة بس
+      if (newApp && !STAGING) {
+        for (const id of (await db.listIds('newTables').catch(() => [] as string[])).filter((x) => /^[0-9a-f]{64}$/.test(x)).slice(0, 60)) {
+          const d = await db.getFull('newTables', id).catch(() => null);
+          if (d) out.push({ id, ...d });
+        }
       }
       return json({ tables: out });
     }
@@ -782,9 +794,9 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({ trophies: await hub(uid).trophies() });
     }
 
-    // ───── البطولات (الخادم التجريبي بس) ─────
+    // ───── البطولات (في الخادم العام: للنسخة الجديدة من التطبيق بس) ─────
     if (pathname.startsWith('/tours/') && request.method === 'POST') {
-      if (!STAGING || !env.TOURS) return json({ error: 'not-found' }, 404);
+      if (!env.TOURS || (!STAGING && !newApp)) return json({ error: 'not-found' }, 404);
       const TOURS = env.TOURS;
       const b = await body();
       const tourStub = (id: string) => TOURS.get(TOURS.idFromString(id));
@@ -810,6 +822,12 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const friends = (await hub(user.uid).getState()).friends;
         const fname = new Map(friends.map((f) => [f.uid, f.username]));
         const invited = [...new Set((Array.isArray(b.invite) ? b.invite : []).filter((x): x is string => typeof x === 'string' && fname.has(x)))];
+        // البطولات من الأشياء الجديدة: اللي نسخته قديمة يحتاج يحدّث أول
+        if (!STAGING && env.HIDE_NEW === '1') {
+          const old: string[] = [];
+          for (const u of invited) if ((await hub(u).appGen()) < 2) old.push(fname.get(u) ?? '');
+          if (old.length) return json({ error: 'tour-spec', message: `يحتاجون يحدّثون التطبيق: ${old.join('، ')}` }, 400);
+        }
         const play = b.play === true;
         const players = [...(play ? [{ uid: user.uid, name: username, st: 'a' as const }] : []), ...invited.map((u) => ({ uid: u, name: fname.get(u)!, st: 'p' as const }))];
         const teamsN = Math.floor(players.length / spec.teamSize);
@@ -849,6 +867,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // البطولة العامة (المطور بس): التسجيل مفتوح للكل لين موعد يحدده، لين ٦٤ فريق، وإشعار لكل المستخدمين
       if (pathname === '/tours/create-open') {
         if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+        // البطولة العامة توصل إشعار للكل: مقفلة لين ينزل التحديث
+        if (!STAGING && env.HIDE_NEW === '1') return json({ error: 'tour-spec', message: 'البطولة العامة تنفتح بعد نزول التحديث للناس' }, 400);
         const username = await usernameOf(user.uid);
         const now = Date.now();
         const spec = cleanSpec({ ...((b.spec ?? {}) as Record<string, unknown>), draw: false }, now);
@@ -989,7 +1009,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
-        return { ...f, online, ...(t ? { tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
+        return { ...f, online, ...(t && (newApp || !t.isNew) ? { tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
       }));
       return json({ ...state, friends });
     }
@@ -1004,7 +1024,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (i >= 300) return base;
         const tableId = await hub(p.uid).currentTable().catch(() => null);
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid, user.uid).catch(() => null) : null;
-        return t ? { ...base, tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
+        return t && (newApp || !t.isNew) ? { ...base, tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
       return json({ count: all.length, players });
@@ -1106,6 +1126,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const tokens = await hub(friend).pushTokens();
       if (!online && !tokens.length) return json({ error: 'offline' }, 400);
       const tableId = inviteFriendMatch[1];
+      // طاولة لعبة جديدة: النسخة القديمة ما تعرفها، فصاحبها لازم يحدّث أول
+      if (await env.TABLES.get(env.TABLES.idFromString(tableId)).isNewTable().catch(() => false) && (await hub(friend).appGen()) < 2) return json({ error: 'needs-update', message: 'صديقك يحتاج يحدّث التطبيق' }, 400);
       // دعوة لنفس الشخص مرة وحدة كل ١٠ دقائق (مدة صلاحية الدعوة)
       const wait = await hub(user.uid).inviteCooldown(friend, false);
       if (wait > 0) return json({ error: 'invite-wait', minutes: Math.ceil(wait / 60) }, 429);
