@@ -91,6 +91,8 @@ export interface TourSpec {
   /** البطولة الفورية (الشخصية): بدون مواعيد، وعدد الأماكن ٤ أو ٨ أو ١٦ */
   instant?: boolean;
   seats?: number;
+  /** الفورية (فرق): كل لاعب يختار شريكه بنفسه (بدل القرعة) */
+  pick?: boolean;
 }
 
 /** خيارات كل لعبة في البطولة: [المفتاح، أقل، أكثر، الخطوة، الافتراضي] */
@@ -185,6 +187,12 @@ export interface Tour {
   postUsed?: string[];
   /** الفورية: المنظم اختار يكمل الأماكن الناقصة بروبوتات */
   bots?: boolean;
+  /** الفورية: غرفة الانتظار (طاولة بدون لعب، للمشاركين بس) */
+  waitRoom?: string;
+  /** اختيار الشركاء: انتهى (بعد ٥ دقايق: الباقين قرعة أو روبوت) */
+  pickDone?: boolean;
+  /** طلبات شراكة انرفضت: [من، إلى] (ما يقدر يطلب نفس الشخص مرة ثانية) */
+  refused?: [string, string][];
 }
 
 export type Rng = () => number;
@@ -242,8 +250,9 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   }
   return {
     name, kind, teamSize, complex: raw.complex === true, spanish: raw.spanish === true, format, bestOf, finalBestOf, turnLimit,
-    pro, startAt, dayFrom: instant ? 0 : dayFrom, dayTo: instant ? 24 : dayTo, slotMins: instant ? 20 : slotMins, postpone: !instant && raw.postpone === true, watch: 'all', draw: raw.draw === true,
+    pro, startAt, dayFrom: instant ? 0 : dayFrom, dayTo: instant ? 24 : dayTo, slotMins: instant ? 20 : slotMins, postpone: !instant && raw.postpone === true, watch: 'all', draw: raw.draw === true && !(instant && teamSize === 2 && raw.pick === true),
     ...(instant ? { instant: true, seats } : {}),
+    ...(instant && teamSize === 2 && raw.pick === true ? { pick: true } : {}),
     voice: raw.voice === true, chat: raw.chat === true, ...(Object.keys(roundAt).length ? { roundAt } : {}),
     ...(cleanGameOpts(kind, raw.gameOpts) ? { gameOpts: cleanGameOpts(kind, raw.gameOpts) } : {}),
   };
@@ -497,7 +506,7 @@ export function recordTourResult(t: Tour, matchId: string, r: { win: 'a' | 'b' |
 
 /** المباريات اللي جا وقت فتح طاولتها (الطرفين معروفين، وباقي ٥ دقايق أو أقل) */
 export const dueMatches = (t: Tour, now: number) => {
-  const due = t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS);
+  const due = t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS && filledId(t, m.a) && filledId(t, m.b));
   if (!t.spec.instant) return due;
   // الفورية (الدوري والمجموعات): مباراتك تنفتح أول ما تفضى أنت وخصمك (كل واحد مباراة وحدة بالمرة)
   const busy = new Set(t.matches.filter((m) => m.st === 'open' || m.st === 'live').flatMap((m) => [m.a, m.b]));
@@ -658,4 +667,134 @@ export function answerPartner(t: Tour, to: string, from: string, ok: boolean, no
   if (regd.size + adding > t.open!.max * 2) return 'اكتمل العدد';
   const players = [...t.players.filter((p) => p.uid !== from && p.uid !== to), { uid: from, name: r.fromName, st: 'a' as const }, { uid: to, name: r.toName, st: 'a' as const }];
   return { ...t, players, teams: [...(t.teams ?? []), [from, to]], teamReqs: rest.filter((x) => x.from !== to && x.to !== to && x.from !== from) };
+}
+
+// ───── الفورية باختيار الشركاء: كل لاعب يختار شريكه، وكل ما اكتمل فريقين تبدأ مباراتهم ─────
+
+/** مكان الفريق في الجدول انعرف (اختيار الشركاء: الأماكن تنملي أول بأول) */
+export const filledId = (t: Tour, id: string) => (t.entrants.find((e) => e.id === id)?.uids.length ?? 1) > 0;
+export const pickOpen = (t: Tour) => !!t.spec.pick && !t.pickDone && (t.phase === 'invite' || t.phase === 'run');
+const inTeam = (t: Tour, u: string) => (t.teams ?? []).some((x) => x.includes(u));
+/** اللي وافقوا وما عندهم شريك */
+export const pickSingles = (t: Tour) => t.players.filter((p) => p.st === 'a' && !inTeam(t, p.uid));
+
+/**
+ * الجدول من البداية بأماكن فاضية (عدد المقاعد): أول فريقين يتكونون يلعبون مع بعض،
+ * والي بعدهم مع بعض… (خروج المغلوب: الأول ضد الثاني، الثالث ضد الرابع. المجموعات: كل ٤ مع بعض)
+ */
+export function pickInit(t: Tour, now: number): Tour {
+  const n = t.spec.seats ?? 4;
+  const entrants: TourEntrant[] = Array.from({ length: n }, (_, i) => ({ id: `e${i}`, name: '', uids: [], names: [] }));
+  const ids = entrants.map((e) => e.id);
+  const sp = t.spec;
+  const start = now + INSTANT_START_MS;
+  let matches: TourMatch[] = [];
+  let groups: string[][] | undefined;
+  if (sp.format === 'league') {
+    roundRobin(ids).forEach((pairs, r) => pairs.forEach(([a, b], i) => matches.push({ id: `L${r}-${i}`, stage: 'L', round: r, sa: { e: a }, sb: { e: b }, at: start, bestOf: sp.bestOf, st: 'wait' })));
+  } else if (sp.format === 'knockout') {
+    // ترتيب البذور بحيث المباراة الأولى بين e0 وe1، والثانية بين e2 وe3…
+    const order = seedOrder(n);
+    const srcs: TourSrc[] = Array.from({ length: n });
+    order.forEach((slot, j) => { srcs[slot] = { e: ids[j] }; });
+    matches = knockout(srcs, 0, sp.bestOf, sp.finalBestOf, 'K').map((m) => ({ ...m, at: start }));
+  } else {
+    const g = groupCount(n);
+    groups = Array.from({ length: g }, (_, gi) => ids.slice(gi * 4, gi * 4 + 4));
+    let maxR = 0;
+    groups.forEach((gs, gi) => roundRobin(gs).forEach((pairs, r) => {
+      maxR = Math.max(maxR, r + 1);
+      pairs.forEach(([a, b], i) => matches.push({ id: `G${gi}-${r}-${i}`, stage: 'G', group: gi, round: r, sa: { e: a }, sb: { e: b }, at: start, bestOf: sp.bestOf, st: 'wait' }));
+    }));
+    const firsts: TourSrc[] = groups.map((_, gi) => ({ g: gi, p: 0 }));
+    const seconds: TourSrc[] = groups.map((_, gi) => ({ g: (gi + 1) % g, p: 1 }));
+    const srcs = g === 1 ? [firsts[0], { g: 0, p: 1 }] : [...firsts, ...seconds.reverse()];
+    matches.push(...knockout(srcs, maxR, sp.bestOf, sp.finalBestOf, 'K').map((m) => ({ ...m, at: start })));
+  }
+  for (const m of matches) {
+    if (m.sa && 'e' in m.sa) m.a = m.sa.e;
+    if (m.sb && 'e' in m.sb) m.b = m.sb.e;
+  }
+  return { ...t, entrants, matches, groups, teams: t.teams ?? [], teamReqs: [], phase: 'run' };
+}
+
+/** الفرق الجديدة تاخذ أول مكان فاضي، ومبارياتها تبدأ بعد ١٠ ثواني */
+export function pickPlace(t: Tour, now: number, botName0 = botName): Tour {
+  const name = (u: string) => (isBotUid(u) ? botName0(u) : t.players.find((p) => p.uid === u)?.name ?? '؟');
+  const placed = new Set(t.entrants.flatMap((e) => e.uids));
+  const entrants = t.entrants.map((e) => ({ ...e }));
+  const fresh: string[] = [];
+  for (const team of t.teams ?? []) {
+    if (team.some((u) => placed.has(u))) continue;
+    const slot = entrants.find((e) => e.uids.length === 0);
+    if (!slot) break;
+    slot.uids = team; slot.names = team.map(name); slot.name = slot.names.join(' و');
+    fresh.push(slot.id);
+    team.forEach((u) => placed.add(u));
+  }
+  if (!fresh.length) return t;
+  const at = now + INSTANT_START_MS;
+  const matches = t.matches.map((m) => (m.st === 'wait' && (fresh.includes(m.a ?? '') || fresh.includes(m.b ?? '')) ? { ...m, at: Math.max(m.at, at) } : m));
+  // اكتملت كل الأماكن: انتهى اختيار الشركاء (اللي ما ردوا ما يقدرون يدخلون)
+  const full = entrants.every((e) => e.uids.length > 0);
+  return resolveTour({ ...t, entrants, matches, ...(full ? { pickDone: true, teamReqs: [] } : {}) });
+}
+
+const pickErr = (t: Tour): string | null => (!t.spec.pick ? 'هذي البطولة بالقرعة' : !pickOpen(t) ? 'انتهى وقت اختيار الشركاء' : null);
+
+/** طلب شراكة: من وافق على البطولة لأي مدعو ما عنده شريك (ولو الثاني طالبه قبل، يصيرون فريق على طول) */
+export function pickRequest(t: Tour, from: string, to: string, now: number): Tour | string {
+  const e = pickErr(t); if (e) return e;
+  const me = t.players.find((p) => p.uid === from);
+  const other = t.players.find((p) => p.uid === to);
+  if (!me || me.st !== 'a') return 'وافق على البطولة أول';
+  if (!other || other.st === 'd') return 'هذا اللاعب مو في البطولة';
+  if (from === to) return 'اختر شريك غيرك';
+  if (inTeam(t, from)) return 'عندك شريك';
+  if (inTeam(t, to)) return `${other.name} صار عنده شريك`;
+  if ((t.refused ?? []).some(([a, b]) => a === from && b === to)) return `${other.name} رفض طلبك قبل`;
+  const reqs = t.teamReqs ?? [];
+  if (reqs.some((r) => r.from === from)) return 'عندك طلب ينتظر الرد، ألغه أول';
+  if (reqs.some((r) => r.from === to && r.to === from)) return pickAnswer(t, from, to, true, now);
+  if (!t.entrants.some((x) => x.uids.length === 0)) return 'اكتملت الفرق';
+  return { ...t, teamReqs: [...reqs, { from, fromName: me.name, to, toName: other.name, at: now }] };
+}
+
+/** الرد على طلب الشراكة: الموافقة = قبول البطولة كمان، والفريق ثابت ما يتغير */
+export function pickAnswer(t: Tour, to: string, from: string, ok: boolean, now: number): Tour | string {
+  const e = pickErr(t); if (e) return e;
+  const reqs = t.teamReqs ?? [];
+  const r = reqs.find((x) => x.from === from && x.to === to);
+  if (!r) return 'الطلب انلغى';
+  if (!ok) return { ...t, teamReqs: reqs.filter((x) => x !== r), refused: [...(t.refused ?? []), [from, to]] };
+  if (inTeam(t, from) || inTeam(t, to)) return { ...t, teamReqs: reqs.filter((x) => x !== r) };
+  if (!t.entrants.some((x) => x.uids.length === 0)) return 'اكتملت الفرق';
+  const players = t.players.map((p) => (p.uid === to || p.uid === from ? { ...p, st: 'a' as const } : p));
+  const rest = reqs.filter((x) => x.from !== from && x.from !== to && x.to !== from && x.to !== to);
+  return pickPlace({ ...t, players, teams: [...(t.teams ?? []), [from, to]], teamReqs: rest }, now);
+}
+
+/** يلغي طلبه (عشان يطلب غيره) */
+export function pickCancel(t: Tour, from: string): Tour | string {
+  if (!t.spec.pick) return 'هذي البطولة بالقرعة';
+  return { ...t, teamReqs: (t.teamReqs ?? []).filter((x) => x.from !== from) };
+}
+
+/** اللي طلبوه أو طلبهم وطلع من البطولة (رفض الدعوة): تنشال طلباته */
+export const pickDrop = (t: Tour, uid: string): Tour => ({ ...t, teamReqs: (t.teamReqs ?? []).filter((x) => x.from !== uid && x.to !== uid) });
+
+/**
+ * بعد ٥ دقايق: اللي وافقوا وما لقوا شريك قرعة بينهم (والفردي مع روبوت)، والأماكن الباقية فرق روبوتات.
+ * ما وافق أحد: تنلغي
+ */
+export function pickFill(t: Tour, now: number, rng: Rng): Tour {
+  const singles = shuffle(pickSingles(t).map((p) => p.uid), rng);
+  if (!(t.teams ?? []).length && !singles.length) return { ...t, phase: 'cancel', teamReqs: [] };
+  let botN = 0;
+  const bot = () => `bot:${++botN}`;
+  const teams = [...(t.teams ?? [])];
+  for (let i = 0; i < singles.length; i += 2) teams.push([singles[i], singles[i + 1] ?? bot()]);
+  const empty = t.entrants.filter((e) => e.uids.length === 0).length - (teams.length - (t.teams ?? []).length);
+  for (let i = 0; i < empty; i++) teams.push([bot(), bot()]);
+  return pickPlace({ ...t, teams, teamReqs: [], pickDone: true }, now);
 }

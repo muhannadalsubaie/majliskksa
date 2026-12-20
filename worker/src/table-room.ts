@@ -379,7 +379,7 @@ export class TableRoom extends DurableObject<Env> {
     try {
       // الطاولة الثابتة مخفية عن قائمة الانضمام: تنحفظ في مجموعة ما يقراها العميل، والخادم يعطيها لصاحبها واللي اختارهم بس
       // طاولة البطولة اللي تفرجها للمشاركين بس: ما تطلع في القائمة العامة (يوصلونها من صفحة البطولة)
-      if (t.tour?.watch === 'players') { await this.db().remove('tables', t.id).catch(() => {}); return; }
+      if (t.tour?.watch === 'players' || t.tourWait) { await this.db().remove('tables', t.id).catch(() => {}); return; }
       const coll = t.pinned ? 'pinnedTables' : 'tables';
       if (t.pinned) await this.db().remove('tables', t.id).catch(() => {});
       await this.db().set(coll, t.id, {
@@ -421,6 +421,7 @@ export class TableRoom extends DurableObject<Env> {
   /** الحالة لكل شخص: في طاولة البطولة اللاعبين ما يشوفون أسماء المتفرجين (عددهم بس)، وما فيه صوت */
   private vf(t: TableData, uid: string): TableView & { tour?: ReturnType<typeof tourView> } {
     const v = viewFor(this.withVoice(t), uid);
+    if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name } } as TableView;
     if (!t.tour) return v;
     const player = t.tour.uids.includes(uid);
     return { ...v, spectators: player ? [] : v.spectators, voice: this.voiceFor(t, uid, v.voice), tour: tourView(t, uid, t.spectators.length) };
@@ -461,6 +462,7 @@ export class TableRoom extends DurableObject<Env> {
 
   /** مواعيد البطولة: مهلة الحضور، المباراة الجاية في السلسلة، وقفل الطاولة */
   private tourAt(t: TableData | null): number | null {
+    if (t?.tourWait) return t.tourWait.closeAt ?? null;
     const tt = t?.tour;
     if (!tt) return null;
     if (tt.done) return tt.closeAt ?? null;
@@ -472,6 +474,7 @@ export class TableRoom extends DurableObject<Env> {
   /** منبه البطولة: يرجع true لو انقفلت الطاولة */
   private async tourTick(): Promise<boolean> {
     const t = this.table;
+    if (t?.tourWait?.closeAt && Date.now() >= t.tourWait.closeAt - 200) { await this.closeTable(); return true; }
     const tt = t?.tour;
     if (!t || !tt) return false;
     const now = Date.now();
@@ -531,6 +534,59 @@ export class TableRoom extends DurableObject<Env> {
     }, 'tourCancel');
   }
 
+  // ───── غرفة انتظار البطولة الفورية ─────
+
+  /** طاولة بدون لعب ولا مالك (المالك اسمي «tour:…» ما أحد يقدر يكونه): المشاركين يدخلونها بس */
+  async createWait(id: string, info: { tourId: string; name: string; kind: GameKind; members: string[] }): Promise<void> {
+    return this.serial(async () => {
+      const t: TableData = { ...newTable(id, { uid: `tour:${info.tourId}`, username: info.name }, true, Date.now(), info.kind, 'classic'), title: info.name,
+        tourWait: { id: info.tourId, name: info.name, members: info.members } };
+      await this.save(t);
+      await this.publish(t);
+      await this.ctx.storage.put('emptySince', Date.now());
+      await this.ctx.storage.setAlarm(Date.now() + this.grace());
+    }, 'createWait');
+  }
+
+  /** الغرفة شغالة؟ (لو انقفلت لأنها فضت، البطولة تفتح غيرها) */
+  async waitAlive(): Promise<boolean> {
+    const t = await this.load();
+    return !!t?.tourWait && !t.tourWait.closeAt;
+  }
+
+  /** المشاركين تغيروا (أحد وافق) */
+  async waitSet(members: string[]): Promise<void> {
+    return this.serial(async () => {
+      const t = await this.load();
+      if (!t?.tourWait || t.tourWait.closeAt) return;
+      await this.save({ ...t, tourWait: { ...t.tourWait, members } });
+    }, 'waitSet');
+  }
+
+  /** البطولة خلصت أو انلغت: الكل يطلع والغرفة تنقفل */
+  async waitEnd(text: string): Promise<void> {
+    return this.serial(async () => {
+      const t = await this.load();
+      if (!t?.tourWait || t.tourWait.closeAt) return;
+      const closeAt = Date.now() + 10_000;
+      await this.save({ ...t, tourWait: { ...t.tourWait, closeAt } });
+      this.broadcast([text]);
+      await this.ctx.storage.setAlarm(closeAt);
+    }, 'waitEnd');
+  }
+
+  private async waitJoin(user: { uid: string; username: string }): Promise<{ ok: true } | { error: string }> {
+    return this.serial(async () => {
+      const t = await this.load();
+      if (!t?.tourWait || t.tourWait.closeAt) return { error: 'not-found' };
+      if (inTable(t, user.uid)) { await this.save(markBack(markLobbyBack(t, user.uid), user.uid)); return { ok: true }; }
+      if (!t.tourWait.members.includes(user.uid)) return { error: 'tour-wait' };
+      await this.save({ ...t, spectators: [...t.spectators, { uid: user.uid, username: user.username, isBot: false }] });
+      this.broadcast([]);
+      return { ok: true };
+    }, 'waitJoin');
+  }
+
   /** السيرفر (البطولة) يفتح طاولة المباراة: اللاعبين في مقاعدهم، وبعدها ينتظر «جاهز» */
   async createTour(id: string, info: TourTableInfo): Promise<void> {
     return this.serial(async () => {
@@ -588,6 +644,7 @@ export class TableRoom extends DurableObject<Env> {
     const t0 = await this.load();
     if (!t0) return { error: 'not-found' };
     if (t0.tour) return this.tourJoin(user);
+    if (t0.tourWait) return this.waitJoin(user);
     // دعوة حقيقية موجودة في الطاولة (مو أي نص يرسله العميل)
     const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
     // الطاولة الثابتة: كلمة المرور (إلا صاحبها، واللي فيها أصلاً، والمدعو)
@@ -1208,6 +1265,8 @@ export class TableRoom extends DurableObject<Env> {
   private async handle(t: TableData, uid: string, msg: ClientMessage, system = false) {
     // طاولة البطولة: اللاعب يلعب بس، والإدارة كلها للسيرفر
     if (t.tour && !system && !TOUR_ALLOWED.has(msg.type)) throw new Error('tour-locked');
+    // غرفة الانتظار: ما فيها لعب ولا إدارة، الطلعة بس
+    if (t.tourWait && !system && msg.type !== 'leave') throw new Error('tour-locked');
     const isOwner = uid === t.ownerUid;
     // الطاولة الثابتة وصاحبها غايب: اللي ورث الملكية (الأقدم) يبدأ اللعب ويختار اللاعبين ويدعو بس،
     // وما يقدر يغيّر الرقم السري ولا يحذف الطاولة ولا يطرد/يحظر ولا يغيّر اللعبة أو إعداداتها

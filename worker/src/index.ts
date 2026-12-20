@@ -834,7 +834,9 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           await hub(user.uid).addTourMade(month, 1);
           await Promise.all([user.uid, ...invited].map((u) => hub(u).addTour(tour.id).catch(() => {})));
           await hub('__tours__').addPublicTour(tour.id).catch(() => {});
-          return json({ id: tour.id });
+          // الفورية والمنظم مشارك: ينتقل لغرفة الانتظار على طول
+          const wait = spec.instant && play ? ((await TOURS.get(id).get().catch(() => null)) as Tour | null)?.waitRoom : undefined;
+          return json({ id: tour.id, ...(wait ? { wait } : {}) });
         } finally {
           if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
         }
@@ -938,6 +940,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (r.month) await hub(user.uid).addTourMade(r.month, -1);
         return json({ ok: true });
       }
+      // الفورية باختيار الشركاء: طلب شراكة، الرد عليه، أو إلغاؤه
+      if (pathname === '/tours/pick') return res(await stub.pick(user.uid, String(b.to ?? '')));
+      if (pathname === '/tours/pick-answer') return res(await stub.pickAnswer(user.uid, String(b.from ?? ''), b.ok === true));
+      if (pathname === '/tours/pick-cancel') return res(await stub.pickUndo(user.uid));
       if (pathname === '/tours/fill') return res(await stub.fill(user.uid, String(b.mode ?? '')));
       if (pathname === '/tours/round-time') return res(await stub.roundTime(user.uid, String(b.key ?? '').slice(0, 4), Number(b.at) || 0));
       const match = typeof b.match === 'string' ? b.match.slice(0, 20) : '';

@@ -136,6 +136,8 @@ export interface TableData {
   ludoLog?: string[];
   /** طاولة مباراة بطولة: السيرفر يديرها (جاهز، الغياب، أفضل ٢ من ٣) */
   tour?: TourTable;
+  /** غرفة انتظار البطولة الفورية: بدون لعب ولا مالك، للمشاركين بس، والصوت مفتوح للكل */
+  tourWait?: { id: string; name: string; members: string[]; closeAt?: number };
 }
 
 /** سطر في السجل: نوع اللعب والمشتري وأبناط ونقاط كل فريق */

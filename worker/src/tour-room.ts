@@ -9,6 +9,7 @@ import {
   type Tour, type TourMatch, OPEN_BEFORE_MS, POSTPONE_BEFORE_MS, POSTPONE_TRIES, answerPostpone, dueMatches, earlyMatches, EARLY_MS, roundKey, setRoundTime, groupName, lockTour, matchLabel,
   recordTourResult, requestPostpone, sideOfUid, standings, registerOpen, unregisterOpen, requestPartner, answerPartner, openCount, TOUR_MIN,
   INSTANT_NEXT_MS, INSTANT_FILL_MS, instantCount, instantMin, isBotUid,
+  pickInit, pickRequest, pickAnswer, pickCancel, pickDrop, pickFill, pickOpen, pickSingles, filledId,
 } from '../../shared/tour';
 import type { TourReport, TourTableInfo } from '../../shared/tourTable';
 import { publicNote, userNote } from './notes';
@@ -83,8 +84,10 @@ export class TourRoom extends DurableObject<Env> {
 
   // ───── من الخادم الرئيسي ─────
 
-  async create(t: Tour): Promise<void> {
+  async create(t0: Tour): Promise<void> {
+    const t = t0.spec.pick ? pickInit(t0, Date.now()) : t0;
     await this.save(t);
+    if (t.spec.instant) await this.waitRoom(t).catch((e) => console.log('wait room', String(e)));
     const gameName = GAME_NAMES[t.spec.kind] ?? t.spec.kind;
     // البطولة العامة (المطور): الدعوة توصل لكل اللي في التطبيق (تطلع فوق أي شاشة، وتنحفظ في التنبيهات)
     if (t.open) {
@@ -104,18 +107,22 @@ export class TourRoom extends DurableObject<Env> {
   async get(): Promise<Tour | null> { return this.load(); }
 
   /** المدعو يوافق أو يرفض */
-  async respond(uid: string, ok: boolean): Promise<{ ok: true } | { error: string }> {
+  async respond(uid: string, ok: boolean): Promise<{ ok: true; wait?: string } | { error: string }> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
-    if (t.phase !== 'invite') return { error: 'tour-locked' };
+    if (t.spec.pick ? !pickOpen(t) : t.phase !== 'invite') return { error: 'tour-locked' };
     const p = t.players.find((x) => x.uid === uid);
     if (!p) return { error: 'not-invited' };
-    const next: Tour = { ...t, players: t.players.map((x) => (x.uid === uid ? { ...x, st: ok ? 'a' : 'd' } : x)) };
+    let next: Tour = { ...t, players: t.players.map((x) => (x.uid === uid ? { ...x, st: ok ? 'a' : 'd' } : x)) };
+    if (!ok && t.spec.pick) next = pickDrop(next, uid);
     await this.save(next);
     this.changed(next);
     if (!ok) this.tell([t.owner.uid], 'البطولة', `${p.name} اعتذر عن بطولة «${t.spec.name}»`);
+    // الفورية: اللي وافق ينتقل لغرفة الانتظار
+    const wait = ok && next.spec.instant ? await this.waitRoom(next).catch(() => undefined) : undefined;
+    if (next.spec.pick) return { ok: true, ...(wait ? { wait } : {}) };
     // الفورية: أول ما يكتمل العدد تبدأ على طول (ولو ما اكتمل، المنظم يختار بعد ٥ دقايق)
-    if (next.spec.instant) { if (ok && instantCount(next) >= (next.spec.seats ?? 4)) await this.lock(); return { ok: true }; }
+    if (next.spec.instant) { if (ok && instantCount(next) >= (next.spec.seats ?? 4)) await this.lock(); return { ok: true, ...(wait ? { wait } : {}) }; }
     // الكل رد: تنقفل الحين
     if (!next.open && next.players.every((x) => x.st !== 'p')) await this.lock();
     return { ok: true };
@@ -172,6 +179,98 @@ export class TourRoom extends DurableObject<Env> {
     return { ok: true };
   }
 
+  // ───── الفورية باختيار الشركاء ─────
+
+  /** طلب شراكة: يوصل الثاني إشعار ونافذة (موافق / رفض) */
+  async pick(uid: string, to: string): Promise<{ ok: true; team?: boolean } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const r = pickRequest(t, uid, to, Date.now());
+    if (typeof r === 'string') return { error: r };
+    const team = (r.teams ?? []).length > (t.teams ?? []).length;
+    await this.pickSaved(t, r);
+    const me = t.players.find((p) => p.uid === uid)?.name ?? '';
+    if (team) this.tell([to, uid], 'صرتوا فريق 🤝', `${me} و${t.players.find((p) => p.uid === to)?.name ?? ''} صاروا فريق في «${t.spec.name}»`);
+    else {
+      const game = GAME_NAMES[t.spec.kind] ?? t.spec.kind;
+      this.ctx.waitUntil(this.hub(to).addTour(t.id).catch(() => {}));
+      this.ctx.waitUntil(this.hub(to).sendEvent({ type: 'tourPartner', id: t.id, from: uid, fromName: me, name: t.spec.name, game }).catch(() => {}));
+      this.tell([to], 'طلب شراكة 🤝', `${me} يبغاك شريكه في «${t.spec.name}» (${game})`);
+    }
+    return { ok: true, ...(team ? { team: true } : {}) };
+  }
+
+  /** الرد: الموافقة تدخله البطولة وغرفة الانتظار، والرفض يرجّع الطالب يختار غيره */
+  async pickAnswer(uid: string, from: string, ok: boolean): Promise<{ ok: true; wait?: string } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const req = (t.teamReqs ?? []).find((x) => x.from === from && x.to === uid);
+    const r = pickAnswer(t, uid, from, ok, Date.now());
+    if (typeof r === 'string') return { error: r };
+    await this.pickSaved(t, r);
+    if (req) {
+      if (ok) this.tell([from], 'صرتوا فريق 🤝', `${req.toName} وافق، وصرتوا فريق في «${t.spec.name}»`);
+      else {
+        this.tell([from], 'رفض الشراكة', `${req.toName} رفض الشراكة في «${t.spec.name}». اختر شريك ثاني`);
+        this.ctx.waitUntil(this.hub(from).sendEvent({ type: 'tourPartnerNo', id: t.id, name: req.toName }).catch(() => {}));
+      }
+      // الطلبات الثانية اللي انلغت لأنهم صاروا فريق: أصحابها يختارون غيرهم
+      if (ok) for (const x of (t.teamReqs ?? []).filter((y) => y !== req && [from, uid].some((u) => y.from === u || y.to === u))) {
+        const other = [from, uid].includes(x.from) ? x.to : x.from;
+        this.tell([other], 'الشراكة', `${[from, uid].includes(x.to) ? x.toName : x.fromName} صار عنده شريك في «${t.spec.name}». اختر غيره`);
+      }
+    }
+    const wait = ok ? await this.waitRoom(r).catch(() => undefined) : undefined;
+    return { ok: true, ...(wait ? { wait } : {}) };
+  }
+
+  async pickUndo(uid: string): Promise<{ ok: true } | { error: string }> {
+    const t = await this.load();
+    if (!t) return { error: 'not-found' };
+    const r = pickCancel(t, uid);
+    if (typeof r === 'string') return { error: r };
+    await this.save(r);
+    this.changed(r);
+    return { ok: true };
+  }
+
+  /** بعد أي تغيير في الشركاء: نحفظ، ونحدث الغرفة، ونفتح المباريات اللي اكتملت */
+  private async pickSaved(prev: Tour, t: Tour) {
+    await this.save(t);
+    this.changed(t);
+    this.waitMembers(t);
+    for (const e of t.entrants) {
+      if (!e.uids.length || prev.entrants.find((x) => x.id === e.id)?.uids.length) continue;
+      this.feed(t, 'tour', `${e.name} صاروا فريق في «${t.spec.name}»`);
+    }
+    if (t.phase === 'cancel') return;
+    await this.schedule();
+  }
+
+  /** غرفة الانتظار: لو ما فيه أو انقفلت (فضت) نفتح وحدة جديدة */
+  private async waitRoom(t: Tour): Promise<string | undefined> {
+    if (!t.spec.instant || t.phase === 'done' || t.phase === 'cancel') return undefined;
+    if (t.waitRoom && await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitAlive().catch(() => false)) {
+      this.waitMembers(t);
+      return t.waitRoom;
+    }
+    const id = this.env.TABLES.newUniqueId();
+    const tableId = id.toString();
+    await this.env.TABLES.get(id).createWait(tableId, { tourId: t.id, name: t.spec.name, kind: t.spec.kind, members: this.waitList(t) });
+    const cur = (await this.load()) ?? t;
+    await this.save({ ...cur, waitRoom: tableId });
+    return tableId;
+  }
+
+  /** اللي يدخلون الغرفة: اللي وافقوا بس (والمنظم لو مشارك) */
+  private waitList(t: Tour) { return [...new Set([...t.players.filter((p) => p.st === 'a').map((p) => p.uid), ...this.everyone(t)])]; }
+  private waitMembers(t: Tour) {
+    if (t.waitRoom) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t)).catch(() => {}));
+  }
+  private waitClose(t: Tour, text: string) {
+    if (t.waitRoom) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitEnd(text).catch(() => {}));
+  }
+
   /** المنظّم يلغي قبل البداية (ما تنحسب من بطولات الشهر) */
   /**
    * الفورية وما اكتمل العدد (بعد ٥ دقايق): المنظم يختار
@@ -181,7 +280,7 @@ export class TourRoom extends DurableObject<Env> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
     if (t.owner.uid !== uid) return { error: 'not-owner' };
-    if (!t.spec.instant || t.phase !== 'invite') return { error: 'tour-locked' };
+    if (!t.spec.instant || t.spec.pick || t.phase !== 'invite') return { error: 'tour-locked' };
     if (Date.now() < t.created + INSTANT_FILL_MS) return { error: 'الخيارات تطلع بعد ٥ دقايق من إنشاء البطولة' };
     if (mode === 'bots') {
       if (instantCount(t) < 1) return { error: 'ما فيه أحد وافق للحين' };
@@ -204,6 +303,7 @@ export class TourRoom extends DurableObject<Env> {
     await this.save(next);
     this.changed(next);
     for (const id of tables) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(id)).tourCancel().catch(() => {}));
+    this.waitClose(t, 'المنظّم لغى البطولة. الغرفة تنقفل بعد ١٠ ثواني');
     const told = new Set([...t.players.filter((p) => p.st === 'a').map((p) => p.uid), ...this.everyone(t)]);
     told.delete(uid);
     this.tell([...told], 'البطولة', `انلغت بطولة «${t.spec.name}»`);
@@ -274,17 +374,22 @@ export class TourRoom extends DurableObject<Env> {
     this.tell(this.everyone(t), 'نتيجة البطولة', text);
     this.feed(t, 'result', text);
     // الفورية: الخاسر يتحول لشاشة المتفرجين (صفحة البطولة)، والفايز يتفرج لين تنفتح مباراته الجاية
-    if (t.spec.instant && r.win !== 'none') {
-      const lost = r.win === 'a' ? b : a;
-      for (const u of (lost?.uids ?? []).filter((x) => !isBotUid(x))) this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourWatch', id: t.id }).catch(() => {}));
-      const wonE = r.win === 'a' ? a : b;
-      if (next.phase !== 'done') for (const u of (wonE?.uids ?? []).filter((x) => !isBotUid(x))) this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourWatch', id: t.id, won: true }).catch(() => {}));
+    // الفورية: الكل يرجع لغرفة الانتظار (والخاسر يقدر يتفرج من هناك)
+    if (t.spec.instant && next.phase !== 'done') {
+      const wait = await this.waitRoom(next).catch(() => undefined);
+      for (const side of ['a', 'b'] as const) {
+        const e = side === 'a' ? a : b;
+        const won = r.win === side;
+        for (const u of (e?.uids ?? []).filter((x) => !isBotUid(x))) this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourWatch', id: t.id, ...(won ? { won: true } : {}), ...(wait ? { table: wait } : {}) }).catch(() => {}));
+      }
     }
     // خروج المغلوب: الفايز تأهل للدور اللي بعده
     const won = r.win === 'a' ? a : r.win === 'b' ? b : null;
     const up = won && m.stage === 'K' && next.matches.find((x) => x.stage === 'K' && x.round > m.round && (x.a === won.id || x.b === won.id));
     if (won && up) this.feed(t, 'qualify', `${won.name} تأهل إلى ${matchLabel(next, up)} في «${t.spec.name}»`);
     if (next.phase === 'done') { await this.finish(next); return; }
+    // الفورية: المباريات اللي فضى لها طرفينها تنفتح الحين
+    if (t.spec.instant) { await this.alarm(); return; }
     // البداية بدري: لو انعرف طرفين مباراة وموعدها قريب، تنفتح طاولتهم الحين
     let cur = next;
     const now = Date.now();
@@ -390,11 +495,17 @@ export class TourRoom extends DurableObject<Env> {
       return next;
     }
     const label = matchLabel(t, m);
+    // اختيار الشركاء: خيارات المشتركين تتفعل لو كل لاعبين المباراة مشتركين
+    let pro = t.spec.pro;
+    if (t.spec.pick && (pro.manualProjects || pro.qaid || !pro.sawa || !pro.autoLast)) {
+      const all = await this.allPro([...a.uids, ...b.uids].filter((u) => !isBotUid(u))).catch(() => false);
+      if (!all) pro = { manualProjects: false, qaid: false, sawa: true, autoLast: true };
+    }
     const info: TourTableInfo = {
       tourId: t.id, matchId: m.id, tourName: t.spec.name, label, kind: t.spec.kind, teamSize: t.spec.teamSize,
       complex: t.spec.complex, spanish: t.spec.spanish,
       a: { name: a.name, uids: a.uids, names: a.names }, b: { name: b.name, uids: b.uids, names: b.names },
-      members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro: t.spec.pro, watch: 'all',
+      members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro, watch: 'all',
       voice: !!t.spec.voice, chat: !!t.spec.chat, early, ...(t.spec.gameOpts ? { gameOpts: t.spec.gameOpts } : {}),
       ...(t.spec.instant ? { instant: true } : {}),
     };
@@ -465,6 +576,21 @@ export class TourRoom extends DurableObject<Env> {
       await this.schedule();
       return;
     }
+    // اختيار الشركاء: بعد ٥ دقايق الباقين قرعة أو روبوت (وما وافق أحد: تنلغي)
+    if (pickOpen(t) && now >= t.created + INSTANT_FILL_MS) {
+      const prev = t;
+      t = pickFill(t, now, Math.random);
+      if (t.phase === 'cancel') {
+        await this.save(t);
+        this.changed(t);
+        this.waitClose(t, 'انلغت البطولة: ما وافق أحد');
+        this.tell([t.owner.uid], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما وافق أحد`);
+        return;
+      }
+      this.waitMembers(t);
+      const paired = t.entrants.filter((e) => e.uids.some((u) => !isBotUid(u)) && !prev.entrants.find((x) => x.id === e.id)?.uids.length);
+      for (const e of paired) this.tell(e.uids.filter((u) => !isBotUid(u)), 'البطولة', `انتهى وقت اختيار الشركاء: فريقك ${e.name}`);
+    }
     if (t.phase === 'invite' && now >= t.inviteBy) { await this.lock(); t = await this.load(); if (!t) return; }
     if (t.phase !== 'run') { await this.schedule(); return; }
     t = this.remind(t, now);
@@ -490,8 +616,9 @@ export class TourRoom extends DurableObject<Env> {
     let at = Infinity;
     if (t.phase === 'invite') at = t.spec.instant && now < t.created + INSTANT_FILL_MS ? t.created + INSTANT_FILL_MS : t.inviteBy;
     else if (t.phase === 'run') {
+      if (pickOpen(t)) at = t.created + INSTANT_FILL_MS;
       for (const m of t.matches) {
-        if (m.st === 'wait' && m.a && m.b) {
+        if (m.st === 'wait' && m.a && m.b && filledId(t, m.a) && filledId(t, m.b)) {
           at = Math.min(at, m.at - OPEN_BEFORE_MS);
           if (!m.noEarly && m.at - EARLY_MS > now) at = Math.min(at, m.at - EARLY_MS);
           const rem = m.rem ?? '';
@@ -509,6 +636,7 @@ export class TourRoom extends DurableObject<Env> {
   private async finish(t: Tour) {
     if (await this.ctx.storage.get<boolean>('awarded')) return;
     await this.ctx.storage.put('awarded', true);
+    this.waitClose(t, `انتهت البطولة${this.entrant(t, t.champ) ? `، البطل ${this.entrant(t, t.champ)!.name} 🏆` : ''}. الغرفة تنقفل بعد ١٠ ثواني`);
     const champ = this.entrant(t, t.champ);
     const second = this.entrant(t, t.second);
     const now = Date.now();
@@ -583,11 +711,24 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     myTeam: (t.teams ?? []).find((x) => x.includes(uid))?.map((u) => ({ uid: u, name: t.players.find((p) => p.uid === u)?.name ?? '' })) ?? null,
     partnerIn: (t.teamReqs ?? []).filter((r) => r.to === uid).map((r) => ({ uid: r.from, name: r.fromName })),
     partnerOut: (t.teamReqs ?? []).filter((r) => r.from === uid).map((r) => ({ uid: r.to, name: r.toName }))[0] ?? null,
+    // اختيار الشركاء (الفورية): الفرق، واللي بدون شريك، والطلبات، ووقت القرعة
+    pick: t.spec.pick ? {
+      open: pickOpen(t), fillAt: t.created + INSTANT_FILL_MS,
+      teams: (t.teams ?? []).map((x) => ({ uids: x, names: x.map((u) => (isBotUid(u) ? 'روبوت' : t.players.find((p) => p.uid === u)?.name ?? '')) })),
+      singles: pickSingles(t).map((p) => ({ uid: p.uid, name: p.name, out: (t.teamReqs ?? []).find((r) => r.from === p.uid)?.toName ?? null })),
+      waiting: t.players.filter((p) => p.st === 'p').map((p) => ({ uid: p.uid, name: p.name })),
+      refusedMe: (t.refused ?? []).filter(([a]) => a === uid).map(([, b]) => b),
+      free: t.entrants.filter((e) => !e.uids.length).length,
+    } : null,
+    waitRoom: t.spec.instant && (t.phase === 'invite' || t.phase === 'run') && (t.players.some((p) => p.uid === uid && p.st === 'a') || this0(t, uid)) ? t.waitRoom ?? null : null,
     matches, groups, league, next,
     champ: name(t.champ), second: name(t.second),
     stats: { played: done.length, total: t.matches.filter((m) => !m.bye).length, forfeits: done.filter((m) => m.forfeit).length, live: t.matches.filter((m) => m.st === 'live').length },
   };
 }
+
+/** مشارك في البطولة (في فريق) */
+const this0 = (t: Tour, uid: string) => t.entrants.some((e) => e.uids.includes(uid));
 
 /** وقت المباراة بتوقيت السعودية: «اليوم الساعة ٩:٣٠ م» أو «بكرة…» أو التاريخ */
 function whenText(at: number): string {
