@@ -13,6 +13,32 @@ const H = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }
 const short = (u: string) => `${u.slice(0, 4)}…`;
 const when = (v: unknown) => (v ? new Date(typeof v === 'number' || /^\d+$/.test(String(v)) ? Number(v) : String(v)).toISOString().slice(0, 16).replace('T', ' ') : '-');
 
+// WHO_NAME=audit: كل الحسابات اللي اسمها في ملفها بدون حجز لها (قراءة فقط)
+if (process.env.WHO_NAME === 'audit') {
+  async function all(coll: string, field: string): Promise<{ id: string; v: string }[]> {
+    const out: { id: string; v: string }[] = []; let page = '';
+    do {
+      const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/${coll}?pageSize=300&mask.fieldPaths=${field}${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, { headers: H });
+      const d = (await r.json()) as { documents?: { name: string; fields?: Record<string, { stringValue?: string }> }[]; nextPageToken?: string };
+      for (const x of d.documents ?? []) out.push({ id: decodeURIComponent(x.name.split('/').pop()!), v: x.fields?.[field]?.stringValue ?? '' });
+      page = d.nextPageToken ?? '';
+    } while (page);
+    return out;
+  }
+  const users = await all('users', 'username');
+  const res = new Map((await all('usernames', 'uid')).map((x) => [x.id, x.v]));
+  let missing = 0, other = 0;
+  console.log(`### فحص الحجوزات: ${users.length} حساب`);
+  for (const u of users) {
+    if (!u.v) continue;
+    const h = res.get(usernameKey(u.v));
+    if (h === u.id) continue;
+    if (!h) missing++; else other++;
+    console.log(`- ${short(u.id)}: ${[...u.v][0]}*** ← ${h ? `محجوز لحساب ثاني ${short(h)}` : 'بدون حجز'}`);
+  }
+  console.log(`- بدون حجز: ${missing} · محجوز لغيره: ${other}`);
+  process.exit(0);
+}
 // WHO_NAME=reset: اللي انطلب منهم يختارون اسم جديد، وش اختاروا
 if (process.env.WHO_NAME === 'reset') {
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runQuery`, {

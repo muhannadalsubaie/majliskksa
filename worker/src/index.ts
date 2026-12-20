@@ -11,6 +11,7 @@ import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
 import { Firestore, deleteAuthUser, parseServiceAccount } from './firestore';
+import { healUsername } from './username-heal';
 import { ssvRewardProblem, verifySsv } from './ads';
 import type { VoiceRequest } from './voice-room';
 import { type VerifiedPurchase, type VerifiedSub, accountTokenFor, consumeGoogle, verifyApple, verifyAppleSub, verifyGoogle, verifyGoogleSub } from './purchases';
@@ -483,6 +484,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // صلاحيات الحساب (مطوّر، دعم، ظهور الباقة) تتحدث كل ما يفتح التطبيق
       {
         const name = String((await db.get('users', user.uid))?.username ?? '');
+        if (name) await healUsername(db, user.uid, name);
         // حساب المطوّر: بإيميله بس (مو باسمه)، فيبقى مطوّر لو غيّر اسمه
         const dev = unlimited;
         await db.update('users', user.uid, { dev });
@@ -609,7 +611,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const owner = await db.get('usernames', key);
         if (owner?.uid !== user.uid) return json({ error: 'taken' }, 409);
       }
-      await db.update('users', user.uid, { username });
+      await db.update('users', user.uid, { username, nameReset: false });
       return json({ ok: true, username });
       } finally { await hub(user.uid).unlock('username'); }
     }
@@ -1468,11 +1470,6 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       const profile = await db.get('users', user.uid);
       const username = String(profile?.username ?? '');
-      if (username) {
-        const key = usernameKey(username);
-        const entry = await db.get('usernames', key);
-        if (entry?.uid === user.uid) await db.remove('usernames', key);
-      }
       // طلبات الصداقة اللي أرسلها تنشال من عند أصحابها، وتذاكر الدعم تنحذف (قبل ما ينمسح مركزه)
       const sent = await hub(user.uid).sentRequests().catch(() => [] as string[]);
       await Promise.all(sent.map((u) => hub(u).removeRequest(user.uid).catch(() => {})));
@@ -1481,12 +1478,19 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       await env.PRESENCE.get(env.PRESENCE.idFromName('global')).seenForget(user.uid).catch(() => {});
       const friends = await hub(user.uid).wipe();
       await Promise.all(friends.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
-      await db.remove('users', user.uid);
+      // حساب الدخول أول: لو فشل حذفه يبقى ملفه واسمه محجوز له (كان الاسم ينفك وحسابه باقي، فياخذه غيره)
       try {
         await deleteAuthUser(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT, user.uid);
       } catch (e) {
         console.error('delete auth user', e);
         return json({ error: 'auth-delete-failed' }, 500);
+      }
+      await db.remove('users', user.uid);
+      // اسم المستخدم يتحرر آخر شي، بعد ما انحذف الحساب فعلاً
+      if (username) {
+        const key = usernameKey(username);
+        const entry = await db.get('usernames', key);
+        if (entry?.uid === user.uid) await db.remove('usernames', key);
       }
       return json({ ok: true });
     }
