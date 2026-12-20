@@ -8,7 +8,7 @@ import type { Note } from './user-hub';
  */
 export async function publicNote(env: Env, n: Omit<Note, 'id' | 'at'>): Promise<void> {
   const note = await env.HUBS.get(env.HUBS.idFromName('__public__')).addNote(n);
-  await env.PRESENCE.get(env.PRESENCE.idFromName('global')).sendAll({ type: 'note', note }).catch(() => {});
+  await env.PRESENCE.get(env.PRESENCE.idFromName('global')).event({ type: 'note', note }).catch(() => {});
 }
 
 export async function userNote(env: Env, uids: Iterable<string>, n: Omit<Note, 'id' | 'at'>): Promise<void> {
@@ -17,10 +17,10 @@ export async function userNote(env: Env, uids: Iterable<string>, n: Omit<Note, '
 
 /** تنبيهاتك (الخاصة والعامة) من الأحدث، وكم واحد جديد ما شفته.
  * دعوة البطولة فيها زر انضم/رفض بس وهي لسا مفتوحة لك (live): لو رديت أو انقفل التسجيل تصير تنبيه عادي بوقته بس */
-export async function notesFor(env: Env, uid: string): Promise<{ notes: (Note & { live?: boolean })[]; unread: number }> {
+export async function notesFor(env: Env, uid: string): Promise<{ notes: (Note & { live?: boolean; pub?: boolean })[]; unread: number }> {
   const mine = env.HUBS.get(env.HUBS.idFromName(uid));
   const [own, pub, seen] = await Promise.all([mine.notesNow(), env.HUBS.get(env.HUBS.idFromName('__public__')).notesNow(), mine.notesSeen()]);
-  const notes: (Note & { live?: boolean })[] = [...own, ...pub].sort((a, b) => b.at - a.at).slice(0, 100);
+  const notes: (Note & { live?: boolean; pub?: boolean })[] = [...own, ...pub.map((n) => ({ ...n, pub: true }))].sort((a, b) => b.at - a.at).slice(0, 100);
   const ids = [...new Set(notes.filter((n) => n.kind === 'invite' && n.tourId).map((n) => n.tourId!))];
   const live = new Set<string>();
   if (env.TOURS) {

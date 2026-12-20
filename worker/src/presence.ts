@@ -194,12 +194,6 @@ export class Presence extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }
   }
 
-  /** حدث لكل اللي فاتحين التطبيق (تنبيه عام: البطولة العامة وإشعارات المطور) */
-  async sendAll(e: Record<string, unknown>) {
-    const msg = JSON.stringify(e);
-    for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }
-  }
-
   async announce(a: { id: number; text: string }) {
     const msg = JSON.stringify({ type: 'announce', id: a.id, text: a.text });
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* مغلق */ } }

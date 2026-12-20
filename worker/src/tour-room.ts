@@ -87,7 +87,6 @@ export class TourRoom extends DurableObject<Env> {
     // البطولة العامة (المطور): الدعوة توصل لكل اللي في التطبيق (تطلع فوق أي شاشة، وتنحفظ في التنبيهات)
     if (t.open) {
       this.ctx.waitUntil(publicNote(this.env, { kind: 'invite', text: `${t.owner.name} فتح التسجيل في بطولة «${t.spec.name}» (${gameName})`, tourId: t.id }).catch(() => {}));
-      this.ctx.waitUntil(this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).sendAll({ type: 'tourInvite', id: t.id, name: t.spec.name, from: t.owner.name, game: gameName, open: true }).catch(() => {}));
     } else {
       this.ctx.waitUntil(userNote(this.env, t.players.filter((p) => p.uid !== t.owner.uid).map((p) => p.uid),
         { kind: 'invite', text: `${t.owner.name} دعاك لبطولة «${t.spec.name}» (${gameName})`, tourId: t.id }).catch(() => {}));
