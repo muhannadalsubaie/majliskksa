@@ -101,8 +101,10 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
     uids[seat] = s.uids[k];
     sideOf[seat] = side;
   };
+  // 99 وفاركل: فرق الاثنين حسب صفحة المقاعد [0،3] و[1،4]
+  const wide = info.teamSize === 2 && (info.kind === 'n99' || info.kind === 'farkle');
   put(0, 0, 0); put(1, 1, 0);
-  if (info.teamSize === 2) { put(2, 0, 1); put(3, 1, 1); }
+  if (info.teamSize === 2) { put(wide ? 3 : 2, 0, 1); put(wide ? 4 : 3, 1, 1); }
   const owner = { uid: info.a.uids[0], username: info.a.names[0] };
   let variant: GameVariant = 'classic';
   if (info.kind === 'trix') variant = info.complex ? 'cteams' : 'teams';
@@ -118,6 +120,8 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
     // 99: النوع أول (الكلاسيك أو الحركة)، بعدين الباقي
     if (info.kind === 'n99' && typeof go.mode === 'number') t = setOpt(t, 'mode', go.mode);
     for (const [k, v] of Object.entries(go)) if (!(info.kind === 'n99' && k === 'mode')) t = setOpt(t, k, v);
+    // فرق 99 (الكلاسيك بس) وفاركل
+    if (info.teamSize === 2 && (info.kind === 'n99' || info.kind === 'farkle')) { if (info.kind === 'n99') t = setOpt(t, 'mode', 0); t = setOpt(t, 'teams', 1); }
   } else if (info.kind === 'tarneeb' || info.kind === 'domino') {
     if (typeof go.target === 'number') t = setGameOptions(t, { target: go.target });
   } else if (info.kind === 'trix' && typeof go.twos === 'number') t = { ...t, trixTwos: go.twos !== 0 };

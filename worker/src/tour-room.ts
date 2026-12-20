@@ -43,7 +43,8 @@ export class TourRoom extends DurableObject<Env> {
     return this.tour;
   }
 
-  private async save(t: Tour) {
+  private async save(t0: Tour) {
+    const t = (t0.phase === 'done' || t0.phase === 'cancel') && !t0.endedAt ? { ...t0, endedAt: Date.now() } : t0;
     this.tour = t;
     await this.ctx.storage.put('tour', t);
     await this.schedule();
@@ -251,7 +252,8 @@ export class TourRoom extends DurableObject<Env> {
   private async waitRoom(t: Tour): Promise<string | undefined> {
     if (!t.spec.instant || t.phase === 'done' || t.phase === 'cancel') return undefined;
     if (t.waitRoom && await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitAlive().catch(() => false)) {
-      this.waitMembers(t);
+      // ننتظر تحديث العضوية قبل ما ينتقل (كان ينتقل قبلها ويعلق على «جاري التحميل»)
+      await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t)).catch(() => {});
       return t.waitRoom;
     }
     const id = this.env.TABLES.newUniqueId();
@@ -472,6 +474,8 @@ export class TourRoom extends DurableObject<Env> {
       const ea = this.entrant(locked, m.a), eb = this.entrant(locked, m.b);
       if (ea && eb) this.feed(locked, 'match', `${matchLabel(locked, m)} في «${t.spec.name}»: ${ea.name} ضد ${eb.name}، ${whenText(m.at)}`);
     }
+    // الفورية: طاولات المباريات تنفتح الحين (بدون انتظار المنبه)، فينتقلون لها على طول
+    if (locked.spec.instant && locked.phase === 'run') await this.alarm();
   }
 
   private async allPro(uids: string[]): Promise<boolean> {
@@ -636,7 +640,7 @@ export class TourRoom extends DurableObject<Env> {
   private async finish(t: Tour) {
     if (await this.ctx.storage.get<boolean>('awarded')) return;
     await this.ctx.storage.put('awarded', true);
-    this.waitClose(t, `انتهت البطولة${this.entrant(t, t.champ) ? `، البطل ${this.entrant(t, t.champ)!.name} 🏆` : ''}. الغرفة تنقفل بعد ١٠ ثواني`);
+    this.waitClose(t, `انتهت البطولة${this.entrant(t, t.champ) ? `، البطل ${this.entrant(t, t.champ)!.name} 🏆` : ''}`);
     const champ = this.entrant(t, t.champ);
     const second = this.entrant(t, t.second);
     const now = Date.now();

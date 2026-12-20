@@ -19,12 +19,16 @@ export const TOUR_KINDS: Partial<Record<GameKind, { teams: boolean; solo: boolea
   ludo: { teams: true, solo: true },
   chess: { teams: false, solo: true },
   lono: { teams: true, solo: true },
-  n99: { teams: false, solo: true },
-  farkle: { teams: false, solo: true },
+  n99: { teams: true, solo: true },
+  farkle: { teams: true, solo: true },
   scopa: { teams: true, solo: true },
 };
 
 export const TOUR_MIN = 4;
+/** البطولة اللي خلصت أو انلغت تبقى في تبويب البطولات ٢٤ ساعة (يرجع لها اللي يبي) */
+export const ENDED_KEEP_MS = 24 * 3600_000;
+export const tourGone = (t: { phase: string; endedAt?: number; created: number }, now: number) =>
+  (t.phase === 'done' || t.phase === 'cancel') && now - (t.endedAt ?? t.created) > ENDED_KEEP_MS;
 export const TOUR_MAX = 16;
 /** البطولة العامة (يسويها المطور والتسجيل مفتوح للكل): لين 64 فريق */
 export const OPEN_MAX = 64;
@@ -189,6 +193,8 @@ export interface Tour {
   bots?: boolean;
   /** الفورية: غرفة الانتظار (طاولة بدون لعب، للمشاركين بس) */
   waitRoom?: string;
+  /** متى خلصت أو انلغت (تبقى في تبويب البطولات ٢٤ ساعة بعدها) */
+  endedAt?: number;
   /** اختيار الشركاء: انتهى (بعد ٥ دقايق: الباقين قرعة أو روبوت) */
   pickDone?: boolean;
   /** طلبات شراكة انرفضت: [من، إلى] (ما يقدر يطلب نفس الشخص مرة ثانية) */
@@ -226,7 +232,7 @@ export function cleanSpec(raw: Record<string, unknown>, now: number): TourSpec |
   if (instant && format === 'league' && seats > 8) return 'الدوري لـ٤ أو ٨ بس، والـ١٦ خروج المغلوب أو مجموعات';
   const bestOf = raw.bestOf === 3 ? 3 : 1;
   const finalBestOf = raw.finalBestOf === 3 ? 3 : bestOf;
-  const turnLimit = kind === 'chess' ? clampInt(raw.turnLimit, 1, 60, 10) : [0, 10, 15, 20, 30].includes(raw.turnLimit as number) ? raw.turnLimit as number : 0;
+  const turnLimit = kind === 'chess' ? clampInt(raw.turnLimit, 1, 60, 10) : [0, 10, 15, 20, 30, 45, 60].includes(raw.turnLimit as number) ? raw.turnLimit as number : 0;
   const p = (raw.pro ?? {}) as Record<string, unknown>;
   const pro = { manualProjects: p.manualProjects === true, qaid: p.qaid === true, sawa: p.sawa !== false, autoLast: p.autoLast !== false };
   let startAt = !instant && typeof raw.startAt === 'number' && Number.isFinite(raw.startAt) ? raw.startAt : 0;

@@ -72,19 +72,19 @@ export class VoiceRoom extends DurableObject<Env> {
    * تعديل القائمة: على النسخة الحالية في الذاكرة مباشرة (بدون انتظار بين القراءة والكتابة) فما يضيع تعديل،
    * ثم نرسل القائمة الجديدة للطاولة لتعرضها (برقم نسخة: ما تعتمد قائمة أقدم لو وصلت متأخرة)
    */
-  private async change(tableId: string, fn: (m: Record<string, Member>) => void, events: string[] = [], except?: string) {
+  private async change(tableId: string, fn: (m: Record<string, Member>) => void, events: string[] = [], except?: string, about?: string[]) {
     const members = await this.load();
     await this.account(members);
     fn(members);
     this.ver += 1;
     await this.ctx.storage.put({ members, ver: this.ver, tableId });
-    await this.push(tableId, events, except);
+    await this.push(tableId, events, except, about ?? (except ? [except] : []));
   }
 
-  private async push(tableId: string, events: string[] = [], except?: string) {
+  private async push(tableId: string, events: string[] = [], except?: string, about: string[] = []) {
     const members = await this.load();
     const list: Record<string, VoiceMember> = Object.fromEntries(Object.entries(members).map(([u, m]) => [u, { sessionId: m.sessionId, muted: m.muted, mic: m.mic }]));
-    await this.env.TABLES.get(this.env.TABLES.idFromString(tableId)).voiceChanged(list, this.ver, events, except)
+    await this.env.TABLES.get(this.env.TABLES.idFromString(tableId)).voiceChanged(list, this.ver, events, except, about)
       .catch((e) => console.error('voice push', (e as Error).message));
   }
 
@@ -275,7 +275,7 @@ export class VoiceRoom extends DurableObject<Env> {
     const leaving = expired.filter((u) => members[u]);
     if (tableId && leaving.length) {
       const names = leaving.map((u) => members[u].name);
-      await this.change(tableId, (x) => { for (const u of leaving) delete x[u]; }, names.map((n) => `${n} غادر المحادثة الصوتية`));
+      await this.change(tableId, (x) => { for (const u of leaving) delete x[u]; }, names.map((n) => `${n} غادر المحادثة الصوتية`), undefined, leaving);
     }
     await this.scheduleDrop(gone);
   }

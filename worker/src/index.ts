@@ -30,7 +30,7 @@ export { BowlingRoom } from './bowling-room';
 export { TourRoom } from './tour-room';
 import { notesFor, publicNote } from './notes';
 import { tourPublic } from './tour-room';
-import { cleanSpec, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
+import { cleanSpec, tourGone, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
 import { pushTo } from './stats';
 
 /** إطارات الصورة بالترتيب، وعدد ألوان الاسم */
@@ -909,8 +909,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const ids = await hub(user.uid).tours();
         const list = (await Promise.all(ids.slice(0, 30).map(async (id) => {
           const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
-          // اللي خلصت أو انلغت ما تطلع
-          if (!t || t.phase === 'cancel' || t.phase === 'done') return null;
+          // اللي خلصت أو انلغت تبقى ٢٤ ساعة بعدها
+          if (!t || tourGone(t, Date.now())) return null;
           const v = tourPublic(t, user.uid);
           return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, isOwner: v.isOwner, myInvite: v.myInvite, next: v.next, champ: v.champ, teams: v.entrants.length || v.players.length };
         }))).filter((x) => x && (x.myInvite !== 'd' || x.isOwner));
@@ -924,8 +924,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const gone: string[] = [];
         const list = (await Promise.all(ids.slice(0, 120).map(async (id) => {
           const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
-          // اللي خلصت أو انلغت: تطلع من القائمة على طول
-          if (!t || t.phase === 'cancel' || t.phase === 'done') { gone.push(id); return null; }
+          // اللي خلصت أو انلغت: تبقى ٢٤ ساعة، بعدها تطلع من القائمة
+          if (!t || tourGone(t, now)) { gone.push(id); return null; }
           const v = tourPublic(t, user.uid, now);
           const friendIn = t.players.some((p) => p.st !== 'd' && friendSet.has(p.uid));
           const live = t.matches.filter((m) => m.st === 'live').length;

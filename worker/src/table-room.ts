@@ -572,7 +572,7 @@ export class TableRoom extends DurableObject<Env> {
     return this.serial(async () => {
       const t = await this.load();
       if (!t?.tourWait || t.tourWait.closeAt) return;
-      const closeAt = Date.now() + 10_000;
+      const closeAt = Date.now() + 1500;
       await this.save({ ...t, tourWait: { ...t.tourWait, closeAt } });
       this.broadcast([text]);
       await this.ctx.storage.setAlarm(closeAt);
@@ -984,7 +984,7 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** غرفة الصوت تغيّرت قائمتها: نحفظها لحالها ونرسلها (ما نلمس حالة اللعب) */
-  async voiceChanged(list: Record<string, VoiceMember>, ver: number, events: string[], except?: string): Promise<void> {
+  async voiceChanged(list: Record<string, VoiceMember>, ver: number, events: string[], except?: string, about: string[] = except ? [except] : []): Promise<void> {
     await this.loadVoice();
     if (ver <= this.voiceVer) return;
     this.voiceMap = list;
@@ -997,7 +997,8 @@ export class TableRoom extends DurableObject<Env> {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
       try {
         // البطولة: اللاعبين ما يوصلهم شي عن صوت المتفرجين
-        const hide = !!t.tour && t.tour.uids.includes(a.uid) && !!except && !t.tour.uids.includes(except);
+        // (انضم أو غادر متفرج، أو انقطع: أي حدث صوت عن غير اللاعبين ما يوصلهم أبداً)
+        const hide = !!t.tour && t.tour.uids.includes(a.uid) && (!about.length || about.some((u) => !t.tour!.uids.includes(u)));
         if (events.length && a.uid !== except && !hide) this.out(ws, JSON.stringify({ type: 'events', events }));
         // التطبيقات الجديدة: رسالة صغيرة فيها القائمة بس. القديمة: الحالة كاملة كالسابق
         this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid) }));
@@ -1839,9 +1840,11 @@ export class TableRoom extends DurableObject<Env> {
     }
     this.toVoice((v) => v.closeAll());
     const id = current?.id;
+    // غرفة انتظار البطولة وطاولاتها: يرجعون للرئيسية على طول (بدون شاشة «أُغلقت الطاولة»)
+    const home = !!(current?.tourWait || current?.tour);
     for (const ws of this.ctx.getWebSockets()) {
       try {
-        ws.send(JSON.stringify({ type: 'closed' }));
+        ws.send(JSON.stringify(home ? { type: 'closed', home: true } : { type: 'closed' }));
         ws.close(1000, 'table closed');
       } catch { /* already closed */ }
     }
