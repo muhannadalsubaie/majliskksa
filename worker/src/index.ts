@@ -799,6 +799,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const now = Date.now();
         const spec = cleanSpec((b.spec ?? {}) as Record<string, unknown>, now);
         if (typeof spec === 'string') return json({ error: 'tour-spec', message: spec }, 400);
+        // البطولة الفردية فورية دايماً (المواعيد للبطولة العامة بس)
+        if (!spec.instant) return json({ error: 'tour-spec', message: 'حدّث التطبيق: البطولة الفردية صارت فورية' }, 400);
         // المدعوين من الأصدقاء بس (والمنظّم يشارك لو اختار)
         const friends = (await hub(user.uid).getState()).friends;
         const fname = new Map(friends.map((f) => [f.uid, f.username]));
