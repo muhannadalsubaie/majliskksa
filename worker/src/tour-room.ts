@@ -362,7 +362,7 @@ export class TourRoom extends DurableObject<Env> {
     this.changed(locked);
     const first = Math.min(...locked.matches.map((m) => m.at));
     const when = new Date(first + 3 * HOUR).toISOString().slice(5, 16).replace('T', ' ');
-    this.tell([...this.everyone(locked), t.owner.uid], 'البطولة جاهزة 🏆', `اكتملت بطولة «${t.spec.name}» (${locked.entrants.length} ${t.spec.teamSize === 2 ? 'فرق' : 'لاعبين'}). أول مباراة ${when}. الجدول في صفحة البطولة`);
+    this.tell([...this.everyone(locked), t.owner.uid], 'البطولة جاهزة 🏆', `اكتملت بطولة «${t.spec.name}» (${locked.entrants.length} ${t.spec.teamSize === 2 ? 'فرق' : 'لاعبين'}). ${t.spec.instant ? 'تبدأ بعد ١٠ ثواني' : `أول مباراة ${when}`}. الجدول في صفحة البطولة`);
     for (const m of locked.matches.filter((x) => x.a && x.b).sort((x, y) => x.at - y.at).slice(0, 16)) {
       const ea = this.entrant(locked, m.a), eb = this.entrant(locked, m.b);
       if (ea && eb) this.feed(locked, 'match', `${matchLabel(locked, m)} في «${t.spec.name}»: ${ea.name} ضد ${eb.name}، ${whenText(m.at)}`);
