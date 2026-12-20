@@ -28,6 +28,18 @@ export interface HubState {
   invites: TableInvite[];
 }
 
+/** تنبيه في صفحة التنبيهات (الجرس في الرئيسية): يبقى ٢٤ ساعة وينمسح */
+export interface Note {
+  id: string; at: number;
+  /** invite دعوة بطولة، match مين ضد مين، result نتيجة، qualify تأهل، champ بطل، dev من المطور، table دعوة طاولة، tour غيرها */
+  kind: 'invite' | 'match' | 'result' | 'qualify' | 'champ' | 'dev' | 'table' | 'tour';
+  text: string;
+  /** البطولة (للدعوة: زر انضم/رفض، وللباقي: يفتح صفحتها) */
+  tourId?: string;
+}
+export const NOTE_TTL_MS = 24 * 3600_000;
+const NOTES_MAX = 100;
+
 /** الدعوة صالحة لعشر دقائق */
 const INVITE_TTL_MS = 10 * 60_000;
 /** التطبيق ينبض كل 15 ثانية: من انقطعت نبضته أكثر من هذا يُعتبر غير متصل (انقطع نته بلا إغلاق للاتصال) */
@@ -412,7 +424,25 @@ export class UserHub extends DurableObject<Env> {
     return 0;
   }
 
+  // ───── التنبيهات (٢٤ ساعة) ─────
+  async notesNow(): Promise<Note[]> {
+    const all = (await this.ctx.storage.get<Note[]>('notes')) ?? [];
+    return all.filter((n) => Date.now() - n.at < NOTE_TTL_MS);
+  }
+  /** تنبيه جديد: ينحفظ ويوصل للتطبيق المفتوح على طول (يزيد رقم الجرس) */
+  async addNote(n: Omit<Note, 'id' | 'at'> & { at?: number }): Promise<Note> {
+    const note: Note = { ...n, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: n.at ?? Date.now() };
+    const list = [note, ...(await this.notesNow())].slice(0, NOTES_MAX);
+    await this.ctx.storage.put('notes', list);
+    await this.sendEvent({ type: 'note', note });
+    return note;
+  }
+  /** آخر مرة فتح صفحة التنبيهات (اللي بعدها جديد) */
+  async notesSeen(): Promise<number> { return (await this.ctx.storage.get<number>('notesSeen')) ?? 0; }
+  async markNotesSeen(at: number): Promise<void> { await this.ctx.storage.put('notesSeen', at); }
   async pushInvite(invite: TableInvite): Promise<void> {
+    // دعوة طاولة من صديق (مو مقعد بطولة): تنحفظ في التنبيهات بعد
+    if (invite.code) void this.addNote({ kind: 'table', text: `${invite.fromName} دعاك لطاولة${invite.game ? ` ${invite.game}` : ''}` }).catch(() => {});
     const invites = (await this.invitesNow()).filter((i) => i.tableId !== invite.tableId);
     invites.push(invite);
     await this.ctx.storage.put('invites', invites);

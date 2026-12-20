@@ -27,6 +27,7 @@ export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
 export { BowlingRoom } from './bowling-room';
 export { TourRoom } from './tour-room';
+import { notesFor, publicNote } from './notes';
 import { tourPublic } from './tour-room';
 import { cleanSpec, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_MONTH, type Tour } from '../../shared/tour';
 import { pushTo } from './stats';
@@ -310,6 +311,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const a = { id: Date.now(), text: b.announce.trim().slice(0, 1000) };
         await env.HUBS.get(env.HUBS.idFromName('__announce__')).setAnnounce(a);
         await env.PRESENCE.get(env.PRESENCE.idFromName('global')).announce(a).catch(() => {});
+        await publicNote(env, { kind: 'dev', text: a.text }).catch(() => {});
       }
       const uids = Array.isArray(b.uids) ? b.uids.filter((u): u is string => typeof u === 'string').slice(0, 100) : [];
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
@@ -1198,6 +1200,12 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     const support = () => env.HUBS.get(env.HUBS.idFromName('__support__'));
     // ───── إعلان المطور: رسالة توصل لكل مستخدمي التطبيق مرة وحدة (بدون رد ولا تفاعل) ─────
     const announceHub = () => env.HUBS.get(env.HUBS.idFromName('__announce__'));
+    // ───── صفحة التنبيهات (الجرس في الرئيسية): آخر ٢٤ ساعة ─────
+    if (pathname === '/me/notes' && request.method === 'GET') return json(await notesFor(env, user.uid));
+    if (pathname === '/me/notes/seen' && request.method === 'POST') {
+      await env.HUBS.get(env.HUBS.idFromName(user.uid)).markNotesSeen(Date.now());
+      return json({ ok: true });
+    }
     if (pathname === '/me/announce' && request.method === 'GET') {
       await devCleanup();
       return json({ announce: await announceHub().getAnnounce(), dev: await isDev() });
@@ -1211,6 +1219,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const a = { id: Date.now(), text };
       await announceHub().setAnnounce(a);
       await env.PRESENCE.get(env.PRESENCE.idFromName('global')).announce(a).catch(() => {});
+      await publicNote(env, { kind: 'dev', text }).catch(() => {});
       return json({ ok: true, id: a.id });
     }
     // حساب المطور: يلغي كل صداقاته (من عنده ومن عندهم) والطلبات الواصلة له
