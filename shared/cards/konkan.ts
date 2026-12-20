@@ -228,7 +228,7 @@ export function meld(s: KonkanState, seat: number, ids: number[]): KonkanState {
   if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
   if (s.step !== 'act') fail('اسحب أول');
   const cards = takeFromHand(s, seat, ids);
-  if (jokerCount(cards) > 1) fail('جوكر واحد بس في كل تنزيل');
+  if (jokerCount(cards) > 1) fail('جوكر واحد بس في كل مشروع');
   const last = lastCardRule(s.hands[seat], ids);
   if (last) fail(last);
   const info = meldInfo(cards);
@@ -254,18 +254,18 @@ export function layoff(s: KonkanState, seat: number, meldId: number, ids: number
   if (s.phase !== 'playing' || s.turn !== seat) fail('ليس دورك');
   if (s.step !== 'act') fail('اسحب أول');
   const m = s.melds.find((x) => x.id === meldId);
-  if (!m) fail('اختر تنزيل');
+  if (!m) fail('اختر مشروع');
   if (!canLayoff(s, seat) && !s.pending.includes(meldId)) fail(`لازم تفتح أول بـ${openMinOf(s)} أو أكثر`);
   const cards = takeFromHand(s, seat, ids);
   // الجوكر اللي أخذه بالتبديل: ينزل في تنزيل جديد بس (ما ينلصق)
-  if (s.swapped && ids.includes(s.swapped.joker)) fail('الجوكر اللي أخذته لازم تسوي فيه تنزيل جديد، أو رجّعه مكانه');
+  if (s.swapped && ids.includes(s.swapped.joker)) fail('الجوكر اللي أخذته لازم تسوي فيه مشروع جديد، أو رجّعه مكانه');
   const last = lastCardRule(s.hands[seat], ids);
   if (last) fail(last);
   // جوكر واحد بس في كل تنزيل (التنزيلات القديمة اللي فيها جوكرين تبقى، بس ما ينضاف لها جوكر)
-  if (jokerCount(cards) && jokerCount(m!.cards) + jokerCount(cards) > 1) fail('هالتنزيل فيه جوكر، جوكر واحد بس في كل تنزيل');
+  if (jokerCount(cards) && jokerCount(m!.cards) + jokerCount(cards) > 1) fail('هالمشروع فيه جوكر، جوكر واحد بس في كل مشروع');
   const all = [...m!.cards, ...cards];
   const info = meldInfo(all);
-  if (!info || info.kind !== m!.kind) fail('الأوراق ما تركب على هالتنزيل');
+  if (!info || info.kind !== m!.kind) fail('الأوراق ما تركب على هالمشروع');
   if (downCount(s, seat) + cards.length > MAX_DOWN) fail(downMsg);
   return goneOut({
     ...s, melds: s.melds.map((x) => (x.id === meldId ? { ...x, cards: all } : x)), down: addDown(s, seat, cards.length),
@@ -338,7 +338,7 @@ export function returnJoker(s: KonkanState, seat: number): KonkanState {
   if (!sw || !joker) fail('ما عندك جوكر ترجعه');
   const m = s.melds.find((x) => x.id === sw!.meld);
   const card = m?.cards.find((c) => c.id === sw!.card);
-  if (!m || !card) fail('الورقة ما عادت في التنزيل');
+  if (!m || !card) fail('الورقة ما عادت في المشروع');
   return {
     ...s,
     melds: s.melds.map((x) => (x.id === m!.id ? { ...x, cards: x.cards.map((c) => (c.id === card!.id ? joker! : c)) } : x)),
@@ -370,7 +370,7 @@ export function discard(s: KonkanState, seat: number, id: number): KonkanState {
   if (s.swapped && s.hands[seat].some((c) => c.id === s.swapped!.joker)) fail('لازم تنزّل الجوكر اللي أخذته، أو رجّعه مكانه');
   const rest = s.hands[seat].filter((c) => c.id !== id);
   const allAtOnce = !s.opened[seat] && rest.length === 0;
-  if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < openMinOf(s)) fail(`تنزيلك ${pendingValue(s)}، لازم ${openMinOf(s)} أو أكثر (أو تراجع)`);
+  if (!s.opened[seat] && s.pending.length && !allAtOnce && pendingValue(s) < openMinOf(s)) fail(`مشاريعك ${pendingValue(s)}، لازم ${openMinOf(s)} أو أكثر (أو تراجع)`);
   const opened = s.pending.length ? { ...s.opened, [seat]: true } : s.opened;
   const t: KonkanState = { ...s, hands: { ...s.hands, [seat]: rest }, pile: [...s.pile, card!], opened, pending: [], took: null };
   if (!rest.length) return endRound(t, seat, allAtOnce);
@@ -578,7 +578,7 @@ function konkanBoard(s: KonkanState, me: number, names: string[]): CardsBoard {
   if (me >= 0 && s.phase === 'playing' && s.seats.includes(me) && !s.opened[me]) {
     const v = pendingValue(s.turn === me ? s : { ...s, pending: [] });
     const took = s.turn === me && s.took !== null ? s.hands[me].find((c) => c.id === s.took) : null;
-    b.progress = { value: v, need: openMinOf(s), text: `تنزيلك ${v} من ${openMinOf(s)}${took ? `، ولازم تنزّل ${cardName(took)} اللي أخذتها` : ''}` };
+    b.progress = { value: v, need: openMinOf(s), text: `مشاريعك ${v} من ${openMinOf(s)}${took ? `، ولازم تنزّل ${cardName(took)} اللي أخذتها` : ''}` };
   }
   return b;
 }
@@ -594,10 +594,10 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     if (top && !isJoker(top)) buttons.push({ id: 'draw:pile', label: `خذ ${cardName(top)}`, primary: true });
   }
   if (myTurn && s.step === 'act') {
-    buttons.push({ id: 'meld', label: 'نزّل المحدد', primary: true, needsSelection: true });
+    buttons.push({ id: 'meld', label: 'نزّل المشروع', primary: true, needsSelection: true });
     buttons.push({ id: 'discard', label: 'ارمِ المحدد', needsSelection: true });
     // التراجع قبل ما يوصل ٥١ بس: بعدها خلاص فتح
-    if (s.pending.length && pendingValue(s) < openMinOf(s)) buttons.push({ id: 'undo', label: 'تراجع عن التنزيل' });
+    if (s.pending.length && pendingValue(s) < openMinOf(s)) buttons.push({ id: 'undo', label: 'رجّع المشروع' });
     // أخذ من الأرض وما نزّلها: يقدر يرجعها ويسحب من جديد
     if (s.took !== null && s.hands[me]?.some((c) => c.id === s.took)) buttons.push({ id: 'return', label: 'رجّع ورقة الأرض' });
     // تبديل الجوكر: فاتح، وعنده ورقة تعوّض جوكر نازل
@@ -613,7 +613,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     game: 'konkan',
     myTurn,
     prompt: !myTurn ? '' : s.step === 'draw' ? `دورك، اسحب ورقة${top ? ` أو خذ ${cardName(top)} من الأرض` : ''}`
-      : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: سوّ فيه تنزيل جديد، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
+      : s.swapped && s.hands[me]?.some((c) => c.id === s.swapped!.joker) ? 'أخذت الجوكر: سوّ فيه مشروع جديد، أو رجّعه مكانه' : 'دورك، ارمِ ورقة',
     status,
     // فرق: نتيجة لكل فريق (مجموع الشريكين)
     scores: s.teams ? teamIdx(s).map((t) => ({ name: konkanTeamName(s, names, t), value: konkanTeamTotals(s)[t] }))
@@ -623,7 +623,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     center: [],
     // التنزيلات مجمعة: كل لاعب تنزيلاته تحت اسمه
     piles: [...s.melds].sort((a, b) => s.seats.indexOf(a.owner) - s.seats.indexOf(b.owner) || a.id - b.id)
-      .map((m) => ({ id: `meld:${m.id}`, title: m.kind === 'set' ? 'مجموعة' : 'سرا', text: `تنزيل ${names[m.owner]}، ${meldText(m)}`, cards: orderMeld(m.cards).map(face), group: names[m.owner] })),
+      .map((m) => ({ id: `meld:${m.id}`, title: m.kind === 'set' ? 'مجموعة' : 'سرا', text: `مشروع ${names[m.owner]}، ${meldText(m)}`, cards: orderMeld(m.cards).map(face), group: names[m.owner] })),
     board: s.phase === 'over' ? undefined : konkanBoard(s, me, names),
     hand: hand.map((c) => ({ id: c.id, r: c.r, s: c.s, label: cardName(c), legal: myTurn && s.step === 'act' })),
     select: true,
@@ -631,7 +631,7 @@ function ui(s: KonkanState, mySeat: number | null, names: string[]): CardsUi {
     reads: {
       up: turnText,
       down: `النقاط: ${allOf(s).map((x) => `${names[x]} ${s.scores[x]}${s.seats.includes(x) ? '' : '، طلع'}`).join('، ')}. ${ruleText(s)}`,
-      left: s.melds.length ? s.melds.map((m, k) => `${k + 1}، ${names[m.owner]}: ${meldText(m)}`).join('. ') : 'ما فيه تنزيلات',
+      left: s.melds.length ? s.melds.map((m, k) => `${k + 1}، ${names[m.owner]}: ${meldText(m)}`).join('. ') : 'لا يوجد مشاريع على الأرض',
       right: `${status}. ${allOf(s).map((x) => (s.seats.includes(x) ? `${names[x]} ${s.hands[x].length} أوراق${s.opened[x] ? '، نازل' : ''}` : `${names[x]} طلع`)).join('، ')}`,
     },
   };
@@ -643,9 +643,9 @@ function events(before: KonkanState, after: KonkanState, seat: number, a: CardAc
   if (a.op === 'button') {
     if (a.id === 'draw:stock') out.push(`${n} سحب ورقة`);
     else if (a.id === 'draw:pile') out.push(`${n} أخذ ${cardName(before.pile[before.pile.length - 1])} من الأرض`);
-    else if (a.id === 'meld') out.push(`${n} نزّل ${meldText(after.melds[after.melds.length - 1])}`);
+    else if (a.id === 'meld') out.push(`${n} نزّل مشروع ${meldText(after.melds[after.melds.length - 1])}`);
     else if (a.id.startsWith('pile:meld:')) out.push(`${n} لصق ${(a.cards ?? []).map((id) => cardName(before.hands[seat].find((c) => c.id === id)!)).join('، ')}`);
-    else if (a.id === 'undo') out.push(`${n} رجّع تنزيله`);
+    else if (a.id === 'undo') out.push(`${n} رجّع المشروع`);
     else if (a.id === 'return') out.push(`${n} رجّع ${cardName(after.pile[after.pile.length - 1])} للأرض`);
     else if (a.id === 'swap' && after.swapped) out.push(`${n} بدّل الجوكر بـ${cardName(before.hands[seat].find((c) => c.id === after.swapped!.card)!)}`);
     else if (a.id === 'returnJoker') out.push(`${n} رجّع الجوكر مكانه`);

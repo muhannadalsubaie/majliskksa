@@ -450,7 +450,7 @@ describe('الكنكان: الجوكر', () => {
     expect(r.melds.find((m) => m.id === 101)!.cards.some((c) => c.id === 9002)).toBe(true);
     expect(r.hands[p].some((c) => c.id === 9101)).toBe(true);
     // ما يلصقه على تنزيل موجود: لازم تنزيل جديد
-    expect(() => e.apply(a, p, { op: 'button', id: 'pile:meld:103', cards: [9002] }, seededRng(1), names)).toThrow('تنزيل جديد');
+    expect(() => e.apply(a, p, { op: 'button', id: 'pile:meld:103', cards: [9002] }, seededRng(1), names)).toThrow('مشروع جديد');
     // تنزيل جديد فيه الجوكر (2 شريا، 3 شريا، جوكر) ويرمي عادي
     a = e.apply(a, p, { op: 'button', id: 'meld', cards: [9103, 9105, 9002] }, seededRng(1), names).state;
     expect(() => e.apply(a, p, { op: 'button', id: 'discard', cards: [9104] }, seededRng(1), names)).not.toThrow();
