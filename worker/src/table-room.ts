@@ -809,7 +809,8 @@ export class TableRoom extends DurableObject<Env> {
   private newApp(uid: string): boolean {
     return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= 2; });
   }
-  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && this.hiddenFromOld(t); }
+  /** طاولة لعبة جديدة أو بطولة: النسخة القديمة من التطبيق ما تعرف تشغّلها (دائماً، حتى بعد فتح الإخفاء) */
+  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && !STAGING && (NEW_KINDS.includes(kindOf(t)) || !!t.tour || !!t.tourWait); }
 
   async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean } | null> {
     const t = await this.load();

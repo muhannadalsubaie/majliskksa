@@ -458,7 +458,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const body = (await request.json().catch(() => ({}))) as { invite?: unknown; password?: unknown };
       const invite = typeof body.invite === 'string' ? body.invite.slice(0, 20) : undefined;
       const password = typeof body.password === 'string' ? body.password.trim().slice(0, 20) : undefined;
-      const r = await env.TABLES.get(env.TABLES.idFromString(joinMatch[1])).joinTable({ uid: user.uid, username }, invite, password);
+      const room = env.TABLES.get(env.TABLES.idFromString(joinMatch[1]));
+      // النسخة القديمة ما تعرف الألعاب الجديدة ولا البطولات
+      if (!newApp && (await room.isNewTable().catch(() => false))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      const r = await room.joinTable({ uid: user.uid, username }, invite, password);
       if (!('error' in r)) await hub(user.uid).setTable(joinMatch[1]);
       return 'error' in r ? json(r, r.error === 'not-enough-coins' ? 402 : 400) : json(r);
     }
@@ -470,6 +473,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (reqMatch[2]) return json(await room.joinRequestStatus(user.uid));
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
+      if (!newApp && (await room.isNewTable().catch(() => false))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.requestJoin({ uid: user.uid, username });
       return 'error' in r ? json(r, 400) : json(r);
     }
