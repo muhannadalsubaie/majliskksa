@@ -13,6 +13,17 @@ const H = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }
 const short = (u: string) => `${u.slice(0, 4)}…`;
 const when = (v: unknown) => (v ? new Date(typeof v === 'number' || /^\d+$/.test(String(v)) ? Number(v) : String(v)).toISOString().slice(0, 16).replace('T', ' ') : '-');
 
+// WHO_NAME=reset: اللي انطلب منهم يختارون اسم جديد، وش اختاروا
+if (process.env.WHO_NAME === 'reset') {
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runQuery`, {
+    method: 'POST', headers: H,
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'nameReset' }, op: 'EQUAL', value: { booleanValue: true } } }, limit: 20 } }),
+  });
+  const rows = ((await r.json()) as { document?: { name: string; fields?: { username?: { stringValue?: string } } } }[]).filter((x) => x.document);
+  console.log('### الأسماء الجديدة');
+  for (const x of rows) console.log(`- ${short(x.document!.name.split('/').pop()!)}: ${x.document!.fields?.username?.stringValue || 'لسا ما اختار'}`);
+  process.exit(0);
+}
 const holder = await db.get('usernames', key);
 console.log(`### الاسم «${name}»`);
 console.log(`- الحجز الرسمي (usernames): ${holder?.uid ? short(String(holder.uid)) : 'ما فيه'}`);
