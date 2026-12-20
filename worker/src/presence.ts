@@ -77,6 +77,23 @@ export class Presence extends DurableObject<Env> {
     await this.soon();
   }
 
+  /** غيّر اسمه: القائمة تاخذ الاسم الجديد على طول (كان الاسم القديم يبقى محفوظ ويطلع اسمين مثل بعض) */
+  async rename(uid: string, name: string) {
+    const m = await this.hubMap();
+    if (uid in m) { m[uid] = name; await this.saveHubs(); }
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = ws.deserializeAttachment() as Who | null;
+      if (who?.uid === uid) ws.serializeAttachment({ ...who, name });
+    }
+  }
+
+  /** الأسماء المحفوظة: تنمسح كل يوم وتنجاب من جديد (احتياط لو تغيّر اسم أحد بطريقة ثانية) */
+  async refreshNames() {
+    const m = await this.hubMap();
+    for (const u of Object.keys(m)) m[u] = '';
+    await this.saveHubs();
+  }
+
   async hubOffline(uid: string) {
     const m = await this.hubMap();
     if (!(uid in m)) return;
@@ -133,6 +150,9 @@ export class Presence extends DurableObject<Env> {
       }))).filter((u): u is string => !!u);
       if (gone.length) { for (const u of gone) delete m[u]; await this.saveHubs(); }
     }
+    // مرة باليوم: الأسماء المحفوظة تنجاب من جديد
+    const namesAt = (await this.ctx.storage.get<number>('namesAt')) ?? 0;
+    if (Date.now() - namesAt >= 86_400_000) { await this.ctx.storage.put('namesAt', Date.now()); await this.refreshNames(); }
     const n = await this.total();
     if (n !== this.lastSent) await this.broadcast();
     await this.sendDeltas();

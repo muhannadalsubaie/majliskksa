@@ -353,6 +353,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const hubOf = (id: string) => env.HUBS.get(env.HUBS.idFromName(id));
       const friends = await hubOf(uid).friendIds();
       for (const f of friends) await hubOf(f).renameFriend(uid, username);
+      await env.PRESENCE.get(env.PRESENCE.idFromName('global')).rename(uid, username).catch(() => {});
       return json({ ok: true, friendsUpdated: friends.length });
     }
 
@@ -652,6 +653,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       } else await db.update('usernames', newKey, { username });
       const friends = await hub(user.uid).friendIds();
       for (const f of friends) await hub(f).renameFriend(user.uid, username);
+      // قائمة المتصلين: الاسم الجديد على طول
+      await env.PRESENCE.get(env.PRESENCE.idFromName('global')).rename(user.uid, username).catch(() => {});
       return json({ ok: true, username, nextAt: devAcct ? 0 : now + RENAME_EVERY_MS });
       } finally { if (body.check !== true) await hub(user.uid).unlock('username'); }
     }
