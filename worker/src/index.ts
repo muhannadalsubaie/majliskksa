@@ -874,13 +874,14 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const ids = await hub(user.uid).tours();
         const list = (await Promise.all(ids.slice(0, 30).map(async (id) => {
           const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
-          if (!t) return null;
+          // اللي خلصت أو انلغت ما تطلع
+          if (!t || t.phase === 'cancel' || t.phase === 'done') return null;
           const v = tourPublic(t, user.uid);
           return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, isOwner: v.isOwner, myInvite: v.myInvite, next: v.next, champ: v.champ, teams: v.entrants.length || v.players.length };
         }))).filter((x) => x && (x.myInvite !== 'd' || x.isOwner));
         return json({ tours: list });
       }
-      // تبويب البطولات: كل البطولات (الشغالة أول، ثم اللي تنتظر الموافقات، ثم اللي خلصت قريب)
+      // تبويب البطولات: البطولات الشغالة أول، ثم اللي تنتظر الموافقات (اللي خلصت أو انلغت ما تطلع)
       if (pathname === '/tours/public') {
         const reg = hub('__tours__');
         const ids = await reg.publicTours();
@@ -888,9 +889,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const gone: string[] = [];
         const list = (await Promise.all(ids.slice(0, 120).map(async (id) => {
           const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
-          // الملغية، واللي خلصت من أكثر من أسبوعين: تطلع من القائمة
-          const lastAt = t ? Math.max(t.created, ...t.matches.map((m) => m.at)) : 0;
-          if (!t || t.phase === 'cancel' || (t.phase === 'done' && now - lastAt > 14 * 86_400_000)) { gone.push(id); return null; }
+          // اللي خلصت أو انلغت: تطلع من القائمة على طول
+          if (!t || t.phase === 'cancel' || t.phase === 'done') { gone.push(id); return null; }
           const v = tourPublic(t, user.uid, now);
           const friendIn = t.players.some((p) => p.st !== 'd' && friendSet.has(p.uid));
           const live = t.matches.filter((m) => m.st === 'live').length;
