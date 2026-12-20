@@ -282,6 +282,26 @@ export class Firestore {
     return out;
   }
 
+  /** مستندات مجموعة كاملة بطلب واحد (حتى 100) — لقائمة الطاولات الجديدة */
+  async listFull(collection: string, max = 100): Promise<Record<string, string | number | boolean>[]> {
+    const res = await fetch(`${this.base()}/${coll(collection)}?pageSize=${max}`, {
+      headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
+    });
+    if (!res.ok) throw new Error(`firestore ${res.status}`);
+    const data = (await res.json()) as { documents?: { name: string; fields?: Record<string, { stringValue?: string; integerValue?: string; doubleValue?: number; booleanValue?: boolean; timestampValue?: string }> }[] };
+    return (data.documents ?? []).map((doc) => {
+      const out: Record<string, string | number | boolean> = { id: doc.name.split('/').pop()! };
+      for (const [k, v] of Object.entries(doc.fields ?? {})) {
+        if (v.stringValue !== undefined) out[k] = v.stringValue;
+        else if (v.integerValue !== undefined) out[k] = Number(v.integerValue);
+        else if (v.doubleValue !== undefined) out[k] = v.doubleValue;
+        else if (v.booleanValue !== undefined) out[k] = v.booleanValue;
+        else if (v.timestampValue !== undefined) out[k] = v.timestampValue;
+      }
+      return out;
+    });
+  }
+
   async listIds(collection: string): Promise<string[]> {
     const res = await fetch(`${this.base()}/${coll(collection)}?pageSize=300&mask.fieldPaths=status`, {
       headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },

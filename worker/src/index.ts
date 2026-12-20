@@ -53,6 +53,9 @@ const REWARDED_UNITS = ['ca-app-pub-4779146366215281/9350713079', 'ca-app-pub-47
 /** آخر نسخة مرفوعة قبل ما ينتقل رقم النسخة للخادم (تتحدث بعدها تلقائي من أدوات الرفع) */
 const APP_VERSION_SEED = { android: 10224, ios: 1249 };
 
+/** قائمة الطاولات الجديدة (للنسخة الجديدة على الخادم العام) محفوظة لحظياً */
+let newTablesCache: { at: number; rows: Record<string, string | number | boolean>[] } = { at: 0, rows: [] };
+
 export default {
   /** تنظيف دوري: إزالة الطاولات المغلقة/المهجورة من قائمة الانضمام */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
@@ -558,10 +561,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       }
       // الأشياء الجديدة (ألعاب جديدة وطاولات البطولات) قبل نزول التحديث: للنسخة الجديدة بس
       if (newApp && !STAGING) {
-        for (const id of (await db.listIds('newTables').catch(() => [] as string[])).filter((x) => /^[0-9a-f]{64}$/.test(x)).slice(0, 60)) {
-          const d = await db.getFull('newTables', id).catch(() => null);
-          if (d) out.push({ id, ...d });
+        // طلب واحد، ومحفوظ ثانيتين (التطبيق يسأل كل ٦ ثواني)
+        if (Date.now() - newTablesCache.at > 2000) {
+          newTablesCache = { at: Date.now(), rows: (await db.listFull('newTables').catch(() => [])).filter((d) => /^[0-9a-f]{64}$/.test(String(d.id))) };
         }
+        out.push(...newTablesCache.rows);
       }
       return json({ tables: out });
     }
