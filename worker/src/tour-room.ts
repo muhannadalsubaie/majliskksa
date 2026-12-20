@@ -107,7 +107,7 @@ export class TourRoom extends DurableObject<Env> {
   async get(): Promise<Tour | null> { return this.load(); }
 
   /** المدعو يوافق أو يرفض */
-  async respond(uid: string, ok: boolean): Promise<{ ok: true; wait?: string } | { error: string }> {
+  async respond(uid: string, ok: boolean): Promise<{ ok: true; wait?: string; pick?: boolean } | { error: string }> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
     if (t.spec.pick ? !pickOpen(t) : t.phase !== 'invite') return { error: 'tour-locked' };
@@ -120,7 +120,7 @@ export class TourRoom extends DurableObject<Env> {
     if (!ok) this.tell([t.owner.uid], 'البطولة', `${p.name} اعتذر عن بطولة «${t.spec.name}»`);
     // الفورية: اللي وافق ينتقل لغرفة الانتظار
     const wait = ok && next.spec.instant ? await this.waitRoom(next).catch(() => undefined) : undefined;
-    if (next.spec.pick) return { ok: true, ...(wait ? { wait } : {}) };
+    if (next.spec.pick) return { ok: true, ...(wait ? { wait } : {}), ...(ok ? { pick: true } : {}) };
     // الفورية: أول ما يكتمل العدد تبدأ على طول (ولو ما اكتمل، المنظم يختار بعد ٥ دقايق)
     if (next.spec.instant) { if (ok && instantCount(next) >= (next.spec.seats ?? 4)) await this.lock(); return { ok: true, ...(wait ? { wait } : {}) }; }
     // الكل رد: تنقفل الحين

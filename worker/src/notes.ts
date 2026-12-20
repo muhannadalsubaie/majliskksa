@@ -28,7 +28,8 @@ export async function notesFor(env: Env, uid: string): Promise<{ notes: (Note & 
     await Promise.all(ids.map(async (id) => {
       try {
         const t = await TOURS.get(TOURS.idFromString(id)).get();
-        if (!t || t.phase !== 'invite') return;
+        // اختيار الشركاء: البطولة شغالة من البداية، والدعوة مفتوحة لين ينتهي وقت الاختيار
+        if (!t || (t.phase !== 'invite' && !(t.spec.pick && !t.pickDone && t.phase === 'run'))) return;
         if (t.open) { if (Date.now() < t.open.closeAt && !t.players.some((p) => p.uid === uid)) live.add(id); }
         else if (t.players.some((p) => p.uid === uid && p.st === 'p')) live.add(id);
       } catch { /* بطولة محذوفة */ }

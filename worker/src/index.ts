@@ -836,7 +836,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           await hub('__tours__').addPublicTour(tour.id).catch(() => {});
           // الفورية والمنظم مشارك: ينتقل لغرفة الانتظار على طول
           const wait = spec.instant && play ? ((await TOURS.get(id).get().catch(() => null)) as Tour | null)?.waitRoom : undefined;
-          return json({ id: tour.id, ...(wait ? { wait } : {}) });
+          return json({ id: tour.id, ...(wait ? { wait } : {}), ...(spec.pick && play ? { pick: true } : {}) });
         } finally {
           if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
         }
