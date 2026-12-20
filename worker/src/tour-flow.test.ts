@@ -311,7 +311,8 @@ describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)
     expect(fin.a && fin.b).toBeTruthy();
     expect(fin.a).toBe(r1.win === 'a' ? m1.a : m1.b);
     expect(fin.b).toBe(m2.a);
-    await w.runUntil(fin.at - 5 * 60_000 + 1000);
+    // لو المباراة الأولى طوّلت، موعد النهائي صار الحين (فنمشي الوقت شوي بعده)
+    await w.runUntil(Math.max(fin.at - 5 * 60_000, Date.now()) + 2000);
     tour = (await room.get())!;
     const f = tour.matches.find((x) => x.id === fin.id)!;
     expect(f.st).toBe('open');
