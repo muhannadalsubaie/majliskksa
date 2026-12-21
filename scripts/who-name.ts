@@ -50,14 +50,29 @@ if (process.env.WHO_NAME === 'reset') {
   for (const x of rows) console.log(`- ${short(x.document!.name.split('/').pop()!)}: ${x.document!.fields?.username?.stringValue || 'لسا ما اختار'}`);
   process.exit(0);
 }
-const holder = await db.get('usernames', key);
+// WHO_NAME=~نص: كل الحسابات اللي اسمها فيه هالنص (بحث جزئي)، وتفاصيل كل واحد تحت
+const part = (process.env.WHO_NAME ?? '').startsWith('~') ? usernameKey(cleanUsername(process.env.WHO_NAME!.slice(1))) : '';
+const found: string[] = [];
+if (part) {
+  let page = '';
+  do {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/users?pageSize=300&mask.fieldPaths=username${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, { headers: H });
+    const d = (await r.json()) as { documents?: { name: string; fields?: { username?: { stringValue?: string } } }[]; nextPageToken?: string };
+    for (const x of d.documents ?? []) {
+      const v = x.fields?.username?.stringValue ?? '';
+      if (v && usernameKey(v).replace(/\s+/g, '').includes(part.replace(/\s+/g, ''))) found.push(decodeURIComponent(x.name.split('/').pop()!));
+    }
+    page = d.nextPageToken ?? '';
+  } while (page);
+}
+const holder = part ? null : await db.get('usernames', key);
 console.log(`### الاسم «${name}»`);
 console.log(`- الحجز الرسمي (usernames): ${holder?.uid ? short(String(holder.uid)) : 'ما فيه'}`);
 
 // كل الحسابات اللي ملفها مكتوب فيه هالاسم (بأي شكل مكتوب)
-const uids = new Set<string>();
+const uids = new Set<string>(found);
 if (holder?.uid) uids.add(String(holder.uid));
-const forms = [...new Set([name, key])];
+const forms = part ? [] : [...new Set([name, key])];
 for (const f of forms) {
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runQuery`, {
     method: 'POST', headers: H,
