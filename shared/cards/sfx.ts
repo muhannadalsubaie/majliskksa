@@ -193,7 +193,8 @@ function n99(b: N99State | null, a: N99State, act: CardAction | null, seat: numb
 function farkle(b: FarkleState | null, a: FarkleState, act: CardAction | null): { keys: string[]; win?: number[] } {
   const keys: string[] = [];
   if (!b) return { keys };
-  if (act?.op === 'button' && act.id.startsWith('die:')) keys.push('fk-select');
+  // تحديد كل النرد اللي يجيب نقاط (زر «الكل» أو إيماءة السحبتين لليسار): نفس صوت تحديد نرد واحد
+  if (act?.op === 'button' && (act.id.startsWith('die:') || act.id === 'all')) keys.push('fk-select');
   if (a.rolls > b.rolls || (a.turn === b.turn && a.rolls === 1 && b.phase === 'roll')) {
     keys.push('fk-roll');
     if (a.phase === 'farkled') keys.push('fk-farkle@0.9');
