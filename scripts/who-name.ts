@@ -93,6 +93,7 @@ for (const u of uids) {
   console.log(`- الدخول بـ: ${prov}${acc?.disabled ? ' (موقوف)' : ''}`);
   console.log(`- إنشاء الحساب: ${when(acc?.createdAt)} · آخر دخول: ${when(acc?.lastLoginAt)} · آخر نشاط: ${when(acc?.lastRefreshAt)}`);
   console.log(`- آخر تغيير اسم: ${when(p?.usernameChangedMs)}`);
+  console.log(`- العملات: ${p?.coins ?? 0}${p?.unlimited ? ' (بلا حد)' : ''} · الباقة لين: ${p?.proUntil ? when(p.proUntil) : 'ما عنده'}`);
   // وش الأسماء المحجوزة باسم هالحساب (وتاريخ حجزها)
   const q = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runQuery`, {
     method: 'POST', headers: H,
