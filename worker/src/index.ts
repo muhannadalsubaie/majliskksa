@@ -810,12 +810,13 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const tourStub = (id: string) => TOURS.get(TOURS.idFromString(id));
       const tid = typeof b.id === 'string' && /^[0-9a-f]{64}$/.test(b.id) ? b.id : '';
       const month = monthOf(Date.now());
-      const proNow = async () => devAuth || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
+      const proNow = async () => (await isDev()) || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
       const res = (r: { error: string } | object) => ('error' in r ? json(r, 400) : json(r));
       const friendSet = pathname === '/tours/public' ? new Set((await hub(user.uid).getState()).friends.map((f) => f.uid)) : new Set<string>();
 
       if (pathname === '/tours/quota') {
-        return json({ made: await hub(user.uid).toursMade(month), max: TOURS_PER_MONTH, pro: await proNow() });
+        const dev = await isDev();
+        return json({ made: await hub(user.uid).toursMade(month), max: dev ? -1 : TOURS_PER_MONTH, unlimited: dev, pro: await proNow() });
       }
       if (pathname === '/tours/create') {
         if (!(await proNow())) return json({ error: 'pro-only' }, 403);
@@ -854,10 +855,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           const used = teams.flat();
           if (teams.length !== teamsN || new Set(used).size !== used.length) return json({ error: 'tour-spec', message: 'رتّب الفرق: كل لاعب في فريق واحد' }, 400);
         }
-        // ٣ بطولات بالشهر (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
+        // ٣ بطولات بالشهر للمشتركين، والمطور بلا حد (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
         if (!devAuth && !(await hub(user.uid).tryLock('tourCreate', 5000))) return json({ error: 'busy' }, 429);
         try {
-          if (!devAuth && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
+          if (!(await isDev()) && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
           const id = TOURS.newUniqueId();
           const inviteBy = spec.instant ? now + INSTANT_CANCEL_MS : spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
           const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month };
