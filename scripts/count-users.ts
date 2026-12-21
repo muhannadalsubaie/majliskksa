@@ -46,3 +46,19 @@ console.log(r.ok ? `حسابات الدخول (Firebase Auth): ${q.recordsCount}
     console.log(`  إنشاء: ${acc?.createdAt ?? '-'} · آخر دخول: ${acc?.lastLoginAt ?? '-'} · آخر نشاط: ${acc?.lastRefreshAt ?? '-'}`);
   }
 }
+
+// تشخيص ثانٍ: الحظر وحقول الملف كاملة (أسماء الحقول وأنواعها، بدون بيانات شخصية)
+{
+  const { usernameKey } = await import('../shared/username');
+  const holder = await db.get('usernames', usernameKey('عبدالنعيمعليوه'));
+  const u = String(holder?.uid ?? '');
+  const prof = await db.getFull('users', u);
+  console.log('\nحقول الملف:');
+  for (const [k, v] of Object.entries(prof ?? {})) console.log(`- ${k}: ${Array.isArray(v) ? `array(${v.length})` : typeof v} = ${typeof v === 'object' ? JSON.stringify(v).slice(0,120) : String(v).slice(0,80)}`);
+  const banIds = await db.listIds('bans').catch(() => [] as string[]);
+  console.log(`وثائق الحظر كلها: ${banIds.length}`);
+  for (let i = 0; i < banIds.length; i += 25) {
+    const docs = await Promise.all(banIds.slice(i, i + 25).map(async (id) => [id, await db.getFull('bans', id)] as const));
+    for (const [id, d] of docs) if (id.includes(u) || JSON.stringify(d).includes(u)) console.log(`حظر يخصه: ${id} ${JSON.stringify(d).slice(0,300)}`);
+  }
+}
