@@ -66,6 +66,6 @@ console.log(r.ok ? `حسابات الدخول (Firebase Auth): ${q.recordsCount}
 // فحص مركز اللاعب في السيرفر الحي (قراءة بس)
 {
   const tok3 = await accessToken(sa, 'https://www.googleapis.com/auth/userinfo.email');
-  const r3 = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/player-hub', { method: 'POST', headers: { Authorization: `Bearer ${tok3}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'عبدالنعيمعليوه' }) });
-  console.log(`\nمركز اللاعب: ${r3.status} ${JSON.stringify(await r3.json()).slice(0, 1500)}`);
+  const r3 = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/player-hub', { method: 'POST', headers: { Authorization: `Bearer ${tok3}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'عبدالنعيمعليوه', reset: true }) });
+  console.log(`\nتصفير مركز اللاعب: ${r3.status} ${JSON.stringify(await r3.json()).slice(0, 1500)}`);
 }
