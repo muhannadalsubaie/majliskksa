@@ -617,6 +617,48 @@ describe('البطولة العامة (المطور)', () => {
     expect(await room.register(U(11), 'لاعب11')).toEqual({ error: 'التسجيل انقفل' });
   });
 
+  it('الفورية العامة: التسجيل ساعة، بعدها الطاولات تنفتح على طول وتبدأ بعد ٥ دقايق، والطرف الغايب يخسر', async () => {
+    const w = world();
+    const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 8);
+    const t: Tour = { ...t0, spec: { ...t0.spec, instant: true, seats: 8, startAt: 0 } };
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.register(U(i), `لاعب${i}`);
+    // ما تنلغي بعد ١٥ دقيقة (مو مثل الفورية الشخصية)
+    await w.runUntil(T0 + 20 * 60_000);
+    expect((await room.get())!.phase).toBe('invite');
+    await w.runUntil(T0 + 3600_000 + 2000);
+    let tour = (await room.get())!;
+    expect(tour.phase).toBe('run');
+    const first = tour.matches.filter((m) => m.round === 0);
+    expect(first.every((m) => m.st === 'open' && m.table)).toBe(true);
+    expect(first.every((m) => m.at >= T0 + 3600_000 + 4 * 60_000)).toBe(true);
+    // المباراة الأولى: الطرفين يدخلون. الثانية: طرف واحد بس
+    const [m1, m2] = first;
+    const ea = (id: string) => tour.entrants.find((e) => e.id === id)!.uids[0];
+    await w.enter(m1.table!, ea(m1.a!));
+    await w.enter(m1.table!, ea(m1.b!));
+    await w.enter(m2.table!, ea(m2.a!));
+    await w.runUntil(T0 + 3600_000 + 6 * 60_000);
+    expect(w.tableData(m1.table!).tour.started).toBe(true);
+    tour = (await room.get())!;
+    const r2 = tour.matches.find((m) => m.id === m2.id)!;
+    expect(r2.st).toBe('done');
+    expect(r2.win).toBe('a');
+    expect(r2.forfeit).toBe(true);
+  }, 60_000);
+
+  it('موعد محدد: التسجيل ما ينفتح قبل موعد بدايته', async () => {
+    const w = world();
+    const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 8);
+    const t: Tour = { ...t0, open: { ...t0.open!, openAt: T0 + 30 * 60_000 } };
+    const room = w.tour(t.id);
+    await room.create(t);
+    expect(await room.register(U(0), 'لاعب0')).toEqual({ error: 'التسجيل لسا ما انفتح' });
+    await w.runUntil(T0 + 31 * 60_000);
+    expect(await room.register(U(0), 'لاعب0')).toEqual({ ok: true });
+  });
+
   it('أقل من ٤ فرق لين الموعد: تنلغي ويوصلهم إشعار', async () => {
     const w = world();
     const t = openTour(w, { kind: 'chess', teamSize: 1 }, 64);

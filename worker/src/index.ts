@@ -754,7 +754,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       ]);
       const sent = uid === user.uid ? false : (await hub(user.uid).sentRequests()).includes(uid);
       const frames = uid === user.uid ? await earnedFrames(uid) : undefined;
-      return json({ uid, username, self: uid === user.uid, bio, month, stats, medals, friend, banned, sent, trophies, look, ...(frames ? { frames } : {}) });
+      // الجنس: لصاحب الملف بس (ما يطلع لأحد ثاني)
+      const gender = uid === user.uid ? await hub(uid).getGender() : undefined;
+      return json({ uid, username, self: uid === user.uid, bio, month, stats, medals, friend, banned, sent, trophies, look, ...(frames ? { frames } : {}), ...(gender !== undefined ? { gender } : {}) });
+    }
+    if (pathname === '/profile/gender' && request.method === 'POST') {
+      const g = String((await body()).gender ?? '');
+      if (g !== 'f' && g !== 'm') return json({ error: 'bad-request' }, 400);
+      await hub(user.uid).setGender(g);
+      return json({ ok: true, gender: g });
     }
     if (pathname === '/profile/bio' && request.method === 'POST') {
       const bio = String((await body()).bio ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
@@ -879,20 +887,33 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (!STAGING && env.HIDE_NEW === '1') return json({ error: 'tour-spec', message: 'البطولة العامة تنفتح بعد نزول التحديث للناس' }, 400);
         const username = await usernameOf(user.uid);
         const now = Date.now();
-        const spec = cleanSpec({ ...((b.spec ?? {}) as Record<string, unknown>), draw: false }, now);
-        if (typeof spec === 'string') return json({ error: 'tour-spec', message: spec }, 400);
+        // فورية (hours): التسجيل يفتح الحين وينقفل بعد عدد الساعات، وبعدها تبدأ على طول وتمشي من مباراة لمباراة
+        const hours = Number(b.hours);
+        const rapid = Number.isFinite(hours) && hours > 0;
+        const raw = { ...((b.spec ?? {}) as Record<string, unknown>), draw: false, instant: false, ...(rapid ? { startAt: 0, roundAt: undefined } : {}) };
+        const clean = cleanSpec(raw, now);
+        if (typeof clean === 'string') return json({ error: 'tour-spec', message: clean }, 400);
         const max = Math.round(Number(b.max));
         if (!(max >= TOUR_MIN && max <= OPEN_MAX)) return json({ error: 'tour-spec', message: `العدد الأقصى من ${TOUR_MIN} إلى ${OPEN_MAX}` }, 400);
-        const closeAt = Number(b.closeAt);
-        if (!(closeAt >= now + 10 * 60_000)) return json({ error: 'tour-spec', message: 'آخر موعد للتسجيل لازم يكون بعد ١٠ دقايق على الأقل' }, 400);
+        if (rapid && !(hours >= 0.25 && hours <= 72)) return json({ error: 'tour-spec', message: 'مدة التسجيل من ربع ساعة إلى ٧٢ ساعة' }, 400);
+        const spec = rapid ? { ...clean, instant: true, seats: max, startAt: 0, roundAt: undefined, postpone: false, dayFrom: 0, dayTo: 24, slotMins: 20 } : clean;
+        // موعد محدد: بداية التسجيل (اختياري، الحين لو ما انحدد) ونهايته
+        const openAt = !rapid && Number(b.openAt) > now + 60_000 ? Number(b.openAt) : 0;
+        const closeAt = rapid ? now + Math.round(hours * 3600_000) : Number(b.closeAt);
+        if (!rapid && !(closeAt >= Math.max(now, openAt) + 10 * 60_000)) return json({ error: 'tour-spec', message: 'نهاية التسجيل لازم تكون بعد بدايته بـ١٠ دقايق على الأقل' }, 400);
         if (spec.startAt && spec.startAt < closeAt + 10 * 60_000) return json({ error: 'tour-spec', message: 'البداية لازم تكون بعد قفل التسجيل بـ١٠ دقايق على الأقل' }, 400);
         const id = TOURS.newUniqueId();
-        const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username || 'المطور' }, spec, players: [], entrants: [], matches: [], phase: 'invite', created: now, inviteBy: closeAt, month, open: { max, closeAt } };
+        const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username || 'المطور' }, spec, players: [], entrants: [], matches: [], phase: 'invite', created: now, inviteBy: closeAt, month, open: { max, closeAt, ...(openAt ? { openAt } : {}) } };
         await TOURS.get(id).create(tour);
         await hub(user.uid).addTour(tour.id).catch(() => {});
         await hub('__tours__').addPublicTour(tour.id).catch(() => {});
         const game = GAME_NAMES[spec.kind] ?? spec.kind;
-        const text = `بطولة جديدة: «${spec.name}» في ${game}. التسجيل مفتوح، سجل من صفحة البطولات`;
+        const riyadh = (x: number) => { const d = new Date(x + 3 * 3600_000); const h = d.getUTCHours(); return `${d.getUTCDate()}/${d.getUTCMonth() + 1} الساعة ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'ص' : 'م'}`; };
+        const text = openAt
+          ? `بطولة جديدة: «${spec.name}» في ${game}. التسجيل يفتح ${riyadh(openAt)}`
+          : rapid
+          ? `بطولة جديدة: «${spec.name}» في ${game}. التسجيل مفتوح لين ${riyadh(closeAt)} وبعدها تبدأ على طول، سجل من صفحة البطولات`
+          : `بطولة جديدة: «${spec.name}» في ${game}. التسجيل مفتوح، سجل من صفحة البطولات`;
         // اللي فاتحين التطبيق: داخل التطبيق، والباقين: إشعار الجوال (في الخلفية)
         await env.PRESENCE.get(env.PRESENCE.idFromName('global')).event({ type: 'tourOpen', id: tour.id, name: spec.name, game, text }).catch(() => {});
         const pushAll = (async () => {

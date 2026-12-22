@@ -295,10 +295,18 @@ export const BOT_NAMES = [
   'صالح', 'علي', 'أحمد', 'مساعد', 'عادل', 'سعد', 'حسن', 'ياسر', 'عبدالمجيد', 'متعب',
 ];
 
-/** اسم عشوائي غير مستخدم على هذه الطاولة */
-function botName(t: TableData, rng: () => number): string {
+/** أسماء الروبوتات (بنات): لما اللي يضيف الروبوت ملفه «أنثى» */
+export const BOT_NAMES_F = [
+  'نورة', 'سارة', 'ريم', 'لمى', 'جود', 'هيا', 'دانة', 'شهد', 'العنود', 'لولوة',
+  'منيرة', 'الجوهرة', 'نوف', 'غادة', 'رهف', 'أريج', 'مها', 'عبير', 'هند', 'أمل',
+  'رنا', 'لين', 'جنى', 'ديما', 'وعد', 'بشاير', 'فاطمة', 'مريم', 'عائشة', 'حصة',
+  'موضي', 'نجلاء', 'ريما', 'تالا', 'غلا', 'روان', 'شوق', 'أثير', 'جواهر', 'بدور',
+];
+
+/** اسم عشوائي غير مستخدم على هذه الطاولة (female: أسماء بنات) */
+function botName(t: TableData, rng: () => number, female = false): string {
   const taken = new Set(t.seats.filter(Boolean).map((m) => m!.username));
-  const free = BOT_NAMES.filter((n) => !taken.has(n));
+  const free = (female ? BOT_NAMES_F : BOT_NAMES).filter((n) => !taken.has(n));
   return free[Math.floor(rng() * free.length)] ?? `روبوت ${t.botCount + 1}`;
 }
 
@@ -526,23 +534,23 @@ export function stopGame(t: TableData): TableData {
  * المالك يحط روبوت مكان اللي في المقعد (حتى أثناء اللعب: الروبوت ياخذ أوراق المقعد).
  * إن كان في المقعد إنسان يصبح مشاهداً.
  */
-export function seatBot(t: TableData, seat: Seat, rng: () => number = Math.random): TableData {
+export function seatBot(t: TableData, seat: Seat, rng: () => number = Math.random, female = false): TableData {
   const outgoing = t.seats[seat];
   if (outgoing?.isBot) return t;
   const base = outgoing ? withoutVoice(markBack(t, outgoing.uid), outgoing.uid) : t;
   const n = base.botCount + 1;
   const seats = [...base.seats];
-  seats[seat] = { uid: `bot-${n}`, username: botName(base, rng), isBot: true };
+  seats[seat] = { uid: `bot-${n}`, username: botName(base, rng, female), isBot: true };
   const spectators = outgoing && !base.spectators.some((m) => m.uid === outgoing.uid) ? [...base.spectators, outgoing] : base.spectators;
   return { ...base, seats, spectators, botCount: n };
 }
 
-export function addBot(t: TableData, seat: Seat, rng: () => number = Math.random): TableData {
+export function addBot(t: TableData, seat: Seat, rng: () => number = Math.random, female = false): TableData {
   if (!inLobby(t)) throw new TableError('game-started');
   if (t.seats[seat]) throw new TableError('seat-taken');
   const n = t.botCount + 1;
   const seats = [...t.seats];
-  seats[seat] = { uid: `bot-${n}`, username: botName(t, rng), isBot: true };
+  seats[seat] = { uid: `bot-${n}`, username: botName(t, rng, female), isBot: true };
   return { ...t, seats, botCount: n };
 }
 

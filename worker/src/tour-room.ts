@@ -283,7 +283,7 @@ export class TourRoom extends DurableObject<Env> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
     if (t.owner.uid !== uid) return { error: 'not-owner' };
-    if (!t.spec.instant || t.spec.pick || t.phase !== 'invite') return { error: 'tour-locked' };
+    if (!t.spec.instant || t.spec.pick || t.open || t.phase !== 'invite') return { error: 'tour-locked' };
     if (Date.now() < t.created + INSTANT_FILL_MS) return { error: 'الخيارات تطلع بعد ٥ دقايق من إنشاء البطولة' };
     if (mode === 'bots') {
       if (instantCount(t) < 1) return { error: 'ما فيه أحد وافق للحين' };
@@ -470,7 +470,7 @@ export class TourRoom extends DurableObject<Env> {
     this.changed(locked);
     const first = Math.min(...locked.matches.map((m) => m.at));
     const when = new Date(first + 3 * HOUR).toISOString().slice(5, 16).replace('T', ' ');
-    this.tell([...this.everyone(locked), t.owner.uid], 'البطولة جاهزة 🏆', `اكتملت بطولة «${t.spec.name}» (${locked.entrants.length} ${t.spec.teamSize === 2 ? 'فرق' : 'لاعبين'}). ${t.spec.instant ? 'تبدأ بعد ١٠ ثواني' : `أول مباراة ${when}`}. الجدول في صفحة البطولة`);
+    this.tell([...this.everyone(locked), t.owner.uid], 'البطولة جاهزة 🏆', `اكتملت بطولة «${t.spec.name}» (${locked.entrants.length} ${t.spec.teamSize === 2 ? 'فرق' : 'لاعبين'}). ${t.open && t.spec.instant ? 'الطاولات تنفتح الحين وتنتقل لطاولتك تلقائياً، والمباريات تبدأ بعد ٥ دقايق' : t.spec.instant ? 'تبدأ بعد ١٠ ثواني' : `أول مباراة ${when}`}. الجدول في صفحة البطولة`);
     for (const m of locked.matches.filter((x) => x.a && x.b).sort((x, y) => x.at - y.at).slice(0, 16)) {
       const ea = this.entrant(locked, m.a), eb = this.entrant(locked, m.b);
       if (ea && eb) this.feed(locked, 'match', `${matchLabel(locked, m)} في «${t.spec.name}»: ${ea.name} ضد ${eb.name}، ${whenText(m.at)}`);
@@ -512,7 +512,7 @@ export class TourRoom extends DurableObject<Env> {
       a: { name: a.name, uids: a.uids, names: a.names }, b: { name: b.name, uids: b.uids, names: b.names },
       members: this.everyone(t), at: m.at, bestOf: m.bestOf, turnLimit: t.spec.turnLimit, pro, watch: 'all',
       voice: !!t.spec.voice, chat: !!t.spec.chat, early, ...(t.spec.gameOpts ? { gameOpts: t.spec.gameOpts } : {}),
-      ...(t.spec.instant ? { instant: true } : {}),
+      ...(t.spec.instant ? { instant: true, ...(t.open ? { strict: true } : {}) } : {}),
     };
     const id = this.env.TABLES.newUniqueId();
     const tableId = id.toString();
@@ -521,7 +521,7 @@ export class TourRoom extends DurableObject<Env> {
     // اللاعب داخل التطبيق ينتقل لمقعده على طول (حتى لو كان في طاولة ثانية)، واللي برا يجيه إشعار ودعوة
     const when = new Date(m.at + 3 * HOUR).toISOString().slice(11, 16);
     const text = t.spec.instant
-      ? `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. تبدأ بعد ${Math.max(1, Math.round((m.at - Date.now()) / 1000))} ثواني`
+      ? `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. ${m.at - Date.now() > 90_000 ? `تبدأ بعد ${Math.round((m.at - Date.now()) / 60_000)} دقايق` : `تبدأ بعد ${Math.max(1, Math.round((m.at - Date.now()) / 1000))} ثواني`}`
       : early
       ? `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. موعدها ${when}، تبون تبدون الحين؟ اضغطوا «جاهز» كلكم`
       : `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. الطاولة مفتوحة، ادخل واضغط «جاهز»`;
@@ -564,7 +564,14 @@ export class TourRoom extends DurableObject<Env> {
     const now = Date.now();
     if ((t.phase === 'done' || t.phase === 'cancel') && now - t.created > KEEP_MS) { await this.ctx.storage.deleteAll(); this.tour = null; return; }
     // الفورية: بعد ٥ دقايق وما اكتمل العدد تطلع الخيارات للمنظم، وبعد ١٥ دقيقة تنلغي
-    if (t.phase === 'invite' && t.spec.instant) {
+    // البطولة العامة: التسجيل انفتح في موعده (إشعار داخل التطبيق للكل)
+    if (t.phase === 'invite' && t.open?.openAt && now >= t.open.openAt && !(await this.ctx.storage.get<boolean>('openTold'))) {
+      await this.ctx.storage.put('openTold', true);
+      const gameName = GAME_NAMES[t.spec.kind] ?? t.spec.kind;
+      this.ctx.waitUntil(publicNote(this.env, { kind: 'invite', text: `انفتح التسجيل في بطولة «${t.spec.name}» (${gameName})`, tourId: t.id }).catch(() => {}));
+      this.changed(t);
+    }
+    if (t.phase === 'invite' && t.spec.instant && !t.open) {
       if (now >= t.inviteBy) {
         const next: Tour = { ...t, phase: 'cancel' };
         await this.save(next);
@@ -619,7 +626,10 @@ export class TourRoom extends DurableObject<Env> {
     if (!t) return;
     const now = Date.now();
     let at = Infinity;
-    if (t.phase === 'invite') at = t.spec.instant && now < t.created + INSTANT_FILL_MS ? t.created + INSTANT_FILL_MS : t.inviteBy;
+    if (t.phase === 'invite') {
+      at = t.spec.instant && !t.open && now < t.created + INSTANT_FILL_MS ? t.created + INSTANT_FILL_MS : t.inviteBy;
+      if (t.open?.openAt && t.open.openAt > now) at = Math.min(at, t.open.openAt);
+    }
     else if (t.phase === 'run') {
       if (pickOpen(t)) at = t.created + INSTANT_FILL_MS;
       for (const m of t.matches) {
@@ -715,7 +725,7 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     myInvite: t.players.find((p) => p.uid === uid)?.st ?? null,
     entrants: t.entrants.map((e) => ({ id: e.id, name: e.name, me: e.uids.includes(uid), uids: e.uids, names: e.names })),
     champId: t.champ ?? null, secondId: t.second ?? null, thirdId: t.third ?? null, month: t.month,
-    open: t.open ? { max: t.open.max, closeAt: t.open.closeAt, count: openCount(t), teams: (t.teams ?? []).length } : null,
+    open: t.open ? { max: t.open.max, closeAt: t.open.closeAt, openAt: t.open.openAt ?? 0, count: openCount(t), teams: (t.teams ?? []).length } : null,
     registered: !!t.players.find((p) => p.uid === uid && p.st === 'a'),
     myTeam: (t.teams ?? []).find((x) => x.includes(uid))?.map((u) => ({ uid: u, name: t.players.find((p) => p.uid === u)?.name ?? '' })) ?? null,
     partnerIn: (t.teamReqs ?? []).filter((r) => r.to === uid).map((r) => ({ uid: r.from, name: r.fromName })),

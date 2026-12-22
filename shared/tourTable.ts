@@ -59,6 +59,8 @@ export interface TourTable {
   cancelled?: boolean;
   /** البطولة الفورية: تبدأ لحالها بعد العد (بدون «جاهز»)، والروبوتات لاعبين */
   instant?: boolean;
+  /** البطولة العامة الفورية: الغايب ينحسب غايب (بدل الروبوت) */
+  strict?: boolean;
 }
 
 export interface TourReport { win: 'a' | 'b' | 'none'; score: [number, number]; games: [number, number]; forfeit?: boolean }
@@ -75,6 +77,8 @@ export interface TourTableInfo {
   /** خيارات اللعبة من المنظّم */
   gameOpts?: Record<string, number>;
   instant?: boolean;
+  /** البطولة العامة الفورية: الطرف اللي ما دخل منه أحد لين البداية ينحسب غايب */
+  strict?: boolean;
 }
 
 export const absentDeadline = (tt: TourTable) => tt.at + ABSENT_AFTER_MS;
@@ -133,7 +137,7 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
       turnLimit: info.turnLimit, pro: info.pro, watch: info.watch,
       ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early && !info.instant ? { early: true, no: [] } : {}),
       // الفورية: العد التنازلي لين الموعد وتبدأ لحالها
-      ...(info.instant ? { instant: true, nextAt: Math.max(info.at, now + 3000) } : {}),
+      ...(info.instant ? { instant: true, nextAt: Math.max(info.at, now + 3000), ...(info.strict ? { strict: true } : {}) } : {}),
     },
   };
 }
@@ -269,4 +273,19 @@ export function earlyDeclined(t: TableData): boolean {
   const tt = t.tour;
   if (!tt?.early || tt.started || tt.done || !(tt.no ?? []).length) return false;
   return tt.uids.filter(Boolean).every((u) => tt.ready.includes(u) || (tt.no ?? []).includes(u));
+}
+
+/** البطولة العامة الفورية: جا وقت البداية والطرف اللي ما دخل منه أحد ينحسب غايب (والطرفين: خسارة للاثنين) */
+export function strictForfeit(t: TableData, live: (uid: string) => boolean, now: number): { table: TableData; report: TourReport; events: string[] } | null {
+  const tt = t.tour;
+  if (!tt?.strict || tt.started || tt.done || tt.wins[0] + tt.wins[1] > 0 || tt.seatSide) return null;
+  const here = [0, 1].map((k) => tt.uids.some((u, i) => tt.sideOf[i] === k && !!u && (isBotUid(u) || live(u))));
+  if (here[0] && here[1]) return null;
+  const win: TourReport['win'] = here[0] ? 'a' : here[1] ? 'b' : 'none';
+  const text = win === 'none' ? 'ما دخل أحد من الطرفين: خسارة للاثنين' : `فاز ${tt.sides[win === 'a' ? 0 : 1]} بالغياب`;
+  return {
+    table: { ...t, tour: { ...tt, done: true, nextAt: undefined, closeAt: now + 60_000 } },
+    report: { win, score: [0, 0], games: [0, 0], forfeit: true },
+    events: [text],
+  };
 }

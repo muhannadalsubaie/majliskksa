@@ -35,7 +35,7 @@ import { refreshClock, timeoutAction, validTurnLimit } from '../../shared/turnCl
 import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessMins } from '../../shared/chessClock';
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
 import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markInstantAway, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
-import { absentDeadline } from '../../shared/tourTable';
+import { absentDeadline, strictForfeit } from '../../shared/tourTable';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -324,6 +324,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** مشترك في الباقة الاحترافية الحين؟ (أي خطأ في القراءة = لا) */
+  /** ملف اللاعب «أنثى» (لأسماء الروبوتات) */
+  private async female(uid: string): Promise<boolean> {
+    try { return (await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).getGender()) === 'f'; } catch { return false; }
+  }
+
   private async isPro(uid: string): Promise<boolean> {
     try { return isPro((await this.db().get('users', uid))?.proUntil); } catch { return false; }
   }
@@ -491,6 +496,15 @@ export class TableRoom extends DurableObject<Env> {
       return false;
     }
     if (tt.nextAt && now >= tt.nextAt - 200 && !tt.started && !tt.done) {
+      // البطولة العامة الفورية: الطرف اللي ما دخل منه أحد ينحسب غايب
+      const live = (uid: string) => this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid === uid);
+      const sf = strictForfeit(t, live, now);
+      if (sf) {
+        await this.save(sf.table);
+        this.broadcast(sf.events);
+        this.tourReport(tt.id, tt.match, sf.report);
+        return false;
+      }
       try { await this.tourStart(t); } catch (e) {
         // ما قدرت تبدأ (مثلاً الكل طلع): تنقفل والنتيجة حسب الفوزات
         console.log('tour next', String(e));
@@ -1351,7 +1365,8 @@ export class TableRoom extends DurableObject<Env> {
       case 'addBot': {
         if (!isOwner) throw new Error('not-owner');
         if (!seatIn(t, msg.seat)) throw new Error('bad-seat');
-        const next = addBot(t, msg.seat);
+        // أسماء الروبوتات حسب ملف اللي ضغط «إضافة روبوت» (أنثى: أسماء بنات)
+        const next = addBot(t, msg.seat, Math.random, await this.female(uid));
         try {
           await this.db().adjustCoins(uid, -COINS.addBot);
         } catch (e) {
@@ -1495,7 +1510,7 @@ export class TableRoom extends DurableObject<Env> {
         // «روبوت»: يحل روبوت مكان اللي في المقعد (قبل اللعب أو أثناءه)
         if (msg.uid === 'bot') {
           if (before?.isBot) break;
-          const withBot = seatBot(t, msg.seat, rng);
+          const withBot = seatBot(t, msg.seat, rng, await this.female(uid));
           await this.bowlingBots(t, withBot);
           await this.db().adjustCoins(uid, -COINS.addBot);
           await this.save(withBot);

@@ -519,6 +519,9 @@ export class UserHub extends DurableObject<Env> {
   // ───── الملف الشخصي: النبذة، وإحصائيات الشهر، وسجل الميداليات ─────
   async getBio(): Promise<string> { return (await this.ctx.storage.get<string>('bio')) ?? ''; }
   async setBio(bio: string): Promise<void> { await this.ctx.storage.put('bio', bio); }
+  /** الجنس في الملف (f أنثى، m ذكر، فاضي ما حدد): يحدد أسماء الروبوتات اللي يضيفها، وما يطلع لأحد */
+  async getGender(): Promise<string> { return (await this.ctx.storage.get<string>('gender')) ?? ''; }
+  async setGender(g: string): Promise<void> { await this.ctx.storage.put('gender', g === 'f' || g === 'm' ? g : ''); }
 
   async monthStats(month: string): Promise<Record<string, GameStat>> {
     return (await this.ctx.storage.get<Record<string, GameStat>>(`st:${month}`)) ?? {};

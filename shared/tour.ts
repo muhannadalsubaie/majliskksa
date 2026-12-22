@@ -185,8 +185,8 @@ export interface Tour {
   third?: string;
   /** المجموعات: أرقام المشاركين في كل مجموعة */
   groups?: string[][];
-  /** بطولة عامة: التسجيل مفتوح للكل لين closeAt، وأقصى عدد فرق max */
-  open?: { max: number; closeAt: number };
+  /** بطولة عامة: التسجيل مفتوح للكل من openAt (لو موجود) لين closeAt، وأقصى عدد فرق max */
+  open?: { max: number; closeAt: number; openAt?: number };
   /** دعوات الشراكة في البطولة العامة (ألعاب الفرق): من يدعو من */
   teamReqs?: { from: string; fromName: string; to: string; toName: string; at: number }[];
   /** المشاركين اللي تأجلت لهم مباراة (كل طرف يأجل مباراة وحدة بس في البطولة كلها) */
@@ -388,7 +388,8 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   const entrants: TourEntrant[] = teams.map((uids, i) => ({ id: `e${i}`, uids, names: uids.map(name), name: uids.map(name).join(' و') }));
   const ids = shuffle(entrants.map((e) => e.id), rng);
   const sp = t.spec;
-  const start = sp.instant ? now + INSTANT_START_MS : sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
+  // البطولة العامة الفورية: الطاولات تنفتح الحين والمباريات تبدأ بعد ٥ دقايق
+  const start = sp.instant ? now + (t.open ? OPEN_BEFORE_MS : INSTANT_START_MS) : sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
   let matches: TourMatch[] = [];
   let groups: string[][] | undefined;
   if (sp.format === 'league' || ids.length < 3) {
@@ -677,6 +678,7 @@ export function openCount(t: Tour): number {
 const openCheck = (t: Tour, now: number): string | null => {
   if (!t.open) return 'هذي البطولة بالدعوات';
   if (t.phase !== 'invite' || now >= t.open.closeAt) return 'التسجيل انقفل';
+  if (t.open.openAt && now < t.open.openAt) return 'التسجيل لسا ما انفتح';
   return null;
 };
 
