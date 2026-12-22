@@ -305,6 +305,20 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const lines = await env.HUBS.get(env.HUBS.idFromName('__game__')).logRead(Math.min(Number(b.limit) || 500, 5000), String(b.q ?? ''));
       return json({ lines });
     }
+    // فحص/تصفير حالة مركز لاعب واحد بالاسم (من GitHub Actions بحساب الخدمة): reset=true يصفّر الحالة العابرة بس
+    if (pathname === '/admin/player-hub' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => ({}))) as { email?: string }) : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { username?: string; reset?: boolean };
+      const name = String(b.username ?? '').trim();
+      if (!name) return json({ error: 'no-username' }, 400);
+      const entry = await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('usernames', usernameKey(name));
+      if (!entry?.uid) return json({ error: 'not-found' }, 404);
+      const hub = env.HUBS.get(env.HUBS.idFromName(String(entry.uid)));
+      return json(b.reset ? await hub.adminResetTransient() : await hub.adminInspect());
+    }
     // إشعار لمجموعة مستخدمين (من GitHub Actions بحساب الخدمة): كل واحد بلغته، ويوصله حتى لو التطبيق مقفل.
     // announce = إعلان داخل التطبيق كمان (للي فاتحين التطبيق الحين واللي يفتحونه بعدين)
     if (pathname === '/admin/push-batch' && request.method === 'POST') {
