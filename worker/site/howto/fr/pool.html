@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment jouer : Billard — Majlisk</title>
+<meta name="description" content="Comment jouer au billard (jeu de la 8) : une partie complète, les fautes, la bille 8, le lecteur d'écran et la table d'entraînement">
+<link rel="icon" href="../icon.png">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --green: #0d2b20; --gold: #d4af37; --text: #f1ede0; --dim: #b9c4bd; --line: #2c4a3d; }
+  body { margin: 0; background: var(--green); color: var(--text); font: 17px/1.8 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1, h2, h3 { color: var(--gold); line-height: 1.4; }
+  h2 { font-size: 21px; margin-top: 32px; }
+  h3 { font-size: 18px; margin: 18px 0 4px; }
+  a { color: var(--gold); }
+  .note { color: var(--dim); font-size: 15px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 36px 0; }
+  [lang="en"] { direction: ltr; text-align: left; }
+  .lang { text-align: center; margin: 0 0 8px; }
+  nav.toc { background: #0a2219; border: 1px solid var(--line); border-radius: 14px; padding: 10px 18px; }
+  nav.toc ol { margin: 6px 0; padding-inline-start: 22px; }
+  footer { text-align: center; color: var(--dim); font-size: 15px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Comment jouer : Billard</h1>
+  <p class="note">Un guide complet du billard (jeu de la 8) pour ceux qui ne connaissent pas le jeu : le principe, une partie complète de la casse à la bille 8, les fautes, comment tirer, et comment jouer avec un lecteur d'écran.</p>
+  <nav class="toc" aria-label="Sommaire">
+    <strong>Sommaire</strong>
+    <ol>
+      <li><a href="#s1">Une partie complète, étape par étape</a></li>
+      <li><a href="#s2">La casse</a></li>
+      <li><a href="#s3">Les fautes</a></li>
+      <li><a href="#s4">La 8 et la victoire</a></li>
+      <li><a href="#s5">Tirer à la vue</a></li>
+      <li><a href="#s6">La table d'entraînement</a></li>
+      <li><a href="#s7">Avec un lecteur d'écran : connaître la table</a></li>
+      <li><a href="#s8">Avec un lecteur d'écran : viser et tirer</a></li>
+      <li><a href="#s9">Actions du lecteur d'écran</a></li>
+      <li><a href="#s10">Conseils pour débutants</a></li>
+    </ol>
+  </nav>
+<p><strong>Le principe :</strong> une table avec 6 poches, 15 billes de couleur et une bille blanche. Vous frappez la blanche avec la queue pour envoyer vos billes dans les poches. Celui qui rentre ses sept billes puis la noire (la 8) gagne.</p>
+<p><strong>Joueurs :</strong> 2, un contre un, ou vous contre le robot, ou un entraînement en solo.</p>
+<p><strong>Les billes :</strong> les pleines vont de 1 à 7, les rayées de 9 à 15, et la noire est la 8.</p>
+<h2 id="s1">Une partie complète, étape par étape</h2>
+<ol>
+<li><strong>La casse :</strong> les billes sont en triangle en haut, la blanche en bas derrière la ligne. Le casseur frappe fort le triangle. Vous pouvez déplacer la blanche derrière la ligne avant la casse.</li>
+<li><strong>Table ouverte :</strong> après la casse, personne n'a encore de groupe, même si des billes sont rentrées.</li>
+<li><strong>Obtenir son groupe :</strong> le premier qui rentre une bille par un coup valable après la casse prend ce groupe (pleines ou rayées), et l'adversaire prend l'autre.</li>
+<li><strong>Le tour :</strong> si vous rentrez une de vos billes, vous continuez. Sinon, ou en cas de faute, c'est à l'adversaire.</li>
+<li><strong>La 8 :</strong> une fois vos sept billes rentrées, annoncez une poche, puis rentrez-y la 8 pour gagner.</li>
+</ol>
+<h2 id="s2">La casse</h2>
+<ul>
+<li>La casse est valable si une bille rentre ou si au moins 4 billes atteignent les bandes.</li>
+<li>Après une casse trop faible, l'adversaire choisit : continuer, ou replacer les billes et casser.</li>
+<li>Si une bille rentre sans faute, le casseur continue.</li>
+<li>Si la 8 rentre à la casse, elle est replacée et la partie continue.</li>
+<li>Si la blanche rentre à la casse, l'adversaire la place derrière la ligne seulement.</li>
+</ul>
+<h2 id="s3">Les fautes</h2>
+<ul>
+<li>La blanche entre dans une poche.</li>
+<li>La blanche ne touche rien.</li>
+<li>La première bille touchée n'est pas à vous. La 8 ne peut être touchée en premier que si vos billes sont toutes rentrées.</li>
+<li>Après le contact, aucune bille ne rentre et aucune n'atteint une bande.</li>
+<li>Après une faute, l'adversaire a <strong>la bille en main</strong> : il place la blanche à n'importe quel endroit libre.</li>
+<li>Les billes rentrées sur une faute ne reviennent pas.</li>
+</ul>
+<h2 id="s4">La 8 et la victoire</h2>
+<ul>
+<li>Vous devez annoncer la poche de la 8 avant de tirer.</li>
+<li><strong>Vous gagnez</strong> si la 8 entre dans la poche annoncée, sans faute.</li>
+<li><strong>Vous perdez</strong> si la 8 entre avant que vos billes soient rentrées, dans une autre poche, ou avec une faute.</li>
+<li>L'abandon depuis le menu fait perdre la partie.</li>
+</ul>
+<h2 id="s5">Tirer à la vue</h2>
+<ul>
+<li><strong>Viser :</strong> déplacez le doigt sur la table et la queue tourne avec lui. Il n'y a pas de ligne de visée, c'est à vous de viser.</li>
+<li><strong>Tirer :</strong> tirez la queue en arrière puis relâchez. Plus vous tirez loin, plus le coup est fort.</li>
+<li><strong>Point de frappe :</strong> touchez la blanche et choisissez un point : en haut elle continue, en bas elle revient, à gauche ou à droite elle change d'angle sur la bande.</li>
+<li><strong>Bille en main :</strong> faites glisser la blanche où vous voulez.</li>
+<li><strong>Poche de la 8 :</strong> touchez la poche voulue.</li>
+</ul>
+<h2 id="s6">La table d'entraînement</h2>
+<ul>
+<li>Dans les réglages de la table, choisissez « Entraînement seul » et commencez sans adversaire.</li>
+<li>Pas de fautes ni de groupes : frappez n'importe quelle bille et placez la blanche où vous voulez.</li>
+<li>« Replacer les billes » refait le triangle.</li>
+<li>« Annuler le coup » remet les billes en place pour rejouer le même coup.</li>
+</ul>
+<h2 id="s7">Avec un lecteur d'écran : connaître la table</h2>
+<ul>
+<li>La table est divisée en cases comme un échiquier : 8 colonnes de A à H de droite à gauche, et 16 rangées, la 1 en haut et la 16 en bas. Les poches sont dans les coins et au milieu de chaque côté.</li>
+<li><strong>Touchez la table :</strong> vous entendez la case et ce qu'elle contient. Le son monte quand vous montez, et se déplace à gauche ou à droite avec votre doigt.</li>
+<li><strong>Vibrations :</strong> une pour votre bille, deux pour celle de l'adversaire, une longue pour la blanche, trois pour une poche.</li>
+<li><strong>Passer d'une bille à l'autre :</strong> sur Android, deux doigts vers le bas pour la bille suivante, vers le haut pour la précédente. Sur iPhone, pareil avec trois doigts.</li>
+<li><strong>Position exacte :</strong> touchez deux fois et maintenez, ou « Position exacte » dans les actions : vous entendez où est la bille dans sa case, la poche la plus proche, la distance depuis la blanche et ce qui gêne.</li>
+<li>Après chaque coup, vous entendez ce qui est rentré et ce qui a bougé, pour vous et pour l'adversaire.</li>
+</ul>
+<h2 id="s8">Avec un lecteur d'écran : viser et tirer</h2>
+<ol>
+<li>Allez sur la bille voulue et touchez deux fois : la queue se dirige vers elle, et vous entendez la distance et ce qui gêne.</li>
+<li><strong>Ajuster la visée :</strong> un doigt vers le haut ou le bas pour un grand pas. Pour un pas fin, vers le haut ou le bas avec deux doigts sur Android et trois sur iPhone. Vous entendez où vous toucherez la bille : son centre, ou son côté droit ou gauche avec un nombre. Plus le nombre est grand, plus la touche est fine.</li>
+<li><strong>La force</strong> de 1 à 10 : à droite pour augmenter et à gauche pour diminuer, avec deux doigts sur Android et trois sur iPhone. Ou l'élément « Force ».</li>
+<li><strong>Point de frappe :</strong> allez sur l'élément « Point de frappe » et balayez vers le haut ou le bas.</li>
+<li><strong>La 8 :</strong> allez sur l'élément « Poche de la 8 » et choisissez la poche.</li>
+<li><strong>Tirer :</strong> sur iPhone, un double toucher à deux doigts. Sur Android, l'élément « Tirer » ou le menu des actions.</li>
+<li><strong>Annuler :</strong> sur iPhone, le geste de retour (un Z à deux doigts) ; sur Android, le bouton retour. Ou l'élément « Retour à la table ».</li>
+<li><strong>Bille en main :</strong> allez sur une case vide et choisissez « Placer la blanche ici » dans les actions.</li>
+</ol>
+<h2 id="s9">Actions du lecteur d'écran</h2>
+<ul>
+<li>Elles sont dans le menu des actions, sur n'importe quelle case.</li>
+<li><strong>Décrire toute la table :</strong> la position de chaque bille.</li>
+<li><strong>Ce qui a changé :</strong> le dernier coup et ce qui a bougé.</li>
+<li><strong>Réécouter le dernier coup :</strong> le son du coup.</li>
+<li><strong>Retour à la dernière bille choisie.</strong></li>
+<li>À l'entraînement : « Replacer les billes » et « Annuler le coup ».</li>
+</ul>
+<h2 id="s10">Conseils pour débutants</h2>
+<ul>
+<li>Commencez par la table d'entraînement pour vous habituer à la force et aux angles.</li>
+<li>Tirez doucement : trop de force fait ressortir la bille de la poche.</li>
+<li>Pensez à l'endroit où la blanche s'arrêtera pour le coup suivant, pas seulement à rentrer la bille.</li>
+<li>Sans coup facile, laissez la blanche à un endroit difficile pour l'adversaire.</li>
+</ul>
+  <hr>
+  <p><a href="guide.html">Guide d'utilisation complet</a></p>
+</main>
+</body>
+</html>

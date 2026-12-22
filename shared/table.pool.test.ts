@@ -32,7 +32,7 @@ describe('طاولة البلياردو', () => {
   });
   it('تدريب لحالي: لاعب واحد بدون وقت ولا روبوت', () => {
     let t = table();
-    expect(optControls(t)[0].choices).toEqual(['مباراة', 'تدريب لحالي']);
+    expect(optControls(t)[0].choices).toEqual(['مباراة عادية', 'تدريب لحالي']);
     t = setOpt(t, 'mode', 1);
     expect(gameTitle('pool', t.variant)).toBe('بلياردو تدريب');
     expect(canStart(t)).toBe(true);

@@ -60,7 +60,7 @@ export function optControls(t: TableData): OptControl[] {
       ...(t.variant === 'spanish' ? [{ key: 'doubles', label: 'المضاعفات', kind: 'toggle' as const, value: flag(t, 'doubles') ? 1 : 0 }] : []),
     ];
     case 'pool': return [
-      { key: 'mode', label: 'النوع', kind: 'choice', choices: ['مباراة', 'تدريب لحالي'], value: t.variant === 'practice' ? 1 : 0 },
+      { key: 'mode', label: 'النوع', kind: 'choice', choices: ['مباراة عادية', 'تدريب لحالي'], value: t.variant === 'practice' ? 1 : 0 },
     ];
     // الكنكان: باقي خياراته (فردي/فرق ونهاية المباراة) لها أدواتها الخاصة
     case 'konkan': return [
