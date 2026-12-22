@@ -136,6 +136,8 @@ const ERRORS: Record<string, string> = {
 
 /** مهلة قبل إغلاق طاولة لم يبق فيها أحد متصل (تحديث الصفحة أو انقطاع قصير لا يغلقها) */
 const EMPTY_GRACE_MS = 180_000;
+/** غرفة انتظار البطولة وهي فاضية (الكل يلعب): تبقى لين تنتهي البطولة، وهذا الحد الأقصى */
+const WAIT_ROOM_GRACE_MS = 2 * 3600_000;
 /** آخر إنسان طلع (أو قفل الشاشة) وبقيت الروبوتات: مهلة الرجوع قبل إغلاق الطاولة (٣ دقائق) */
 const BOTS_ALONE_GRACE_MS = 180_000;
 /**
@@ -307,6 +309,8 @@ export class TableRoom extends DurableObject<Env> {
     if (this.env.DEV_AUTH === '1') return 3000;
     // أثناء المباراة ننتظر أطول من مهلة حجز المقعد، حتى لا تُغلق الطاولة على لاعب في مكالمة
     const t = this.table;
+    // غرفة انتظار البطولة: تبقى واللاعبين في مبارياتهم (تنقفل لما تنتهي البطولة)
+    if (t?.tourWait) return WAIT_ROOM_GRACE_MS;
     // فيها روبوتات ولا أحد متصل: آخر إنسان طلع، تُغلق بعد ٣ دقائق (مهلة الرجوع التلقائي للطاولة)
     if (t?.seats.some((s) => s?.isBot)) return BOTS_ALONE_GRACE_MS;
     const playing = !!t && (Boolean(t.game && t.game.phase !== 'matchOver') || otherActive(t));
@@ -433,7 +437,8 @@ export class TableRoom extends DurableObject<Env> {
     if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name } } as TableView;
     if (!t.tour) return v;
     const player = t.tour.uids.includes(uid);
-    return { ...v, spectators: player ? [] : v.spectators, voice: this.voiceFor(t, uid, v.voice), tour: tourView(t, uid, t.spectators.length) };
+    // طاولة البطولة ما لها مالك عند أحد: ما يطلع «مباراة جديدة» ولا «إيقاف اللعبة» ولا «تغيير اللعبة»، الكل لاعبين عاديين
+    return { ...v, ownerUid: `tour:${t.tour.id}`, ownerName: '', spectators: player ? [] : v.spectators, voice: this.voiceFor(t, uid, v.voice), tour: tourView(t, uid, t.spectators.length) };
   }
 
   /** إعلان لكل المتصلين (بدون الحالة) */
@@ -527,12 +532,12 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** البطولة: المباراة الجاية انفتحت، الطاولة القديمة تنقفل بعد شوي */
-  async tourMoved(): Promise<void> {
+  async tourMoved(afterMs = 30_000): Promise<void> {
     return this.serial(async () => {
       const t = await this.load();
       const tt = t?.tour;
       if (!t || !tt?.done) return;
-      const closeAt = Date.now() + 30_000;
+      const closeAt = Date.now() + afterMs;
       await this.save({ ...t, tour: { ...tt, waitNext: undefined, closeAt } });
       await this.ctx.storage.setAlarm(closeAt);
     }, 'tourMoved');
@@ -555,10 +560,10 @@ export class TableRoom extends DurableObject<Env> {
   // ───── غرفة انتظار البطولة الفورية ─────
 
   /** طاولة بدون لعب ولا مالك (المالك اسمي «tour:…» ما أحد يقدر يكونه): المشاركين يدخلونها بس */
-  async createWait(id: string, info: { tourId: string; name: string; kind: GameKind; members: string[] }): Promise<void> {
+  async createWait(id: string, info: { tourId: string; name: string; kind: GameKind; members: string[]; names?: Record<string, string> }): Promise<void> {
     return this.serial(async () => {
       const t: TableData = { ...newTable(id, { uid: `tour:${info.tourId}`, username: info.name }, true, Date.now(), info.kind, 'classic'), title: info.name,
-        tourWait: { id: info.tourId, name: info.name, members: info.members } };
+        tourWait: { id: info.tourId, name: info.name, members: info.members, names: info.names } };
       await this.save(t);
       await this.publish(t);
       await this.ctx.storage.put('emptySince', Date.now());
@@ -573,11 +578,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** المشاركين تغيروا (أحد وافق) */
-  async waitSet(members: string[]): Promise<void> {
+  async waitSet(members: string[], names?: Record<string, string>): Promise<void> {
     return this.serial(async () => {
       const t = await this.load();
       if (!t?.tourWait || t.tourWait.closeAt) return;
-      await this.save({ ...t, tourWait: { ...t.tourWait, members } });
+      await this.save({ ...t, tourWait: { ...t.tourWait, members, ...(names ? { names } : {}) } });
     }, 'waitSet');
   }
 
@@ -1041,6 +1046,13 @@ export class TableRoom extends DurableObject<Env> {
           await this.save(cur);
           this.broadcast(back.back ? [`رجع ${memberName(cur, uid) ?? 'لاعب'} لمقعده`] : []);
         }
+      }
+      // غرفة انتظار البطولة: المشارك اللي رجع من مباراته يدخل على طول (كان ينتظر ثلاث محاولات، ولو فشلت تطلع له «أُغلقت الطاولة»)
+      const wname = cur?.tourWait && !cur.tourWait.closeAt && cur.tourWait.members.includes(uid) ? cur.tourWait.names?.[uid] : undefined;
+      if (cur && wname && !inTable(cur, uid)) {
+        cur = { ...cur, spectators: [...cur.spectators, { uid, username: wname, isBot: false }] };
+        await this.save(cur);
+        this.broadcast([]);
       }
       if (cur && !inTable(cur, uid)) return new Response('not-a-member', { status: 403 });
     }
@@ -1740,7 +1752,7 @@ export class TableRoom extends DurableObject<Env> {
         // الحاضرون غير المتصلين (مشاهد قفل التطبيق) لا يُبقونها، ولا يُبقيها إلا لاعب جالس أو متصل آخر
         const humanSeated = r.table.seats.some((s) => s && !s.isBot);
         const othersConnected = this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid !== uid);
-        if (!hasHumans(r.table) || (!humanSeated && !othersConnected)) { await this.abortBowling(t); await this.closeTable(); return; }
+        if (!t.tourWait && (!hasHumans(r.table) || (!humanSeated && !othersConnected))) { await this.abortBowling(t); await this.closeTable(); return; }
         await this.bowlingBots(t, r.table);
         await this.save(r.table);
         // متفرج البطولة يطلع بصمت
@@ -1827,6 +1839,7 @@ export class TableRoom extends DurableObject<Env> {
    * تُحذف فوراً حتى لو كانت الروبوتات في منتصف مباراة.
    */
   private onlyBots(t: TableData, except?: WebSocket) {
+    if (t.tourWait) return false;
     if (!hasHumans(t)) return true;
     const botsOnly = t.seats.some((s) => s?.isBot) && t.seats.every((s) => !s || s.isBot);
     return botsOnly && this.connectedCount(except) === 0;
@@ -2009,7 +2022,7 @@ export class TableRoom extends DurableObject<Env> {
       const name = memberName(cur, uid) ?? 'أحد الحاضرين';
       const r = leave(cur, uid);
       this.toVoice((v, id) => v.remove(id, uid, false));
-      if (!hasHumans(r.table)) { await this.closeTable(); return; }
+      if (!hasHumans(r.table) && !cur.tourWait) { await this.closeTable(); return; }
       const quiet = !!cur.tour && !cur.tour.uids.includes(uid);
       cur = r.table;
       await this.save(cur);

@@ -1,5 +1,6 @@
 // «99 كلاسيك»: مجموع واحد على الأرض، ومحطات 33 و66 و99 بالنقاط.
-// كل لاعب يبدأ برصيد نقاط (10 افتراضياً)، اللي توصل نقاطه صفر يطلع، وآخر لاعب (أو فريق) معه نقاط يفوز.
+// الفرق: الرصيد واحد للفريق كله (points متساوية عند الشريكين دايماً)، والخصم ينحسب على الفريق مرة وحدة.
+// كل لاعب (أو فريق) يبدأ برصيد نقاط (10 افتراضياً)، اللي توصل نقاطه صفر يطلع، وآخر لاعب (أو فريق) معه نقاط يفوز.
 // الأوراق: الإكة 1 أو 11، الاثنين تدبّل (فردي أو زوجي أقل من 50 يتضاعف، زوجي 50 وفوق ينقسم على اثنين)،
 // الأربعة +4 وتعكس، التسعة صفر وتمرر، العشرة +10 أو -10، الولد +10 ويتخطى اللي بعدك، البنت والشايب 10.
 // الوقوف على 33 أو 66 ينقص نقطة من كل خصم (99: نقطتين)، وتعدّيها ينقص منك نقطة (99: نقطتين وتنتهي الجولة).
@@ -103,7 +104,7 @@ function play(s: N99Classic, seat: number, id: number, choice: number | null, rn
   const total = classicAfter(s.total, card, choice ?? 0);
   const eff = stationEffect(s.total, total);
   const points = { ...s.points };
-  if (eff.self) points[seat] -= eff.self;
+  if (eff.self) for (const x of alive(s)) if (teamOf(s, x) === teamOf(s, seat)) points[x] -= eff.self;
   if (eff.others) for (const x of alive(s)) if (teamOf(s, x) !== teamOf(s, seat)) points[x] -= eff.others;
   let next: N99Classic = { ...s, hands: { ...s.hands, [seat]: s.hands[seat].filter((x) => x.id !== id) }, pile: [...s.pile, card], total, points, phase: 'play', pending: null };
   const d = drawOne(next, rng);
@@ -117,9 +118,9 @@ function play(s: N99Classic, seat: number, id: number, choice: number | null, rn
   else if (card.r === '9') text += '، وتمرير';
   else if (card.r === 'J') text += '، وتخطى اللي بعده';
   text += `. المجموع ${total}`;
-  if (eff.hit !== null) text += `. وقف على ${eff.hit}، ينقص من كل خصم ${eff.others === 1 ? 'نقطة' : 'نقطتين'}`;
-  if (eff.bust) text += `. تعدى 99 وخسر الجولة، ينقص منه ${eff.self} ${eff.self === 1 ? 'نقطة' : eff.self === 2 ? 'نقطتين' : 'نقاط'}`;
-  else if (eff.passed.length) text += `. تعدى ${eff.passed.join(' و')}، ينقص منه ${eff.self === 1 ? 'نقطة' : eff.self === 2 ? 'نقطتين' : `${eff.self} نقاط`}`;
+  if (eff.hit !== null) text += `. وقف على ${eff.hit}، ينقص من كل ${s.team ? 'فريق ' : ''}خصم ${eff.others === 1 ? 'نقطة' : 'نقطتين'}`;
+  if (eff.bust) text += `. تعدى 99 وخسر الجولة، ينقص ${s.team ? 'من فريقه' : 'منه'} ${eff.self} ${eff.self === 1 ? 'نقطة' : eff.self === 2 ? 'نقطتين' : 'نقاط'}`;
+  else if (eff.passed.length) text += `. تعدى ${eff.passed.join(' و')}، ينقص ${s.team ? 'من فريقه' : 'منه'} ${eff.self === 1 ? 'نقطة' : eff.self === 2 ? 'نقطتين' : `${eff.self} نقاط`}`;
   const out = s.seats.filter((x) => s.points[x] > 0 && points[x] <= 0);
   next = { ...next, last: { seat, text } };
   for (const x of out) next = { ...next, hands: { ...next.hands, [x]: [] } };
@@ -149,7 +150,7 @@ function nextRound(s: N99Classic, rng: Rng): N99Classic {
 // ── الروبوت ──
 function options(s: N99Classic, seat: number): { id: number; choice: number | null; score: number }[] {
   const out: { id: number; choice: number | null; score: number }[] = [];
-  const foes = alive(s).filter((x) => teamOf(s, x) !== teamOf(s, seat)).length;
+  const foes = teamsAlive(s).size - 1;
   for (const c of s.hands[seat]) {
     const choices = c.r === 'A' ? [1, 11] : c.r === '10' ? [10, -10] : [0];
     for (const ch of choices) {
@@ -200,7 +201,6 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
     : s.phase === 'ace' ? [{ id: 'ace:1', label: '1', primary: true }, { id: 'ace:11', label: '11', primary: true }, { id: 'cancel', label: 'رجوع' }]
       : s.phase === 'ten' ? [{ id: 'ten:+', label: 'زايد 10', primary: true }, { id: 'ten:-', label: 'ناقص 10', primary: true }, { id: 'cancel', label: 'رجوع' }] : [];
   const ptsText = (x: number) => (s.points[x] > 0 ? `${s.points[x]} ${s.points[x] === 1 ? 'نقطة' : s.points[x] === 2 ? 'نقطتين' : 'نقاط'}` : 'طلع');
-  const teamText = (x: number) => (s.team ? `، الفريق ${['الأول', 'الثاني', 'الثالث'][s.team[x]]}` : '');
   const winText = () => {
     const w = s.winner ?? 0;
     if (!s.team) return `فاز ${names[w]}`;
@@ -231,7 +231,10 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
     buttons,
     reads: {
       up: turnText,
-      down: s.seats.map((x) => `${names[x]} ${ptsText(x)}${teamText(x)}`).join('، '),
+      down: s.team ? [...new Set(s.seats.map((x) => s.team![x]))].map((k) => {
+        const mates = s.seats.filter((x) => s.team![x] === k);
+        return `الفريق ${['الأول', 'الثاني', 'الثالث'][k]} ${ptsText(mates[0])}: ${mates.map((x) => names[x]).join(' و')}`;
+      }).join('، ') : s.seats.map((x) => `${names[x]} ${ptsText(x)}`).join('، '),
       left: `المجموع ${s.total}، آخر ورقة ${top ? cardName(top) : 'ما فيه'}، الاتجاه ${dirText}`,
       right: lastText,
     },

@@ -405,7 +405,9 @@ function events(b: N99State, a: N99State, names: string[]): string[] {
   const out: string[] = [];
   if (a.last && a.last !== b.last) out.push(`${names[a.last.seat]} ${a.last.text}`);
   if (a.mode === 'classic' && b.mode === 'classic') {
-    for (const x of a.seats) if (b.points[x] > 0 && a.points[x] <= 0) out.push(`${names[x]} خلصت نقاطه وطلع`);
+    const gone = a.seats.filter((x) => b.points[x] > 0 && a.points[x] <= 0);
+    if (a.team) for (const k of new Set(gone.map((x) => a.team![x]))) out.push(`الفريق ${['الأول', 'الثاني', 'الثالث'][k]} خلصت نقاطه وطلع`);
+    else for (const x of gone) out.push(`${names[x]} خلصت نقاطه وطلع`);
     if (a.round !== b.round) out.push(`جولة جديدة، يبدأ ${names[a.turn]}`);
     else if (a.phase === 'play' && a.turn !== b.turn) out.push(`دور ${names[a.turn]}`);
   }
@@ -434,7 +436,7 @@ export const n99Engine: CardEngine<N99State> = {
     const s = newN99(rng, seats, { tricks: opts?.tricks === true, lives: n('lives') ?? 3, classic: opts?.classic === true, points: n('points'), teams: n('teams'), starter: n('starter') });
     return {
       state: s,
-      events: [s.mode === 'classic' ? `بدأت 99 كلاسيك بين ${seats.length} لاعبين${s.team ? ` في ${new Set(Object.values(s.team)).size} فرق` : ''}، ${s.pointsStart} نقاط لكل لاعب. يبدأ ${names[s.turn]}`
+      events: [s.mode === 'classic' ? `بدأت 99 كلاسيك بين ${seats.length} لاعبين${s.team ? ` في ${new Set(Object.values(s.team)).size} فرق` : ''}، ${s.pointsStart} نقاط لكل ${s.team ? 'فريق' : 'لاعب'}. يبدأ ${names[s.turn]}`
         : s.mode === 'tricks' ? `بدأت 99 المجلس، الجولة الأولى بدون حكم. اختاروا التوقع` : `بدأت 99 الحركة بين ${seats.length} لاعبين، ${s.livesStart} أرواح لكل لاعب. يبدأ ${names[s.turn]}`],
     };
   },
@@ -473,5 +475,5 @@ export const n99Engine: CardEngine<N99State> = {
   },
   over: (s) => s.phase === 'over',
   ui: (s, me, names) => (s.mode === 'classic' ? classicUi(s, me, names) : s.mode === 'count' ? countUi(s, me, names) : trickUi(s, me, names)),
-  summary: (s, names) => (s.mode === 'classic' ? s.seats.map((x) => `${names[x]} ${s.points[x]}`) : s.mode === 'count' ? s.seats.map((x) => `${names[x]} ${s.lives[x]}`) : s.seats.map((x) => `${names[x]} ${s.scores[x]}`)).join('، '),
+  summary: (s, names) => (s.mode === 'classic' ? (s.team ? [...new Set(s.seats.map((x) => s.team![x]))].map((k) => { const m = s.seats.filter((x) => s.team![x] === k); return `${m.map((x) => names[x]).join(' و')} ${s.points[m[0]]}`; }) : s.seats.map((x) => `${names[x]} ${s.points[x]}`)) : s.mode === 'count' ? s.seats.map((x) => `${names[x]} ${s.lives[x]}`) : s.seats.map((x) => `${names[x]} ${s.scores[x]}`)).join('، '),
 };

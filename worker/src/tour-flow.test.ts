@@ -790,6 +790,70 @@ describe('البداية بدري والانتظار في الطاولة', () =>
   }, 60_000);
 });
 
+describe('الفورية: غرفة الانتظار بين المباريات', () => {
+  const setup = async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'knockout' }, 4);
+    t.spec = { ...t.spec, instant: true };
+    t.players = t.players.map((p) => ({ ...p, st: 'a' as const }));
+    t.entrants = t.players.map((p, i) => ({ id: `e${i}`, name: p.name, uids: [p.uid], names: [p.name] }));
+    t.matches = [
+      { id: 'K0-0', stage: 'K', round: 0, a: 'e0', b: 'e1', at: T0 + 10_000, bestOf: 1, st: 'wait' },
+      { id: 'K0-1', stage: 'K', round: 0, a: 'e2', b: 'e3', at: T0 + 10_000, bestOf: 1, st: 'wait' },
+      { id: 'K1-0', stage: 'K', round: 1, a: '', b: '', at: T0 + 3600_000, bestOf: 1, st: 'wait' },
+    ] as Tour['matches'];
+    t.phase = 'run';
+    const room = w.tour(t.id);
+    await room.create(t);
+    await w.runUntil(T0 + 11_000);
+    return { w, t, room };
+  };
+  const connect = async (w: ReturnType<typeof world>, table: string, uid: string) => {
+    const inst = w.insts.get(table)!;
+    const n = inst.sockets.length;
+    await inst.obj.fetch(new Request('https://x/ws', { headers: { Upgrade: 'websocket', 'X-Uid': uid } })).catch(() => {});
+    await w.settle();
+    return inst.sockets[n] ?? null;
+  };
+
+  it('الكل يلعب والغرفة فاضية ثم تخلص مباراتين مع بعض: غرفة وحدة، والمشارك يدخلها على طول، ولما تنتهي البطولة الكل يروح للرئيسية', async () => {
+    const { w, t, room } = await setup();
+    const first = (await room.room(U(0))).table!;
+    expect(first).toBeTruthy();
+    expect((await room.room('stranger')).table).toBeNull();
+    // محد فيها ٢٠ دقيقة (مباريات طويلة): تبقى
+    await w.insts.get(first)!.obj.checkAlive();
+    vi.setSystemTime(Date.now() + 20 * 60_000);
+    expect(await w.insts.get(first)!.obj.checkAlive()).toBe(true);
+    // مباراتين تخلص بنفس اللحظة
+    await Promise.all(['K0-0', 'K0-1'].map((id) => room.result(id, { win: 'a', score: [1, 0], games: [1, 0] })));
+    await w.settle();
+    expect((await room.get() as any).waitRoom).toBe(first);
+    const go = w.hubs.get(U(1))!.sendEvent?.flat().filter((m: any) => m.type === 'tourWatch') ?? [];
+    expect(go.at(-1)).toMatchObject({ table: first });
+    const ws = await connect(w, first, U(1));
+    expect(ws).not.toBeNull();
+    expect(ws!.view().wait).toMatchObject({ id: t.id });
+    expect(await connect(w, first, 'stranger')).toBeNull();
+    // النهائي خلص: الغرفة تنقفل والكل للرئيسية، والسؤال عنها بعدها يرجع فاضي
+    await room.result('K1-0', { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    await w.runUntil(Date.now() + 15_000);
+    expect(ws!.sent.some((m) => m.type === 'closed' && m.home === true)).toBe(true);
+    expect((await room.room(U(0))).table).toBeNull();
+  }, 60_000);
+
+  it('طاولة البطولة ما لها مالك عند أي لاعب', async () => {
+    const { w, room } = await setup();
+    const m = (await room.get())!.matches[0];
+    for (const u of [U(0), U(1)]) {
+      const ws = await connect(w, m.table!, u);
+      expect(ws!.view().ownerUid).not.toBe(u);
+      expect(ws!.view().mySeat).not.toBeNull();
+    }
+  }, 60_000);
+});
+
 describe('الفورية فرق: تبدأ لحالها في موعدها', () => {
   for (const kind of ['baloot', 'tarneeb', 'n99', 'farkle', 'domino', 'lono', 'scopa', 'trix', 'jackaroo', 'ludo']) {
     it(kind, async () => {

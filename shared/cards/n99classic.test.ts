@@ -40,6 +40,26 @@ describe('99 كلاسيك', () => {
     expect(s.points).toEqual({ 0: 10, 1: 9, 2: 9 });
     expect(s.turn).toBe(2);
   });
+  it('الفرق: الرصيد واحد للفريق، وينقص مرة وحدة، والفريق يطلع مع بعض', () => {
+    const base = newClassic(seededRng(1), [0, 1, 3, 4], { teams: 2, points: 2 });
+    const put = (total: number, r: Card['r']) => ({ ...base, total, turn: 0, hands: { ...base.hands, 0: [c(r, 900), ...base.hands[0].slice(1)] } }) as N99Classic;
+    // وقف على 33: نقطة وحدة من الفريق الخصم كله
+    expect(classicApply(put(30, '3'), 0, { op: 'card', id: 900 }, seededRng(2)).points).toEqual({ 0: 2, 3: 2, 1: 1, 4: 1 });
+    // تعدى 33: نقطة وحدة من فريقه
+    expect(classicApply(put(30, '5'), 0, { op: 'card', id: 900 }, seededRng(2)).points).toEqual({ 0: 1, 3: 1, 1: 2, 4: 2 });
+    // وقف على 99: نقطتين من الفريق الخصم، خلصت نقاطه وانتهت المباراة
+    const end = classicApply(put(96, '3'), 0, { op: 'card', id: 900 }, seededRng(2));
+    expect(end.points).toEqual({ 0: 2, 3: 2, 1: 0, 4: 0 });
+    expect(end.phase).toBe('over');
+  });
+  it('الفرق: الشريكين رصيدهم متساوي طول المباراة', () => {
+    for (const [seats, teams] of [[[0, 1, 3, 4], 2], [[0, 1, 2, 3, 4, 5], 2], [[0, 1, 2, 3, 4, 5], 3]] as const) {
+      for (let seed = 1; seed < 15; seed++) {
+        const s = simulate(n99Engine, [...seats], { classic: true, points: 5, teams }, seed).state as N99Classic;
+        for (const x of s.seats) for (const y of s.seats) if (s.team![x] === s.team![y]) expect(s.points[x]).toBe(s.points[y]);
+      }
+    }
+  });
   it('مباريات كاملة (فردي وفرق)', () => {
     for (const [seats, teams, seed] of [[[0, 1], 0, 1], [[0, 1, 2], 0, 2], [[0, 1, 3, 4], 2, 3], [[0, 1, 2, 3, 4, 5], 2, 4], [[0, 1, 2, 3, 4, 5], 3, 5]] as const) {
       const { state } = simulate(n99Engine, [...seats], { classic: true, points: 3, teams }, seed);

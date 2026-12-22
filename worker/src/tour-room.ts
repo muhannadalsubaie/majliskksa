@@ -254,12 +254,12 @@ export class TourRoom extends DurableObject<Env> {
     if (!t.spec.instant || t.phase === 'done' || t.phase === 'cancel') return undefined;
     if (t.waitRoom && await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitAlive().catch(() => false)) {
       // ننتظر تحديث العضوية قبل ما ينتقل (كان ينتقل قبلها ويعلق على «جاري التحميل»)
-      await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t)).catch(() => {});
+      await this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t), this.waitNames(t)).catch(() => {});
       return t.waitRoom;
     }
     const id = this.env.TABLES.newUniqueId();
     const tableId = id.toString();
-    await this.env.TABLES.get(id).createWait(tableId, { tourId: t.id, name: t.spec.name, kind: t.spec.kind, members: this.waitList(t) });
+    await this.env.TABLES.get(id).createWait(tableId, { tourId: t.id, name: t.spec.name, kind: t.spec.kind, members: this.waitList(t), names: this.waitNames(t) });
     const cur = (await this.load()) ?? t;
     await this.save({ ...cur, waitRoom: tableId });
     return tableId;
@@ -267,8 +267,26 @@ export class TourRoom extends DurableObject<Env> {
 
   /** اللي يدخلون الغرفة: اللي وافقوا بس (والمنظم لو مشارك) */
   private waitList(t: Tour) { return [...new Set([...t.players.filter((p) => p.st === 'a').map((p) => p.uid), ...this.everyone(t)])]; }
+  private waitNames(t: Tour): Record<string, string> {
+    return Object.fromEntries([...t.players.map((p) => [p.uid, p.name]), ...t.entrants.flatMap((e) => e.uids.map((u, i) => [u, e.names[i]]))].filter(([u, n]) => u && n && !isBotUid(u)));
+  }
+  /** التطبيق: طاولته انقفلت وهو في بطولة فورية. يرجع لغرفة الانتظار، أو فاضي = البطولة خلصت (للرئيسية) */
+  async room(uid: string): Promise<{ table: string | null }> {
+    return this.locked(async () => {
+      const t = await this.load();
+      if (!t || !this.waitList(t).includes(uid)) return { table: null };
+      return { table: (await this.waitRoom(t).catch(() => undefined)) ?? null };
+    });
+  }
+  /** النتائج والمنبه واحد ورا الثاني: مباراتين تخلص مع بعض كانت تفتح غرفتين انتظار وتضيع وحدة */
+  private chain: Promise<unknown> = Promise.resolve();
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
   private waitMembers(t: Tour) {
-    if (t.waitRoom) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t)).catch(() => {}));
+    if (t.waitRoom) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitSet(this.waitList(t), this.waitNames(t)).catch(() => {}));
   }
   private waitClose(t: Tour, text: string) {
     if (t.waitRoom) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(t.waitRoom)).waitEnd(text).catch(() => {}));
@@ -353,6 +371,9 @@ export class TourRoom extends DurableObject<Env> {
 
   /** الطاولة بدأت اللعب */
   async live(matchId: string, tableId: string): Promise<void> {
+    return this.locked(() => this.liveInner(matchId, tableId));
+  }
+  private async liveInner(matchId: string, tableId: string): Promise<void> {
     const t = await this.load();
     if (!t) return;
     const next: Tour = { ...t, matches: t.matches.map((m) => (m.id === matchId && m.st !== 'done' ? { ...m, st: 'live', table: tableId } : m)) };
@@ -362,6 +383,9 @@ export class TourRoom extends DurableObject<Env> {
 
   /** نتيجة مباراة من الطاولة */
   async result(matchId: string, r: TourReport): Promise<void> {
+    return this.locked(() => this.resultInner(matchId, r));
+  }
+  private async resultInner(matchId: string, r: TourReport): Promise<void> {
     const t = await this.load();
     const m = t?.matches.find((x) => x.id === matchId);
     if (!t || !m || m.st === 'done' || t.phase !== 'run') return;
@@ -390,9 +414,14 @@ export class TourRoom extends DurableObject<Env> {
     const won = r.win === 'a' ? a : r.win === 'b' ? b : null;
     const up = won && m.stage === 'K' && next.matches.find((x) => x.stage === 'K' && x.round > m.round && (x.a === won.id || x.b === won.id));
     if (won && up) this.feed(t, 'qualify', `${won.name} تأهل إلى ${matchLabel(next, up)} في «${t.spec.name}»`);
-    if (next.phase === 'done') { await this.finish(next); return; }
+    if (next.phase === 'done') {
+      // الفورية: آخر مباراة خلصت، لاعبينها يشوفون النتيجة شوي ثم للرئيسية (واللي في غرفة الانتظار مع waitEnd)
+      if (t.spec.instant && m.table) this.ctx.waitUntil(this.env.TABLES.get(this.env.TABLES.idFromString(m.table)).tourMoved(8000).catch(() => {}));
+      await this.finish(next);
+      return;
+    }
     // الفورية: المباريات اللي فضى لها طرفينها تنفتح الحين
-    if (t.spec.instant) { await this.alarm(); return; }
+    if (t.spec.instant) { await this.alarmInner(); return; }
     // البداية بدري: لو انعرف طرفين مباراة وموعدها قريب، تنفتح طاولتهم الحين
     let cur = next;
     const now = Date.now();
@@ -411,6 +440,9 @@ export class TourRoom extends DurableObject<Env> {
 
   /** البداية بدري ما اتفقوا عليها: المباراة ترجع لموعدها (تنفتح قبله بخمس دقايق كالعادة) */
   async earlyNo(matchId: string): Promise<void> {
+    return this.locked(() => this.earlyNoInner(matchId));
+  }
+  private async earlyNoInner(matchId: string): Promise<void> {
     const t = await this.load();
     if (!t || t.phase !== 'run') return;
     const next: Tour = { ...t, matches: t.matches.map((m) => (m.id === matchId && m.st === 'open' && m.early ? { ...m, st: 'wait', table: undefined, early: false, noEarly: true } : m)) };
@@ -456,6 +488,7 @@ export class TourRoom extends DurableObject<Env> {
     if (locked.phase === 'cancel') {
       await this.save(locked);
       this.changed(locked);
+      this.waitClose(t, 'انلغت البطولة: ما اكتمل العدد');
       this.tell([t.owner.uid, ...t.players.filter((p) => p.st === 'a').map((p) => p.uid)], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
       this.feed(t, 'tour', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
       return;
@@ -476,7 +509,7 @@ export class TourRoom extends DurableObject<Env> {
       if (ea && eb) this.feed(locked, 'match', `${matchLabel(locked, m)} في «${t.spec.name}»: ${ea.name} ضد ${eb.name}، ${whenText(m.at)}`);
     }
     // الفورية: طاولات المباريات تنفتح الحين (بدون انتظار المنبه)، فينتقلون لها على طول
-    if (locked.spec.instant && locked.phase === 'run') await this.alarm();
+    if (locked.spec.instant && locked.phase === 'run') await this.alarmInner();
   }
 
   private async allPro(uids: string[]): Promise<boolean> {
@@ -559,6 +592,9 @@ export class TourRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    return this.locked(() => this.alarmInner());
+  }
+  private async alarmInner(): Promise<void> {
     let t = await this.load();
     if (!t) return;
     const now = Date.now();
@@ -576,6 +612,7 @@ export class TourRoom extends DurableObject<Env> {
         const next: Tour = { ...t, phase: 'cancel' };
         await this.save(next);
         this.changed(next);
+        this.waitClose(t, 'انلغت البطولة: ما اكتمل العدد');
         this.tell([t.owner.uid, ...t.players.filter((p) => p.st === 'a').map((p) => p.uid)], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
         this.feed(t, 'tour', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
         return;

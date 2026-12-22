@@ -981,6 +981,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (!t) return json({ error: 'not-found' }, 404);
         return json({ tour: tourPublic(t, user.uid) });
       }
+      if (pathname === '/tours/room') return json(await stub.room(user.uid));
       if (pathname === '/tours/respond') return res(await stub.respond(user.uid, b.ok === true));
       if (pathname === '/tours/register') {
         const username = await usernameOf(user.uid);

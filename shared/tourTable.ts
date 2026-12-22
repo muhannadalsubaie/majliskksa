@@ -197,7 +197,7 @@ export function tourOnSave(prev: TableData | undefined | null, t: TableData, now
     return {
       table: { ...t, tour: { ...tt, wins, score, done: true, started: false, closeAt: now + 60_000 } },
       report: { win: k ? 'b' : 'a', score: final, games: wins },
-      events: [`فاز ${tt.sides[k]} في ${tt.label}${tt.bestOf === 3 ? ` (${wins[k]}–${wins[1 - k]})` : ''}. الطاولة تنقفل بعد دقيقة`],
+      events: [`فاز ${tt.sides[k]} في ${tt.label}${tt.bestOf === 3 ? ` (${wins[k]}–${wins[1 - k]})` : ''}${tt.instant ? '' : '. الطاولة تنقفل بعد دقيقة'}`],
     };
   }
   const draw = winSides.size !== 1;
