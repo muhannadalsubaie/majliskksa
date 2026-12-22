@@ -305,6 +305,20 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const lines = await env.HUBS.get(env.HUBS.idFromName('__game__')).logRead(Math.min(Number(b.limit) || 500, 5000), String(b.q ?? ''));
       return json({ lines });
     }
+    // فحص/تصفير حالة مركز لاعب واحد بالاسم (من GitHub Actions بحساب الخدمة): reset=true يصفّر الحالة العابرة بس
+    if (pathname === '/admin/player-hub' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => ({}))) as { email?: string }) : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { username?: string; reset?: boolean };
+      const name = String(b.username ?? '').trim();
+      if (!name) return json({ error: 'no-username' }, 400);
+      const entry = await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('usernames', usernameKey(name));
+      if (!entry?.uid) return json({ error: 'not-found' }, 404);
+      const hub = env.HUBS.get(env.HUBS.idFromName(String(entry.uid)));
+      return json(b.reset ? await hub.adminResetTransient() : await hub.adminInspect());
+    }
     // إشعار لمجموعة مستخدمين (من GitHub Actions بحساب الخدمة): كل واحد بلغته، ويوصله حتى لو التطبيق مقفل.
     // announce = إعلان داخل التطبيق كمان (للي فاتحين التطبيق الحين واللي يفتحونه بعدين)
     if (pathname === '/admin/push-batch' && request.method === 'POST') {
@@ -818,12 +832,13 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const tourStub = (id: string) => TOURS.get(TOURS.idFromString(id));
       const tid = typeof b.id === 'string' && /^[0-9a-f]{64}$/.test(b.id) ? b.id : '';
       const month = monthOf(Date.now());
-      const proNow = async () => devAuth || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
+      const proNow = async () => (await isDev()) || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
       const res = (r: { error: string } | object) => ('error' in r ? json(r, 400) : json(r));
       const friendSet = pathname === '/tours/public' ? new Set((await hub(user.uid).getState()).friends.map((f) => f.uid)) : new Set<string>();
 
       if (pathname === '/tours/quota') {
-        return json({ made: await hub(user.uid).toursMade(month), max: TOURS_PER_MONTH, pro: await proNow() });
+        const dev = await isDev();
+        return json({ made: await hub(user.uid).toursMade(month), max: dev ? -1 : TOURS_PER_MONTH, unlimited: dev, pro: await proNow() });
       }
       if (pathname === '/tours/create') {
         if (!(await proNow())) return json({ error: 'pro-only' }, 403);
@@ -862,10 +877,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           const used = teams.flat();
           if (teams.length !== teamsN || new Set(used).size !== used.length) return json({ error: 'tour-spec', message: 'رتّب الفرق: كل لاعب في فريق واحد' }, 400);
         }
-        // ٣ بطولات بالشهر (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
+        // ٣ بطولات بالشهر للمشتركين، والمطور بلا حد (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
         if (!devAuth && !(await hub(user.uid).tryLock('tourCreate', 5000))) return json({ error: 'busy' }, 429);
         try {
-          if (!devAuth && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
+          if (!(await isDev()) && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
           const id = TOURS.newUniqueId();
           const inviteBy = spec.instant ? now + INSTANT_CANCEL_MS : spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
           const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month };

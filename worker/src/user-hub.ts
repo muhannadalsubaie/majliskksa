@@ -165,6 +165,32 @@ export class UserHub extends DurableObject<Env> {
     return (await this.ctx.storage.get<string>('table')) ?? null;
   }
 
+  /** إدارة: فحص حالة المركز (مفاتيح التخزين وأحجامها والاتصالات) بدون بيانات شخصية */
+  async adminInspect() {
+    const all = await this.ctx.storage.list();
+    const keys: Record<string, number> = {};
+    for (const [k, v] of all) { try { keys[k] = JSON.stringify(v)?.length ?? 0; } catch { keys[k] = -1; } }
+    return {
+      keys,
+      sockets: this.ctx.getWebSockets().length,
+      liveSockets: this.liveSockets().length,
+      device: ((await this.ctx.storage.get<string>('device')) ?? '').slice(0, 6) || null,
+      table: (await this.ctx.storage.get<string>('table')) ?? null,
+      friends: Object.keys(await this.map('friends')).length,
+      requests: Object.keys(await this.map('requests')).length,
+      invites: ((await this.ctx.storage.get<unknown[]>('invites')) ?? []).length,
+    };
+  }
+
+  /** إدارة: تصفير الحالة العابرة المعلّقة بس (الجوال والطاولة والدعوات والاتصالات)،
+      بدون مساس بالأصدقاء والإحصائيات والبطولات والحظر والتنبيهات */
+  async adminResetTransient() {
+    const before = await this.adminInspect();
+    await this.ctx.storage.delete(['device', 'table', 'invites', 'hiddenUntil']);
+    for (const ws of this.ctx.getWebSockets()) { try { ws.close(4002, 'admin reset'); } catch { /* مغلق */ } }
+    return { before, after: await this.adminInspect() };
+  }
+
   async isOnline(): Promise<boolean> {
     return this.liveSockets().length > 0;
   }
