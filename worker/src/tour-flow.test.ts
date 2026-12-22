@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 /**
  * البطولة كاملة بدون Cloudflare: غرفة البطولة الحقيقية + طاولات حقيقية (TableRoom) بتخزين ومنبهات وهمية.
@@ -523,6 +523,10 @@ describe('كل الألعاب على طاولة البطولة الحقيقية'
   ];
   for (const [title, raw] of CASES) {
     it(`${title}: تبدأ بالجاهزية، والانقطاع ← روبوت يكمل، والنتيجة للطرف الصح`, async () => {
+      // عشوائية ثابتة: الروبوتات (خاصة الشطرنج) ممكن تتعادل مرات كثيرة ورا بعض لين تنتهي مهلة المباراة
+      let seed = 12345;
+      const spy = vi.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; });
+      onTestFinished(() => spy.mockRestore());
       const w = world();
       const spec = cleanSpec({ name: 'كأس', format: 'knockout', dayFrom: 0, dayTo: 24, slotMins: 60, ...raw }, T0);
       if (typeof spec === 'string') throw new Error(spec);
