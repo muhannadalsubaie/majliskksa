@@ -15,7 +15,7 @@ import { parseAction } from '../../shared/baloot/parse';
 import { type Action, type Bid, IllegalAction, isQaidKind, availableBids, availableDouble, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal, playableCardsFor } from '../../shared/baloot/game';
 import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/economy';
 import {
-  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, DRAW_KINDS, drawAnnouncement, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
+  type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, DRAW_KINDS, drawAnnouncement, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, emptySeats, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   type TableView, awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
@@ -567,6 +567,8 @@ export class TableRoom extends DurableObject<Env> {
   async createWait(id: string, info: { tourId: string; name: string; kind: GameKind; members: string[]; names?: Record<string, string> }): Promise<void> {
     return this.serial(async () => {
       const t: TableData = { ...newTable(id, { uid: `tour:${info.tourId}`, username: info.name }, true, Date.now(), info.kind, 'classic'), title: info.name,
+        // المالك الاسمي ما يجلس: كان ينحسب لاعب منقطع، وبعد ٥ دقائق يطلع وتنتقل الملكية لأول مشارك (وتوصله طلبات انضمام)
+        seats: emptySeats(info.kind), paid: [], joinOrder: [],
         tourWait: { id: info.tourId, name: info.name, members: info.members, names: info.names } };
       await this.save(t);
       await this.publish(t);
@@ -767,6 +769,8 @@ export class TableRoom extends DurableObject<Env> {
       if (inTable(t, user.uid)) return { ok: true, status: 'accepted' };
       // طاولة البطولة: ما فيها طلب انضمام للمنظم، الدخول تفرج بس (والسيرفر يقرر من يتفرج)
       if (t.tour) return { ok: true, status: 'accepted' };
+      // غرفة انتظار البطولة: المشارك يدخل على طول، وغيره ما له طلب (ما يوصل لأحد شي)
+      if (t.tourWait) return t.tourWait.members.includes(user.uid) ? { ok: true, status: 'accepted' } : { error: 'tour-wait' };
       if (!t.isPrivate || user.uid === t.ownerUid || isJoinApproved(t, user.uid)) return { ok: true, status: 'accepted' };
       if (t.banned?.includes(user.uid)) return { error: 'banned' };
       const prev = t.joinRequests?.[user.uid];
@@ -789,6 +793,7 @@ export class TableRoom extends DurableObject<Env> {
   async joinRequestStatus(uid: string): Promise<{ status: string; minutes?: number }> {
     const t = await this.load();
     if (!t) return { status: 'gone' };
+    if (t.tourWait) return { status: t.tourWait.members.includes(uid) ? 'accepted' : 'none' };
     if (inTable(t, uid) || uid === t.ownerUid || isJoinApproved(t, uid) || !t.isPrivate) return { status: 'accepted' };
     const r = t.joinRequests?.[uid];
     if (!r) return { status: 'none' };

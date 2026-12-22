@@ -425,7 +425,7 @@ export function leave(t0: TableData, uid: string, rng: () => number = Math.rando
   }
   table = { ...table, joinOrder: (table.joinOrder ?? []).filter((u) => u !== uid) };
   // غادر المالك: تنتقل الملكية للأقدم دخولاً بعده (لاعب أو مشاهد)، ثم اللي بعده، وهكذا
-  if (uid === t.ownerUid) {
+  if (uid === t.ownerUid && !t.tourWait) {
     const present = [...table.seats.filter((m): m is Member => !!m && !m.isBot), ...table.spectators];
     const byOrder = (table.joinOrder ?? []).map((u) => present.find((m) => m.uid === u)).find(Boolean);
     // طاولات قديمة بدون ترتيب: أول لاعب جالس، وإلا أقدم مشاهد

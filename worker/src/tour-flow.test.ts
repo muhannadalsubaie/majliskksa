@@ -699,6 +699,13 @@ describe('البطولة العامة (المطور)', () => {
     expect(tourPublic(tour, 'stranger').waitRoom).toBeNull();
     expect((await w.enter(wait, U(0))).ws).not.toBeNull();
     expect((await w.enter(wait, 'stranger')).ws).toBeNull();
+    // الغرفة ما لها مالك من اللاعبين مهما طالت، وما يجي أحد فيها طلب انضمام
+    const roomObj = w.insts.get(wait)!;
+    for (let k = 0; k < 8; k++) { vi.setSystemTime(Date.now() + 60_000); await roomObj.obj.alarm(); await w.settle(); }
+    expect(w.tableData(wait)!.ownerUid).toBe(`tour:${tour.id}`);
+    expect(await roomObj.obj.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ error: 'tour-wait' });
+    expect(await roomObj.obj.requestJoin({ uid: U(1), username: 'لاعب' })).toEqual({ ok: true, status: 'accepted' });
+    expect(w.tableData(wait)!.joinRequests).toBeUndefined();
     // الكل يطلع: تبقى يومين كاملة بدون أحد
     for (const s of w.insts.get(wait)!.sockets) { s.readyState = 3; s.closed = true; }
     const inst = w.insts.get(wait)!;
