@@ -69,3 +69,13 @@ console.log(r.ok ? `حسابات الدخول (Firebase Auth): ${q.recordsCount}
   const r3 = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/player-hub', { method: 'POST', headers: { Authorization: `Bearer ${tok3}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'عبدالنعيمعليوه', reset: true }) });
   console.log(`\nتصفير مركز اللاعب: ${r3.status} ${JSON.stringify(await r3.json()).slice(0, 1500)}`);
 }
+
+// إذن دخول مؤقت للاعب (ساعة وحدة)
+{
+  const tok4 = await accessToken(sa, 'https://www.googleapis.com/auth/userinfo.email');
+  const r4 = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/player-token', { method: 'POST', headers: { Authorization: `Bearer ${tok4}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'عبدالنعيمعليوه' }) });
+  const j4 = await r4.json() as any;
+  console.log(`\nإذن الدخول المؤقت: ${r4.status}`);
+  if (j4.token) console.log(`TOKEN=${j4.token}`);
+  else console.log(JSON.stringify(j4).slice(0, 300));
+}
