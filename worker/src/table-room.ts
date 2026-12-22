@@ -136,7 +136,7 @@ const ERRORS: Record<string, string> = {
 
 /** مهلة قبل إغلاق طاولة لم يبق فيها أحد متصل (تحديث الصفحة أو انقطاع قصير لا يغلقها) */
 const EMPTY_GRACE_MS = 180_000;
-/** غرفة انتظار البطولة وهي فاضية (الكل يلعب): تبقى لين تنتهي البطولة، وهذا الحد الأقصى */
+/** غرفة انتظار البطولة وهي فاضية (الكل يلعب): تبقى لين تنتهي البطولة، وكل ساعتين نتأكد إن البطولة لسا شغالة */
 const WAIT_ROOM_GRACE_MS = 2 * 3600_000;
 /** آخر إنسان طلع (أو قفل الشاشة) وبقيت الروبوتات: مهلة الرجوع قبل إغلاق الطاولة (٣ دقائق) */
 const BOTS_ALONE_GRACE_MS = 180_000;
@@ -447,6 +447,19 @@ export class TableRoom extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) { if (this.live(ws)) { try { this.out(ws, out); } catch { /* مغلق */ } } }
   }
 
+  /** غرفة الانتظار الفاضية ما تنقفل إلا لما تنتهي البطولة: نسأل البطولة، ولو لسا شغالة نجدد المهلة */
+  private async roomStays(t: TableData): Promise<boolean> {
+    if (!t.tourWait || t.tourWait.closeAt) return false;
+    const stub = this.tourStub(t.tourWait.id);
+    if (!stub) return false;
+    const tour = (await stub.get().catch(() => undefined)) as { phase?: string } | null | undefined;
+    // ما قدرنا نسأل (عطل مؤقت): تبقى ونسأل مرة ثانية
+    if (tour !== undefined && !(tour && (tour.phase === 'run' || tour.phase === 'invite'))) return false;
+    await this.ctx.storage.put('emptySince', Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + this.grace());
+    return true;
+  }
+
   private tourStub(id: string) {
     return this.env.TOURS?.get(this.env.TOURS.idFromString(id));
   }
@@ -747,7 +760,7 @@ export class TableRoom extends DurableObject<Env> {
     if (this.onlyBots(t)) { await this.closeTable(); return false; }
     const emptySince = await this.ctx.storage.get<number>('emptySince');
     // تأخر المنبه أو تغيّرت المهلة: انتهت مهلة الطاولة الفارغة فتُغلق الآن
-    if (emptySince && this.connectedCount() === 0 && Date.now() - emptySince >= this.grace()) { await this.closeTable(); return false; }
+    if (emptySince && this.connectedCount() === 0 && Date.now() - emptySince >= this.grace()) { if (await this.roomStays(t)) return true; await this.closeTable(); return false; }
     if (this.connectedCount() === 0 && !emptySince) {
       await this.ctx.storage.put('emptySince', Date.now());
       await this.ctx.storage.setAlarm(Date.now() + this.grace());
@@ -1991,6 +2004,7 @@ export class TableRoom extends DurableObject<Env> {
     const emptySince = await this.ctx.storage.get<number>('emptySince');
     if (emptySince) {
       if (this.connectedCount() === 0 && Date.now() - emptySince >= this.grace() - 500) {
+        if (await this.roomStays(this.table ?? t)) return;
         await this.closeTable();
         return;
       }

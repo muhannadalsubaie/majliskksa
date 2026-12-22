@@ -571,6 +571,8 @@ export const dueMatches = (t: Tour, now: number) => {
   });
 };
 /** الفورية: كم مشارك (أو فريق) وافق للحين */
+/** البطولات اللي لها غرفة انتظار: الفورية والعامة (الفورية العامة واللي بمواعيد) */
+export const hasRoom = (t: Tour) => !!t.spec.instant || !!t.open;
 export const instantCount = (t: Tour) => Math.floor(t.players.filter((p) => p.st === 'a').length / t.spec.teamSize);
 /** أقل عدد عشان تبدأ بالقرعة أو بالموجودين: ٤ في الفردي، وفريقين في الفرق */
 export const instantMin = (t: Tour) => (t.spec.teamSize === 2 ? 2 : 4);

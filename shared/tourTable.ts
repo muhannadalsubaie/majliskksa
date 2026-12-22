@@ -58,6 +58,7 @@ export interface TourTable {
   /** البطولة انلغت */
   cancelled?: boolean;
   /** البطولة الفورية: تبدأ لحالها بعد العد (بدون «جاهز»)، والروبوتات لاعبين */
+  room?: boolean;
   instant?: boolean;
   /** البطولة العامة الفورية: الغايب ينحسب غايب (بدل الروبوت) */
   strict?: boolean;
@@ -77,6 +78,8 @@ export interface TourTableInfo {
   /** خيارات اللعبة من المنظّم */
   gameOpts?: Record<string, number>;
   instant?: boolean;
+  /** لها غرفة انتظار: يرجعون لها بعد المباراة */
+  room?: boolean;
   /** البطولة العامة الفورية: الطرف اللي ما دخل منه أحد لين البداية ينحسب غايب */
   strict?: boolean;
 }
@@ -135,7 +138,7 @@ export function newTourTable(id: string, info: TourTableInfo, now: number): Tabl
       id: info.tourId, match: info.matchId, tourName: info.tourName, label: info.label, sides: [info.a.name, info.b.name],
       uids, names: seats.map((m) => m?.username ?? ''), sideOf, members: info.members, ready: [], at: info.at, bestOf: info.bestOf, wins: [0, 0], score: [0, 0],
       turnLimit: info.turnLimit, pro: info.pro, watch: info.watch,
-      ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early && !info.instant ? { early: true, no: [] } : {}),
+      ...(info.room ? { room: true } : {}), ...(info.voice ? { voice: true } : {}), ...(info.chat ? { chat: true } : {}), ...(info.early && !info.instant ? { early: true, no: [] } : {}),
       // الفورية: العد التنازلي لين الموعد وتبدأ لحالها
       ...(info.instant ? { instant: true, nextAt: Math.max(info.at, now + 3000), ...(info.strict ? { strict: true } : {}) } : {}),
     },
@@ -197,7 +200,7 @@ export function tourOnSave(prev: TableData | undefined | null, t: TableData, now
     return {
       table: { ...t, tour: { ...tt, wins, score, done: true, started: false, closeAt: now + 60_000 } },
       report: { win: k ? 'b' : 'a', score: final, games: wins },
-      events: [`فاز ${tt.sides[k]} في ${tt.label}${tt.bestOf === 3 ? ` (${wins[k]}–${wins[1 - k]})` : ''}${tt.instant ? '' : '. الطاولة تنقفل بعد دقيقة'}`],
+      events: [`فاز ${tt.sides[k]} في ${tt.label}${tt.bestOf === 3 ? ` (${wins[k]}–${wins[1 - k]})` : ''}${tt.instant || tt.room ? '' : '. الطاولة تنقفل بعد دقيقة'}`],
     };
   }
   const draw = winSides.size !== 1;

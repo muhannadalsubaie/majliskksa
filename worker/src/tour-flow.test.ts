@@ -652,6 +652,47 @@ describe('البطولة العامة (المطور)', () => {
     expect(r2.forfeit).toBe(true);
   }, 60_000);
 
+  it('العامة بمواعيد: غرفة الانتظار تنفتح بعد التسجيل، تبقى أيام وهي فاضية، يرجعون لها بعد المباراة، وتنقفل لما تنتهي البطولة', async () => {
+    const w = world();
+    const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 4);
+    const room = w.tour(t0.id);
+    await room.create(t0);
+    for (let i = 0; i < 4; i++) await room.register(U(i), `لاعب${i}`);
+    expect((await room.room(U(0))).table).toBeNull();
+    expect(tourPublic((await room.get())!, U(0)).waitRoom).toBeNull();
+    await w.runUntil(T0 + 80 * 3600_000, () => (room as any).tour?.phase === 'run');
+    let tour = (await room.get())!;
+    expect(tour.phase).toBe('run');
+    const wait = tour.waitRoom!;
+    expect(wait).toBeTruthy();
+    expect(tourPublic(tour, U(0)).waitRoom).toBe(wait);
+    expect(tourPublic(tour, 'stranger').waitRoom).toBeNull();
+    expect((await w.enter(wait, U(0))).ws).not.toBeNull();
+    expect((await w.enter(wait, 'stranger')).ws).toBeNull();
+    // الكل يطلع: تبقى يومين كاملة بدون أحد
+    for (const s of w.insts.get(wait)!.sockets) { s.readyState = 3; s.closed = true; }
+    const inst = w.insts.get(wait)!;
+    inst.store.set('emptySince', Date.now());
+    for (let k = 0; k < 24; k++) { vi.setSystemTime(Date.now() + 2 * 3600_000 + 1000); await inst.obj.alarm(); }
+    expect(w.tableData(wait)?.tourWait).toBeTruthy();
+    // نتيجة مباراة: الطرفين يوصلهم أمر الرجوع لنفس الغرفة
+    const first = tour.matches.filter((m) => m.round === 0);
+    await room.result(first[0].id, { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    const u = tour.entrants.find((e) => e.id === first[0].b)!.uids[0];
+    const go = w.hubs.get(u)!.sendEvent.flat().filter((m: any) => m.type === 'tourWatch');
+    expect(go.at(-1)).toMatchObject({ table: wait });
+    await room.result(first[1].id, { win: 'a', score: [1, 0], games: [1, 0] });
+    const { ws } = await w.enter(wait, u);
+    tour = (await room.get())!;
+    for (const m of tour.matches.filter((x) => x.st !== 'done')) await room.result(m.id, { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    expect((await room.get())!.phase).toBe('done');
+    await w.runUntil(Date.now() + 15_000);
+    expect(ws!.sent.some((m) => m.type === 'closed' && m.home === true)).toBe(true);
+    expect(w.tableData(wait)).toBeUndefined();
+  }, 60_000);
+
   it('موعد محدد: التسجيل ما ينفتح قبل موعد بدايته', async () => {
     const w = world();
     const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 8);
