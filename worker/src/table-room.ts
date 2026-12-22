@@ -1643,6 +1643,11 @@ export class TableRoom extends DurableObject<Env> {
         if (BETA_KINDS.includes(kind) && !isBetaUser(this.env.BETA_GAME_USERS, memberName(t, uid) ?? '')) throw new Error('bad-request');
         // البولينج: الخادم التجريبي بس
         if (STAGING_KINDS.includes(kind) && (stagingOnly(kind) ? !STAGING || !this.env.BOWLING : !STAGING && !this.newApp(uid))) throw new Error('bad-request');
+        // لعبة جديدة والطاولة فيها أحد بالنسخة القديمة (لاعب أو متفرج): ما تعرفها، فلازم يحدّث أول
+        if (!STAGING && NEW_KINDS.includes(kind)
+          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u))) {
+          throw new Error('فيه أحد في الطاولة يحتاج يحدّث التطبيق عشان هاللعبة');
+        }
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
         await this.abortBowling(t);
