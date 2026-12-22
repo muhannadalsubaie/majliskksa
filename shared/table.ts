@@ -589,11 +589,20 @@ const konkanTeamsSeated = (t: TableData) => t.kind !== 'konkan' || t.variant !==
 export const canStart = (t: TableData) => allowedPlayers(t).includes(seatedCount(t)) && konkanTeamsSeated(t);
 
 /** نرتّب الجالسين على المقاعد اللي تلعبها اللعبة: الدومينو المقاعد الأولى، واللودو مقعدين متقابلين أو ثلاثة متتالية */
+/** ألعاب الفرق اللي الفريق فيها حسب المقعد (مثل صفحة المقاعد) */
+function seatTeams(t: TableData): boolean {
+  const g = (t.gopts ?? {}) as Record<string, unknown>;
+  const on = typeof g.teams === 'number' ? g.teams >= 1 : g.teams === true;
+  return on && ((t.kind === 'n99' && (t.variant ?? 'classic') === 'classic') || t.kind === 'farkle');
+}
+
 function compactSeats(t: TableData): TableData {
   const n = seatedCount(t);
   if (n === t.seats.length) return t;
   // الكنكان فرق: كل لاعب في مقعده (المقعد يحدد فريقه)، والبولينج: كل واحد في المقعد اللي اختاره
   if ((t.kind === 'konkan' && t.variant === 'teams') || t.kind === 'bowling') return t;
+  // فرق 99 الكلاسيك وفاركل: الفريق يتحدد بالمقعد ([0،3] [1،4] [2،5])، فما نرصهم (كان يكسر الفرق وما تبدأ)
+  if (seatTeams(t)) return t;
   const members = t.seats.filter((m): m is Member => m !== null);
   // اللودو والجاكارو: لاعبين متقابلين أو ثلاثة متتالية
   const targets = (t.kind === 'ludo' || t.kind === 'jackaroo' ? (n === 2 ? [0, 2] : [0, 1, 2]) : [...Array(n).keys()]);

@@ -20,7 +20,8 @@ export interface OptControl {
 
 export const NEW_OPT_KINDS = ['lono', 'n99', 'farkle', 'scopa'];
 const num = (t: TableData, k: string, def: number) => (typeof t.gopts?.[k] === 'number' ? (t.gopts[k] as number) : def);
-const flag = (t: TableData, k: string) => t.gopts?.[k] === true;
+// «فرق» يجي اختيار (رقم ١)، والباقي مفتاح (true): الاثنين يعني مفعّل
+const flag = (t: TableData, k: string) => t.gopts?.[k] === true || t.gopts?.[k] === 1;
 
 const lonoTarget = (t: TableData) => num(t, 'target', 500);
 const scopaTarget = (t: TableData) => num(t, 'target', t.variant === 'spanish' ? 21 : 11);

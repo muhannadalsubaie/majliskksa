@@ -525,7 +525,7 @@ export class TourRoom extends DurableObject<Env> {
       ? `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. موعدها ${when}، تبون تبدون الحين؟ اضغطوا «جاهز» كلكم`
       : `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. الطاولة مفتوحة، ادخل واضغط «جاهز»`;
     for (const u of [...a.uids, ...b.uids]) {
-      this.ctx.waitUntil(this.hub(u).pushInvite({ tableId, code: '', fromUid: t.owner.uid, fromName: t.spec.name, at: Date.now(), game }).catch(() => {}));
+      this.ctx.waitUntil(this.hub(u).pushInvite({ tableId, code: '', fromUid: t.owner.uid, fromName: t.spec.name, at: Date.now(), game, tour: true }).catch(() => {}));
       this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourSeat', tableId, id: t.id, text }).catch(() => {}));
     }
     this.tell([...a.uids, ...b.uids], early ? 'مباراتكم جاهزة الحين 🏆' : 'مباراتك بعد ٥ دقايق ⏰', text);

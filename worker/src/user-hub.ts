@@ -20,6 +20,9 @@ export interface TableInvite {
   tableId: string; code: string; fromUid: string; fromName: string; at: number; /** اسم اللعبة: بلوت، لودو… */ game?: string;
   /** دعوة للتفرج (البولينج): يدخل مشاهد */
   watch?: boolean;
+  /** مقعد بطولة: ينحفظ عشان دخول المقعد، بس ما يطلع للاعب نافذة «دعوة لطاولة»
+   * (التطبيق ينقله لمقعده بنفسه مع كل جولة، والإشعار يجيه من البطولة) */
+  tour?: boolean;
 }
 
 export interface HubState {
@@ -107,7 +110,7 @@ export class UserHub extends DurableObject<Env> {
     return {
       friends: Object.entries(friends).map(([uid, username]) => ({ uid, username })),
       requests: Object.entries(requests).map(([uid, username]) => ({ uid, username })),
-      invites: await this.invitesNow(),
+      invites: (await this.invitesNow()).filter((i) => !i.tour),
     };
   }
 
@@ -449,7 +452,8 @@ export class UserHub extends DurableObject<Env> {
     const invites = (await this.invitesNow()).filter((i) => i.tableId !== invite.tableId);
     invites.push(invite);
     await this.ctx.storage.put('invites', invites);
-    await this.push({ type: 'invite', invite });
+    // مقعد البطولة: بلا نافذة دعوة (كانت تطلع بين كل جولة وجولة)
+    await this.push(invite.tour ? undefined : { type: 'invite', invite });
   }
 
   /** يأخذ الدعوة (ويحذفها) عند القبول أو الرفض */

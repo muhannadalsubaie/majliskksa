@@ -737,3 +737,43 @@ describe('البداية بدري والانتظار في الطاولة', () =>
     expect((await room.get())!.phase).toBe('cancel');
   }, 60_000);
 });
+
+describe('الفورية فرق: تبدأ لحالها في موعدها', () => {
+  for (const kind of ['baloot', 'tarneeb', 'n99', 'farkle', 'domino', 'lono', 'scopa', 'trix', 'jackaroo', 'ludo']) {
+    it(kind, async () => {
+      const w = world();
+      const spec = cleanSpec({ name: 'كأس', format: 'knockout', dayFrom: 0, dayTo: 24, slotMins: 60, kind, teamSize: 2 }, T0);
+      if (typeof spec === 'string') throw new Error(spec);
+      const a = [U(0), U(1)], b = [U(10), U(11)];
+      const tours = w.env.TOURS as any;
+      const tid = tours.newUniqueId().toString();
+      const tour: Tour = {
+        id: tid, owner: { uid: 'org', name: 'م' }, spec: { ...spec, instant: true }, players: [...a, ...b].map((u) => ({ uid: u, name: u, st: 'a' as const })),
+        entrants: [{ id: 'e0', name: 'أ', uids: a, names: a }, { id: 'e1', name: 'ب', uids: b, names: b }],
+        matches: [{ id: 'K0-0', stage: 'K', round: 0, a: 'e0', b: 'e1', at: T0 + 10_000, bestOf: 1, st: 'open' }],
+        phase: 'run', created: T0, inviteBy: T0, month: '2026-12',
+      };
+      await (tours.get(tid) as InstanceType<typeof TourRoom>).create(tour);
+      const tbl = (w.env.TABLES as any).newUniqueId().toString();
+      await (w.env.TABLES as any).get(tbl).createTour(tbl, {
+        tourId: tid, matchId: 'K0-0', tourName: 'كأس', label: 'النهائي', kind, teamSize: 2, complex: false, spanish: false,
+        a: { name: 'أ', uids: a, names: a }, b: { name: 'ب', uids: b, names: b }, members: [...a, ...b, 'fan'], at: T0 + 10_000,
+        bestOf: 1, turnLimit: 10, pro: spec.pro, watch: 'all', instant: true,
+      });
+      for (const u of [...a, ...b]) { const { ws } = await w.enter(tbl, u); expect(ws).not.toBeNull(); }
+      await w.enter(tbl, 'fan');
+      await w.runUntil(T0 + 30_000, () => !!w.tableData(tbl)?.tour?.started);
+      const td = w.tableData(tbl);
+      expect(td.tour.started).toBe(true);
+      // الفرق فعلاً مفعّلة في المحرك (الشريكين في فريق واحد)
+      if (kind === 'n99' || kind === 'farkle') {
+        const team = td.cards.state.team as Record<number, number>;
+        expect(team).toBeTruthy();
+        const seatOf = (u: string) => td.seats.findIndex((m: any) => m?.uid === u);
+        expect(team[seatOf(U(0))]).toBe(team[seatOf(U(1))]);
+        expect(team[seatOf(U(10))]).toBe(team[seatOf(U(11))]);
+        expect(team[seatOf(U(0))]).not.toBe(team[seatOf(U(10))]);
+      }
+    }, 60_000);
+  }
+});
