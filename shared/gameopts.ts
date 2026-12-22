@@ -18,7 +18,7 @@ export interface OptControl {
   at?: 'start';
 }
 
-export const NEW_OPT_KINDS = ['lono', 'n99', 'farkle', 'scopa'];
+export const NEW_OPT_KINDS = ['lono', 'n99', 'farkle', 'scopa', 'pool'];
 const num = (t: TableData, k: string, def: number) => (typeof t.gopts?.[k] === 'number' ? (t.gopts[k] as number) : def);
 // «فرق» يجي اختيار (رقم ١)، والباقي مفتاح (true): الاثنين يعني مفعّل
 const flag = (t: TableData, k: string) => t.gopts?.[k] === true || t.gopts?.[k] === 1;
@@ -59,6 +59,9 @@ export function optControls(t: TableData): OptControl[] {
       { key: 'target', label: 'الهدف', kind: 'number', value: scopaTarget(t), min: 11, max: 51, step: 1 },
       ...(t.variant === 'spanish' ? [{ key: 'doubles', label: 'المضاعفات', kind: 'toggle' as const, value: flag(t, 'doubles') ? 1 : 0 }] : []),
     ];
+    case 'pool': return [
+      { key: 'mode', label: 'النوع', kind: 'choice', choices: ['مباراة', 'تدريب لحالي'], value: t.variant === 'practice' ? 1 : 0 },
+    ];
     // الكنكان: باقي خياراته (فردي/فرق ونهاية المباراة) لها أدواتها الخاصة
     case 'konkan': return [
       { key: 'open', label: 'أول نزول', kind: 'choice', choices: ['51', '72'], value: num(t, 'open', 0) ? 1 : 0 },
@@ -79,6 +82,7 @@ export function setOpt(t: TableData, key: string, value: unknown): TableData {
   let variant = t.variant;
   if (t.kind === 'lono' && key === 'teams') variant = (v ? 'teams' : 'classic') as GameVariant;
   else if (t.kind === 'n99' && key === 'mode') variant = (['classic', 'move', 'tricks'] as const)[v] as GameVariant;
+  else if (t.kind === 'pool' && key === 'mode') variant = (v ? 'practice' : 'classic') as GameVariant;
   else if (t.kind === 'scopa' && key === 'mode') {
     variant = (v ? 'spanish' : 'classic') as GameVariant;
     // الهدف الافتراضي يتغير مع النوع (لو ما غيّره المالك)
@@ -98,6 +102,7 @@ export function optCounts(t: TableData): number[] | null {
   if (t.kind === 'lono' && t.variant === 'teams') return [4];
   if (t.kind === 'n99' && t.variant === 'tricks') return [3];
   if (t.kind === 'n99' && (t.variant ?? 'classic') === 'classic' && num(t, 'teams', 0) >= 1) return [4, 6];
+  if (t.kind === 'pool' && t.variant === 'practice') return [1];
   if (t.kind === 'scopa' && flag(t, 'teams')) return [4];
   if (t.kind === 'farkle' && flag(t, 'teams')) return [4, 6];
   return null;
@@ -117,6 +122,7 @@ export function newGameOpts(t: TableData): Record<string, unknown> {
   }
   if (kind === 'farkle') return { target: farkleTarget(t), entry: farkleEntry(t), three: flag(t, 'three'), teams: flag(t, 'teams'), minBank: Math.min(1000, num(t, 'minBank', 0)) };
   if (kind === 'scopa') return { spanish: t.variant === 'spanish', teams: flag(t, 'teams'), target: scopaTarget(t), doubles: flag(t, 'doubles') };
+  if (kind === 'pool') return { practice: t.variant === 'practice' };
   if (kind === 'konkan') return { teams: t.variant === 'teams', target: t.konkanTarget, open: num(t, 'open', 0) ? 72 : 51 };
   return { teams: t.variant === 'teams' || t.variant === 'cteams', complex: t.variant === 'complex' || t.variant === 'cteams', twos: t.trixTwos !== false, target: t.tarneebTarget, level: t.chessLevel };
 }

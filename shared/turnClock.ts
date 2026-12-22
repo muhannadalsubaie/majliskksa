@@ -2,6 +2,7 @@
 // لو خلص الوقت واللاعب ما لعب، الروبوت يلعب عنه أفضل حركة. يشمل كل الألعاب.
 import type { TableData } from './table';
 import type { Seat } from './baloot/cards';
+import type { PoolState } from './cards/pool';
 import { type Action, type GameState, handOver, isDoublingTurn, isLockChoiceTurn, needsRedeal } from './baloot/game';
 import { botAction } from './baloot/bot';
 import type { DominoAction } from './domino/engine';
@@ -65,6 +66,11 @@ export function humanTurn(t: TableData): { seat: number; key: string } | null {
     const e = CARD_ENGINES[t.cards.game];
     const seat = e.turn(t.cards.state);
     if (seat === null || auto(t, seat)) return null;
+    // البلياردو: وقت واحد للضربة كلها (تحريك البيضاء ما يبدأ وقت جديد)، والتدريب بدون وقت
+    if (t.cards.game === 'pool') {
+      const p = t.cards.state as PoolState;
+      return p.practice ? null : { seat, key: ['pl', p.no, p.phase, seat].join('|') };
+    }
     // بصمة الدور: حالة اللعبة كلها (أي حركة تغيّرها فيبدأ وقت جديد)
     return { seat, key: ['c', t.cards.game, seat, cardsSig(t.cards.state)].join('|') };
   }

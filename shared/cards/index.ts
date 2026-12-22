@@ -10,6 +10,7 @@ import { lonoEngine } from './lono';
 import { n99Engine } from './n99';
 import { farkleEngine } from './farkle';
 import { scopaEngine } from './scopa';
+import { poolEngine } from './pool';
 
 export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
   tarneeb: tarneebEngine as CardEngine<unknown>,
@@ -21,10 +22,11 @@ export const CARD_ENGINES: Record<CardGameKind, CardEngine<unknown>> = {
   n99: n99Engine as CardEngine<unknown>,
   farkle: farkleEngine as CardEngine<unknown>,
   scopa: scopaEngine as CardEngine<unknown>,
+  pool: poolEngine as CardEngine<unknown>,
 };
 export const CARD_KINDS = Object.keys(CARD_ENGINES) as CardGameKind[];
 export const isCardKind = (k: string): k is CardGameKind => k in CARD_ENGINES;
-export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب', chess: 'شطرنج', lono: 'لونو', n99: '99', farkle: 'فاركل', scopa: 'سكوبا' };
+export const CARD_NAMES: Record<CardGameKind, string> = { tarneeb: 'طرنيب', trix: 'تريكس', konkan: 'كنكان', shayeb: 'شايب', chess: 'شطرنج', lono: 'لونو', n99: '99', farkle: 'فاركل', scopa: 'سكوبا', pool: 'بلياردو' };
 
 /** بصمة الحالة: تتغير مع أي حركة (لمؤقت الدور وموعد الروبوت) */
 export function cardsSig(state: unknown): string {

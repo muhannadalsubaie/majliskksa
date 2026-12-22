@@ -20,13 +20,14 @@ import { type CardAction, CARD_ENGINES, CARD_NAMES, isCardKind } from './cards';
 import { newGameOpts } from './gameopts';
 import { cardsFx } from './cards/sfx';
 import type { CardGameKind } from './cards/types';
+import type { PoolState } from './cards/pool';
 
 export type GameKind = 'baloot' | 'domino' | 'jackaroo' | 'ludo' | 'bowling' | CardGameKind;
 /**
  * ألعاب الخادم التجريبي بس (ما تنشأ ولا تنختار في الخادم الأساسي أبداً): البولينج.
  * اللعب نفسه (الرميات) في غرفة البولينج (worker/src/bowling-room.ts)، والطاولة تحفظ بس رقم المباراة والنتيجة.
  */
-export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'farkle', 'scopa'];
+export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'farkle', 'scopa', 'pool'];
 /**
  * الألعاب الجديدة اللي تنزل مع التحديث الجاي: في الخادم العام تشتغل بس للنسخة الجديدة من التطبيق
  * (النسخة القديمة ما تعرفها ولا تشوف طاولاتها)، والبولينج يبقى للتجريبي
@@ -38,11 +39,11 @@ export const stagingOnly = (k: GameKind): boolean => STAGING_KINDS.includes(k) &
 export const BETA_KINDS: GameKind[] = ['tarneeb', 'trix', 'konkan', 'shayeb'];
 /** classic: الافتراضي (والفردي في لودو)، complex: جاكارو كمبلكس، teams: لودو فرق */
 /** نسخ الألعاب: الجاكارو كمبلكس، اللودو فرق، الدومينو هدف 150 أو 200 (العادي 100) */
-export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams' | 'tricks' | 'spanish' | 'move';
+export type GameVariant = 'classic' | 'complex' | 'teams' | 't150' | 't200' | 'cteams' | 'tricks' | 'spanish' | 'move' | 'practice';
 export const GAME_NAMES: Record<GameKind, string> = { baloot: 'بلوت', domino: 'دومينو', jackaroo: 'جاكارو', ludo: 'لودو', bowling: 'بولينج', ...CARD_NAMES };
 /** اسم اللعبة مع نسختها: "جاكارو كمبلكس"، "لودو فرق" */
 export const gameTitle = (kind: GameKind, variant?: GameVariant) =>
-  kind === 'n99' ? (variant === 'tricks' ? '99 المجلس' : variant === 'move' ? '99 الحركة' : '99 كلاسيك') : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' :
+  kind === 'n99' ? (variant === 'tricks' ? '99 المجلس' : variant === 'move' ? '99 الحركة' : '99 كلاسيك') : kind === 'scopa' && variant === 'spanish' ? 'سكوبا الإسبانية' : kind === 'lono' && variant === 'teams' ? 'لونو فرق' : kind === 'pool' && variant === 'practice' ? 'بلياردو تدريب' :
   GAME_NAMES[kind] + (kind === 'konkan' && variant === 'teams' ? ' فرق' : kind === 'trix' ? `${variant === 'complex' || variant === 'cteams' ? ' كمبلكس' : ''}${variant === 'teams' || variant === 'cteams' ? ' فرق' : ''}`
     : kind === 'jackaroo' && variant === 'complex' ? ' كمبلكس' : kind === 'ludo' && variant === 'teams' ? ' فرق'
     : '');
@@ -52,7 +53,7 @@ export const dominoTarget = (variant?: GameVariant) => (variant === 't150' ? 150
 export const VARIANTS: Record<GameKind, GameVariant[]> = {
   baloot: ['classic'], domino: ['classic', 't150', 't200'], jackaroo: ['classic', 'complex'], ludo: ['classic', 'teams'], bowling: ['classic'],
   tarneeb: ['classic'], trix: ['classic', 'teams', 'complex', 'cteams'], konkan: ['classic', 'teams'], shayeb: ['classic'], chess: ['classic'],
-  lono: ['classic', 'teams'], n99: ['classic', 'move', 'tricks'], farkle: ['classic'], scopa: ['classic', 'spanish'],
+  lono: ['classic', 'teams'], n99: ['classic', 'move', 'tricks'], farkle: ['classic'], scopa: ['classic', 'spanish'], pool: ['classic', 'practice'],
 };
 
 /** الدومينو على الطاولة: 4 لاعبين شراكة حتى 100 */
@@ -216,7 +217,13 @@ function movedSteps(before: TableData, after: TableData): { steps: number; captu
 export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction | CardsMove, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
   const { hold: _old, ...base } = t;
   void _old;
+  // البلياردو: الكور لسه تتحرك، ما فيه ضربة ثانية لين توقف
+  if (t.cards?.game === 'pool' && t.hold && now < t.hold.until - 300) throw new Error('الكور لسه تتحرك');
   const r = applyOtherMove(base, action, rng);
+  if (r.table.cards?.game === 'pool') {
+    const was = (t.cards!.state as PoolState).no, st = r.table.cards.state as PoolState;
+    return st.no > was ? { ...r, table: { ...r.table, hold: { until: now + Math.round(st.last!.dur * 1000) + 900, seat: 0 } } } : r;
+  }
   const { steps, captured } = movedSteps(t, r.table);
   if (steps <= 0) return r;
   // هامش للنرد قبل المشي (التطبيق يبدأ الطقطقة بعد صوت النرد) وصوت الأكل بعدها

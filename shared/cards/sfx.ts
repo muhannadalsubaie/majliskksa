@@ -10,6 +10,7 @@ import type { ShayebState } from './shayeb';
 import type { ChessState } from './chess';
 import type { LonoState } from './lono';
 import type { N99State } from './n99';
+import type { PoolState } from './pool';
 import type { FarkleState } from './farkle';
 import { type ScopaState, scopaValue } from './scopa';
 import { farkleMates, farkleScore } from './farkle';
@@ -226,6 +227,13 @@ function scopa(b: ScopaState | null, a: ScopaState): { keys: string[]; win?: num
   return { keys };
 }
 
+/** البلياردو: أصوات الضربة نفسها مع المسار (pool.last.sounds)، وهنا بس الرصّة والفوز */
+function pool(b: PoolState | null, a: PoolState): { keys: string[]; win?: number[] } {
+  if (!b || (a.brk && a.balls.length === 16 && b.balls !== a.balls && a.no === b.no && !a.placed)) return { keys: ['pl-rack'] };
+  if (a.phase === 'over' && b.phase !== 'over' && a.result) return { keys: [], win: [a.result.winner] };
+  return { keys: [] };
+}
+
 /** أصوات الحركة (before = null: بداية اللعبة) */
 export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act: CardAction | null, seat: number, prev?: CardsFx): CardsFx | undefined {
   let r: { keys: string[]; win?: number[] };
@@ -239,6 +247,7 @@ export function cardsFx(game: CardGameKind, before: unknown, after: unknown, act
     case 'n99': r = n99(before as N99State | null, after as N99State, act, seat); break;
     case 'farkle': r = farkle(before as FarkleState | null, after as FarkleState, act); break;
     case 'scopa': r = scopa(before as ScopaState | null, after as ScopaState); break;
+    case 'pool': r = pool(before as PoolState | null, after as PoolState); break;
     default: return prev;
   }
   if (!r.keys.length && !r.win) return prev;

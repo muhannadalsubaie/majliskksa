@@ -3,7 +3,7 @@
 // حركاته المسموحة ونصوص قارئ الشاشة — والتطبيق يرسم ويرسل الحركة كما هي.
 import type { Card, Rank, Rng, Suit } from './deck';
 
-export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess' | 'lono' | 'n99' | 'farkle' | 'scopa';
+export type CardGameKind = 'tarneeb' | 'trix' | 'konkan' | 'shayeb' | 'chess' | 'lono' | 'n99' | 'farkle' | 'scopa' | 'pool';
 
 /** حركة من التطبيق: ضغط ورقة من يدك، أو زر (ومعه الأوراق المحددة في الكنكان) */
 export type CardAction =
@@ -85,6 +85,39 @@ export interface CardsUi {
   reads: { up: string; down: string; left: string; right: string };
   /** الشطرنج: اللوحة والحركات المسموحة */
   chess?: ChessUi;
+  /** البلياردو: الطاولة وآخر ضربة */
+  pool?: PoolUi;
+}
+
+/** البلياردو: الأماكن بالمتر (العرض 1.27 والطول 2.54، والصف 1 فوق) */
+export interface PoolUi {
+  /** cell: اسم المربع، way: وش في الطريق من البيضاء، near: أقرب جيب، at: مكانها داخل المربع */
+  balls: { n: number; x: number; y: number; name: string; cell: string; mine: boolean; way: string; near: string; at: string }[];
+  /** نوع كل لاعب ونصه («سادة، باقي 4») حسب ترتيب seats */
+  groups: ('solid' | 'stripe' | null)[];
+  info: string[];
+  me: number | null;
+  turn: number;
+  /** رقم آخر ضربة (يزيد مع كل ضربة) */
+  no: number;
+  brk: boolean;
+  practice: boolean;
+  /** تقدر تضرب الحين، وتحريك البيضاء (ورا الخط أو أي مكان)، ولازم تحدد جيب السوداء */
+  can: boolean;
+  hand: 'kitchen' | 'any' | null;
+  call: boolean;
+  undo: boolean;
+  pockets: string[];
+  /** وصف الطاولة كاملة */
+  all: string;
+  last: {
+    no: number; seat: number; angle: number; power: number; dur: number;
+    before: { n: number; x: number; y: number }[];
+    path: { n: number; pts: number[] }[];
+    potted: { n: number; p: number; t: number }[];
+    text: string;
+    sounds: { t: number; k: string; x: number; v: number }[];
+  } | null;
 }
 
 /** الشطرنج: ٦٤ مربع (الصف ٠ = الصف 1 جهة الأبيض)، القطعة «wK» = ملك أبيض */
