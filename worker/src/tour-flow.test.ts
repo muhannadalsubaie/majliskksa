@@ -349,7 +349,13 @@ describe('الكأس والمركز الثاني', () => {
       const got = w.hubs.get(u)!.addTrophy.map((a: any) => a[0]);
       expect(got).toEqual([expect.objectContaining({ t: 'cup', name: 'كأس المجلس', partner: champ.names[1 - i], teams: 4, month: '2026-12' })]);
     }
-    for (const u of second.uids) expect(w.hubs.get(u)!.addTrophy.map((a: any) => a[0].t)).toEqual(['second']);
+    for (const u of second.uids) expect(w.hubs.get(u)!.addTrophy.map((a: any) => a[0].t)).toEqual(['silver']);
+    // الثالث: فايز مباراة المركز الثالث (بين خاسرين نصف النهائي) ياخذ البرونزية
+    const bronze = tour.matches.find((m) => m.stage === 'T')!;
+    expect(bronze.st).toBe('done');
+    const third = tour.entrants.find((e) => e.id === tour.third)!;
+    expect(third.id).toBe(bronze.a);
+    for (const u of third.uids) expect(w.hubs.get(u)!.addTrophy.map((a: any) => a[0].t)).toEqual(['bronze']);
     // مرة وحدة بس حتى لو جت النتيجة مرتين
     await room.result(order[order.length - 1], { win: 'b', score: [0, 0], games: [0, 1] });
     await w.settle();
@@ -632,7 +638,7 @@ describe('البطولة العامة (المطور)', () => {
     await w.runUntil(T0 + 3601_000);
     const tour = (await room.get())!;
     expect(tour.entrants.length).toBe(64);
-    expect(tour.matches.length).toBe(63);
+    expect(tour.matches.length).toBe(64); // ٦٣ + مباراة المركز الثالث
     const v = tourPublic(tour, 'p0');
     expect(v.matches[0].label).toBe('دور الـ64');
   });

@@ -129,12 +129,13 @@ export interface TourPlayer { uid: string; name: string; st: 'p' | 'a' | 'd' }
 export interface TourEntrant { id: string; name: string; uids: string[]; names: string[] }
 
 /** مصدر طرف في المباراة: مشارك، الفايز من مباراة، أو مركز في مجموعة */
-export type TourSrc = { e: string } | { w: string } | { g: number; p: number };
+/** e مشارك، w فايز مباراة، l خاسر مباراة (مباراة المركز الثالث)، g/p مركز في مجموعة */
+export type TourSrc = { e: string } | { w: string } | { l: string } | { g: number; p: number };
 
 export interface TourMatch {
   id: string;
-  /** L دوري، G مجموعات، K خروج المغلوب */
-  stage: 'L' | 'G' | 'K';
+  /** L دوري، G مجموعات، K خروج المغلوب، T مباراة المركز الثالث، X مباراة فاصلة للتعادل (بدون نقاط، للترتيب بس) */
+  stage: 'L' | 'G' | 'K' | 'T' | 'X';
   round: number;
   group?: number;
   /** الطرفين: غير موجود = لسا ما انعرف، null = فاضي (تأهل مباشر) */
@@ -181,6 +182,7 @@ export interface Tour {
   month: string;
   champ?: string;
   second?: string;
+  third?: string;
   /** المجموعات: أرقام المشاركين في كل مجموعة */
   groups?: string[][];
   /** بطولة عامة: التسجيل مفتوح للكل لين closeAt، وأقصى عدد فرق max */
@@ -351,6 +353,11 @@ function knockout(srcs: TourSrc[], firstRound: number, bestOf: 1 | 3, finalBestO
     }
     prev = cur;
   }
+  // مباراة المركز الثالث: الخاسرين في نصف النهائي، مع النهائي
+  if (rounds >= 2) {
+    const semis = out.filter((m) => m.round === firstRound + rounds - 2);
+    out.push({ id: `${idp}3rd`, stage: 'T', round: firstRound + rounds - 1, sa: { l: semis[0].id }, sb: { l: semis[1].id }, at: 0, bestOf, st: 'wait' });
+  }
   return out;
 }
 
@@ -435,8 +442,15 @@ export interface StandRow { id: string; p: number; w: number; l: number; pts: nu
 export function standings(ids: string[], matches: TourMatch[]): StandRow[] {
   const rows = new Map(ids.map((id) => [id, { id, p: 0, w: 0, l: 0, pts: 0, diff: 0, scored: 0 }]));
   const h2h = new Map<string, string>();
+  // المباراة الفاصلة: بدون نقاط، فايزها يتقدم على اللي تعادل معه
+  const tb = new Map<string, string>();
   for (const m of matches) {
     if (m.st !== 'done' || m.bye || !m.a || !m.b) continue;
+    if (m.stage === 'X') {
+      const w = m.win === 'a' ? m.a : m.win === 'b' ? m.b : null;
+      if (w) { tb.set(`${m.a}|${m.b}`, w); tb.set(`${m.b}|${m.a}`, w); }
+      continue;
+    }
     const A = rows.get(m.a);
     const B = rows.get(m.b);
     if (!A || !B) continue;
@@ -452,6 +466,9 @@ export function standings(ids: string[], matches: TourMatch[]): StandRow[] {
   const tied = (pts: number) => all.filter((r) => r.pts === pts).length;
   return all.sort((x, y) => {
     if (y.pts !== x.pts) return y.pts - x.pts;
+    const tw = tb.get(`${x.id}|${y.id}`);
+    if (tw === x.id) return -1;
+    if (tw === y.id) return 1;
     // المواجهة المباشرة: لو التعادل بين فريقين بس
     const hw = tied(x.pts) === 2 ? h2h.get(`${x.id}|${y.id}`) : undefined;
     if (hw === x.id) return -1;
@@ -466,17 +483,43 @@ const winnerOf = (m: TourMatch): string | null => (m.st !== 'done' ? null : m.wi
 const loserOf = (m: TourMatch): string | null => (m.st !== 'done' ? null : m.win === 'a' ? m.b ?? null : m.win === 'b' ? m.a ?? null : null);
 
 /** يعبي الأطراف اللي انعرفت، ويكمل التأهل المباشر، ويعلن البطل لما يخلص كل شي */
-export function resolveTour(t0: Tour): Tour {
+export function resolveTour(t0: Tour, now = Date.now()): Tour {
   let t = { ...t0, matches: t0.matches.map((m) => ({ ...m })) };
   const byId = new Map(t.matches.map((m) => [m.id, m]));
-  const groupDone = (g: number) => t.matches.filter((m) => m.stage === 'G' && m.group === g).every((m) => m.st === 'done');
+  const inGroup = (m: TourMatch, g: number) => (m.stage === 'G' || m.stage === 'X') && m.group === g;
+  // التعادل في النقاط بين فريقين في المراكز اللي تفرق (الأول لين الثالث): مباراة فاصلة بينهم
+  const tiebreaks = (ids: string[], ms: TourMatch[], group?: number) => {
+    if (!ms.length || ms.some((m) => m.st !== 'done')) return false;
+    const st = standings(ids, ms);
+    let added = false;
+    // الدوري: المراكز الثلاث (الميداليات)، والمجموعات: الأول والثاني (التأهل وترتيبه)
+    const lim = group === undefined ? 3 : 2;
+    for (let i = 0; i < lim && i + 1 < st.length; i++) {
+      const same = st.filter((r) => r.pts === st[i].pts);
+      if (same.length !== 2 || same[0].id !== st[i].id) continue;
+      const [x, y] = [same[0].id, same[1].id];
+      if (ms.some((m) => m.stage === 'X' && ((m.a === x && m.b === y) || (m.a === y && m.b === x)))) continue;
+      const round = Math.max(...ms.map((m) => m.round)) + (ms.some((m) => m.stage === 'X') ? 0 : 1);
+      const at = t.spec.instant ? now : now + OPEN_BEFORE_MS;
+      const m: TourMatch = { id: `X${group ?? 'L'}-${x}-${y}`, stage: 'X', round, ...(group !== undefined ? { group } : {}), sa: { e: x }, sb: { e: y }, a: x, b: y, at, bestOf: t.spec.bestOf, st: 'wait' };
+      t.matches.push(m);
+      byId.set(m.id, m);
+      added = true;
+    }
+    return added;
+  };
+  const groupDone = (g: number) => {
+    const ms = t.matches.filter((m) => inGroup(m, g));
+    return ms.every((m) => m.st === 'done') && !tiebreaks(t.groups?.[g] ?? [], ms, g);
+  };
   const fill = (src: TourSrc | undefined): string | null | undefined => {
     if (!src) return undefined;
     if ('e' in src) return src.e;
     if ('w' in src) { const m = byId.get(src.w); return m && m.st === 'done' ? winnerOf(m) : undefined; }
+    if ('l' in src) { const m = byId.get(src.l); return m && m.st === 'done' ? loserOf(m) : undefined; }
     if (!groupDone(src.g)) return undefined;
     const ids = t.groups?.[src.g] ?? [];
-    return standings(ids, t.matches.filter((m) => m.stage === 'G' && m.group === src.g))[src.p]?.id ?? null;
+    return standings(ids, t.matches.filter((m) => inGroup(m, src.g)))[src.p]?.id ?? null;
   };
   for (let pass = 0; pass < 8; pass++) {
     let changed = false;
@@ -491,13 +534,17 @@ export function resolveTour(t0: Tour): Tour {
     }
     if (!changed) break;
   }
+  const leagueLike = t.spec.format === 'league' || !t.matches.some((m) => m.stage === 'K');
+  // الدوري: لو خلصت كل المباريات وفيه تعادل في المراكز الثلاث الأولى، مباراة فاصلة قبل النهاية
+  if (t.phase === 'run' && leagueLike && t.matches.length) tiebreaks(t.entrants.map((e) => e.id), t.matches);
   if (t.phase === 'run' && t.matches.every((m) => m.st === 'done')) {
-    if (t.spec.format === 'league' || !t.matches.some((m) => m.stage === 'K')) {
+    if (leagueLike) {
       const st = standings(t.entrants.map((e) => e.id), t.matches);
-      t = { ...t, phase: 'done', champ: st[0]?.id, second: st[1]?.id };
+      t = { ...t, phase: 'done', champ: st[0]?.id, second: st[1]?.id, third: st[2]?.id };
     } else {
       const final = t.matches.filter((m) => m.stage === 'K').sort((x, y) => y.round - x.round)[0];
-      t = { ...t, phase: 'done', champ: winnerOf(final) ?? undefined, second: final.bye ? undefined : loserOf(final) ?? undefined };
+      const bronze = t.matches.find((m) => m.stage === 'T');
+      t = { ...t, phase: 'done', champ: winnerOf(final) ?? undefined, second: final.bye ? undefined : loserOf(final) ?? undefined, third: bronze ? winnerOf(bronze) ?? undefined : undefined };
     }
   }
   return t;
@@ -540,6 +587,8 @@ export function earlyMatches(t: Tour, now: number): TourMatch[] {
 
 /** الجولة اللي فيها المباراة (لتعديل المنظّم): نفس مفاتيح roundAt */
 export function roundKey(t: Tour, m: TourMatch): string {
+  // مباراة المركز الثالث مع النهائي
+  if (m.stage === 'T') return 'K0';
   if (m.stage !== 'K') return `${m.stage}${m.round}`;
   const last = Math.max(...t.matches.filter((x) => x.stage === 'K').map((x) => x.round));
   return `K${last - m.round}`;
@@ -602,6 +651,8 @@ const GROUP_LETTERS = 'أبجدهوزحطيكلمنسع';
 export function matchLabel(t: Tour, m: TourMatch): string {
   if (m.stage === 'L') return `الجولة ${m.round + 1}`;
   if (m.stage === 'G') return `المجموعة ${GROUP_LETTERS[m.group ?? 0] ?? ''}، الجولة ${m.round + 1}`;
+  if (m.stage === 'T') return 'مباراة المركز الثالث';
+  if (m.stage === 'X') return m.group !== undefined ? `المجموعة ${GROUP_LETTERS[m.group] ?? ''}، مباراة فاصلة` : 'مباراة فاصلة';
   const last = Math.max(...t.matches.filter((x) => x.stage === 'K').map((x) => x.round));
   const left = last - m.round;
   return left === 0 ? 'النهائي' : left === 1 ? 'نصف النهائي' : left === 2 ? 'ربع النهائي' : left === 3 ? 'دور الـ16' : left === 4 ? 'دور الـ32' : left === 5 ? 'دور الـ64' : `الدور ${m.round + 1}`;

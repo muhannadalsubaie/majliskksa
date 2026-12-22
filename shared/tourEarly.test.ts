@@ -22,8 +22,10 @@ describe('البطولة: البداية بدري ومواعيد الجولات'
     expect(earlyMatches(t, now + 1.2 * HOUR)).toHaveLength(0);
     t = recordTourResult(t, semis[1].id, { win: 'b', score: [0, 1], games: [0, 1] });
     const e = earlyMatches(t, now + 1.3 * HOUR);
-    expect(e).toHaveLength(1);
-    expect(roundKey(t, e[0])).toBe('K0');
+    // النهائي ومباراة المركز الثالث مع بعض
+    expect(e).toHaveLength(2);
+    expect(e.map((m) => m.stage).sort()).toEqual(['K', 'T']);
+    expect(e.every((m) => roundKey(t, m) === 'K0')).toBe(true);
   });
   it('المنظّم يحدد موعد النهائي من الإنشاء ويغيره بعدين', () => {
     const fin = now + 26 * HOUR;

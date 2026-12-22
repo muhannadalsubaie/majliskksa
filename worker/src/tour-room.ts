@@ -28,7 +28,8 @@ const STUCK_MS = 6 * HOUR;
 /** البطولة تنمسح بعد ما تخلص بشهرين */
 const KEEP_MS = 60 * DAY;
 
-export interface TourAward { t: 'cup' | 'second'; id: string; name: string; kind: string; at: number; month: string; teams: number; partner?: string }
+/** cup: البطل (الكأس والميدالية الذهبية)، silver: الثاني، bronze: الثالث. second: سجلات قديمة (الثاني بميدالية ذهبية) */
+export interface TourAward { t: 'cup' | 'second' | 'silver' | 'bronze'; id: string; name: string; kind: string; at: number; month: string; teams: number; partner?: string }
 
 export class TourRoom extends DurableObject<Env> {
   private tour: Tour | null = null;
@@ -636,16 +637,17 @@ export class TourRoom extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Math.max(now + 1000, at));
   }
 
-  /** البطل والمركز الثاني: الكأس والميدالية في الملف الشخصي، وإشعار للكل */
+  /** البطل (الكأس والميدالية الذهبية) والثاني (الفضية) والثالث (البرونزية): في الملف الشخصي، وإشعار للكل */
   private async finish(t: Tour) {
     if (await this.ctx.storage.get<boolean>('awarded')) return;
     await this.ctx.storage.put('awarded', true);
     this.waitClose(t, `انتهت البطولة${this.entrant(t, t.champ) ? `، البطل ${this.entrant(t, t.champ)!.name} 🏆` : ''}`);
     const champ = this.entrant(t, t.champ);
     const second = this.entrant(t, t.second);
+    const third = this.entrant(t, t.third);
     const now = Date.now();
     const base = { id: t.id, name: t.spec.name, kind: t.spec.kind, at: now, month: t.month, teams: t.entrants.length };
-    const give = (e: typeof champ, kind: 'cup' | 'second') => {
+    const give = (e: typeof champ, kind: TourAward['t']) => {
       if (!e) return;
       e.uids.forEach((u, i) => {
         if (isBotUid(u)) return;
@@ -654,14 +656,16 @@ export class TourRoom extends DurableObject<Env> {
       });
     };
     give(champ, 'cup');
-    give(second, 'second');
+    give(second, 'silver');
+    give(third, 'bronze');
     if (champ) this.feed(t, 'champ', champ.uids.every(isBotUid)
       ? `${champ.name} فاز ببطولة «${t.spec.name}»، وما تنحسب كأس لأحد`
-      : `${champ.name} فاز ببطولة «${t.spec.name}» 🏆${second ? `، والمركز الثاني ${second.name}` : ''}`);
-    if (champ) this.tell(champ.uids, 'مبروك! بطل البطولة 🏆', `فزت ببطولة «${t.spec.name}»، والكأس انضاف لملفك`);
-    if (second) this.tell(second.uids, 'مبروك! المركز الثاني 🥇', `أخذت المركز الثاني في بطولة «${t.spec.name}» وميداليتها الذهبية`);
-    const rest = this.everyone(t).filter((u) => !champ?.uids.includes(u) && !second?.uids.includes(u));
-    if (champ) this.tell([...rest, t.owner.uid].filter((u) => !champ.uids.includes(u) && !second?.uids.includes(u)), 'انتهت البطولة', `${champ.name} بطل «${t.spec.name}» 🏆`);
+      : `${champ.name} فاز ببطولة «${t.spec.name}» 🏆${second ? `، والمركز الثاني ${second.name}` : ''}${third ? `، والثالث ${third.name}` : ''}`);
+    if (champ) this.tell(champ.uids, 'مبروك! بطل البطولة 🏆', `فزت ببطولة «${t.spec.name}»، والكأس والميدالية الذهبية انضافوا لملفك`);
+    if (second) this.tell(second.uids, 'مبروك! المركز الثاني 🥈', `أخذت المركز الثاني في بطولة «${t.spec.name}» وميداليتها الفضية`);
+    if (third) this.tell(third.uids, 'مبروك! المركز الثالث 🥉', `أخذت المركز الثالث في بطولة «${t.spec.name}» وميداليتها البرونزية`);
+    const top = [champ, second, third].flatMap((e) => e?.uids ?? []);
+    if (champ) this.tell([...this.everyone(t), t.owner.uid].filter((u) => !top.includes(u)), 'انتهت البطولة', `${champ.name} بطل «${t.spec.name}» 🏆`);
   }
 }
 
@@ -677,14 +681,15 @@ function canPostpone(t: Tour, m: TourMatch, uid: string, now: number): boolean {
 export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   const name = (id?: string | null) => (id ? t.entrants.find((e) => e.id === id)?.name ?? '' : id === null ? 'تأهل مباشر' : '');
   const mine = (m: TourMatch) => !!sideOfUid(t, m, uid);
-  const groups = t.groups?.map((ids, g) => ({ name: groupName(g), rows: standings(ids, t.matches.filter((m) => m.stage === 'G' && m.group === g)).map((r) => ({ ...r, name: name(r.id), form: form(r.id) })) }));
-  const isLeague = t.matches.length > 0 && t.matches.every((m) => m.stage === 'L');
+  const groups = t.groups?.map((ids, g) => ({ name: groupName(g), rows: standings(ids, t.matches.filter((m) => (m.stage === 'G' || m.stage === 'X') && m.group === g)).map((r) => ({ ...r, name: name(r.id), form: form(r.id) })) }));
+  const isLeague = t.matches.length > 0 && t.matches.every((m) => m.stage === 'L' || m.stage === 'X');
   const league = isLeague
     ? standings(t.entrants.map((e) => e.id), t.matches).map((r) => ({ ...r, name: name(r.id), form: form(r.id) })) : undefined;
   // الطرف اللي لسا ما انعرف: من وين بيجي (فايز مباراة، أو مركز في مجموعة)
   const hint = (src?: TourMatch['sa']) => {
     if (!src || 'e' in src) return '';
     if ('w' in src) { const x = t.matches.find((y) => y.id === src.w); return x ? `فايز ${matchLabel(t, x).replace(/، الجولة.*/, '')}${x.a && x.b ? `: ${name(x.a)} أو ${name(x.b)}` : ''}` : ''; }
+    if ('l' in src) { const x = t.matches.find((y) => y.id === src.l); return x ? `خاسر ${matchLabel(t, x)}${x.a && x.b ? `: ${name(x.a)} أو ${name(x.b)}` : ''}` : ''; }
     return `${src.p === 0 ? 'أول' : 'ثاني'} ${groupName(src.g)}`;
   };
   // آخر النتايج لكل مشارك (فوز/خسارة) بالترتيب
@@ -709,7 +714,7 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     players: t.players.map((p) => ({ uid: p.uid, name: p.name, st: p.st, me: p.uid === uid })),
     myInvite: t.players.find((p) => p.uid === uid)?.st ?? null,
     entrants: t.entrants.map((e) => ({ id: e.id, name: e.name, me: e.uids.includes(uid), uids: e.uids, names: e.names })),
-    champId: t.champ ?? null, secondId: t.second ?? null, month: t.month,
+    champId: t.champ ?? null, secondId: t.second ?? null, thirdId: t.third ?? null, month: t.month,
     open: t.open ? { max: t.open.max, closeAt: t.open.closeAt, count: openCount(t), teams: (t.teams ?? []).length } : null,
     registered: !!t.players.find((p) => p.uid === uid && p.st === 'a'),
     myTeam: (t.teams ?? []).find((x) => x.includes(uid))?.map((u) => ({ uid: u, name: t.players.find((p) => p.uid === u)?.name ?? '' })) ?? null,
@@ -726,7 +731,7 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
     } : null,
     waitRoom: t.spec.instant && (t.phase === 'invite' || t.phase === 'run') && (t.players.some((p) => p.uid === uid && p.st === 'a') || this0(t, uid)) ? t.waitRoom ?? null : null,
     matches, groups, league, next,
-    champ: name(t.champ), second: name(t.second),
+    champ: name(t.champ), second: name(t.second), third: name(t.third),
     stats: { played: done.length, total: t.matches.filter((m) => !m.bye).length, forfeits: done.filter((m) => m.forfeit).length, live: t.matches.filter((m) => m.st === 'live').length },
   };
 }
