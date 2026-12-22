@@ -64,6 +64,8 @@ export interface CardsUi {
   status: string;
   /** النقاط: اسم الفريق/اللاعب وقيمته */
   scores: { name: string; value: number }[];
+  /** ثلاث فرق (٦ لاعبين): النقاط توصل لكل مقعد (النسخ القديمة)، والتطبيق الجديد يجمعها مربع لكل فريق */
+  teams?: number;
   /** اللاعبين حول الطاولة: عدد أوراقهم وملاحظة قصيرة (طلبه، خلص…) */
   seats: { seat: number; name: string; count: number; note: string; turn: boolean }[];
   /** الأكلة الحالية في وسط الطاولة */
@@ -160,3 +162,13 @@ export interface CardEngine<S> {
 
 export class CardsError extends Error {}
 export const fail = (m: string): never => { throw new CardsError(m); };
+
+/** نقاط اللوحة: فردي رقم لكل لاعب. فريقين (٤ لاعبين): رقم لكل فريق. ثلاث فرق: لكل مقعد مع عدد الفرق (teams) */
+export function teamScores(seats: number[], team: Record<number, number> | null | undefined, names: string[], value: Record<number, number>): { scores: CardsUi['scores']; teams?: number } {
+  if (!team) return { scores: seats.map((x) => ({ name: names[x], value: value[x] })) };
+  // ترتيب الفرق مثل ترتيب المقاعد (الشريكين بينهم عدد الفرق)
+  const ids = [...new Set(seats.map((x) => team[x]))];
+  const title = (k: number) => seats.filter((x) => team[x] === k).map((x) => names[x]).join(' و');
+  if (ids.length === 2 && seats.length === 4) return { scores: ids.map((k) => ({ name: title(k), value: value[seats.find((x) => team[x] === k)!] })) };
+  return { scores: seats.map((x) => ({ name: names[x], value: value[x] })), teams: ids.length };
+}

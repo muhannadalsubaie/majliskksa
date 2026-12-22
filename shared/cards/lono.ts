@@ -147,6 +147,8 @@ export function newLono(rng: Rng, seats: number[], opts: { teams?: boolean; targ
   return deal(base, rng);
 }
 
+/** اسم الطرف: الفريق باسم الشريكين، والفردي باسمه */
+const lonoSide = (s: LonoState, x: number, names: string[]) => (s.teams ? s.seats.filter((y) => teamOf(s, y) === teamOf(s, x)) : [x]).map((y) => names[y]).join(' و');
 /** خلّص ورقه: ياخذ نقاط أوراق الباقين (فرق: الخصوم بس) */
 function endRound(s: LonoState, seat: number): LonoState {
   const others = s.seats.filter((x) => x !== seat && (!s.teams || teamOf(s, x) !== teamOf(s, seat)));
@@ -313,7 +315,8 @@ function ui(s: LonoState, mySeat: number | null, names: string[]): CardsUi {
     ? [0, 1].map((k) => { const xs = s.seats.filter((x) => teamOf(s, x) === k); return { name: `${names[xs[0]]} و${names[xs[1]]}`, value: s.scores[xs[0]] }; })
     : s.seats.map((x) => ({ name: names[x], value: s.scores[x] }));
   const note = (x: number) => (s.said.includes(x) && s.hands[x].length <= 2 ? 'لونو!' : s.risk === x ? 'ما قال لونو' : '');
-  const turnText = s.phase === 'over' ? `انتهت، فاز ${names[s.winner ?? 0]}`
+  const wonBy = lonoSide(s, s.winner ?? s.seats[0], names);
+  const turnText = s.phase === 'over' ? `انتهت، فاز ${wonBy}`
     : s.phase === 'roundOver' ? `خلّص ${names[s.lastRound?.winner ?? 0]} وأخذ ${s.lastRound?.points ?? 0}`
       : s.turn === me ? (s.phase === 'color' ? 'دورك، اختر اللون' : s.phase === 'w4' ? 'دورك، اسحب 4 أو اعترض' : s.phase === 'drawn' ? 'دورك، العب اللي سحبتها أو مرّر' : s.penalty ? `دورك، رد باسحب 2 أو اسحب ${s.penalty}` : 'دورك')
         : `دور ${names[s.turn]}`;
@@ -322,7 +325,7 @@ function ui(s: LonoState, mySeat: number | null, names: string[]): CardsUi {
     game: 'lono',
     myTurn,
     prompt: !myTurn ? '' : turnText,
-    status: s.phase === 'over' ? `فاز ${names[s.winner ?? 0]}` : `${colorText}${s.penalty ? `، العقوبة ${s.penalty}` : ''}. الهدف ${s.target}`,
+    status: s.phase === 'over' ? `فاز ${wonBy}` : `${colorText}${s.penalty ? `، العقوبة ${s.penalty}` : ''}. الهدف ${s.target}`,
     scores: scoreRows,
     seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: note(x), turn: playing && s.turn === x })),
     center: [],
@@ -358,7 +361,7 @@ function events(before: LonoState, after: LonoState, names: string[], seat: numb
   if (after.dir !== before.dir && after.round === before.round) out.push('انعكس الاتجاه');
   if (before.phase !== 'roundOver' && after.phase === 'roundOver' && after.lastRound) out.push(`${nm(after.lastRound.winner)} خلّص أوراقه وأخذ ${after.lastRound.points} نقطة`);
   if (before.phase !== 'over' && after.phase === 'over' && after.winner !== null) {
-    out.push(after.teams ? `انتهت المباراة، فاز فريق ${nm(after.winner)}` : `انتهت المباراة، فاز ${nm(after.winner)}`);
+    out.push(after.teams ? `انتهت المباراة، فاز فريق ${lonoSide(after, after.winner, names)}` : `انتهت المباراة، فاز ${nm(after.winner)}`);
   }
   if (after.round !== before.round) out.push(`جولة جديدة، يبدأ ${nm(after.turn)}`);
   else if (after.phase !== 'roundOver' && after.phase !== 'over' && (after.turn !== before.turn || (seat !== after.turn && after.phase !== before.phase))) {
@@ -414,5 +417,5 @@ export const lonoEngine: CardEngine<LonoState> = {
   },
   over: (s) => s.phase === 'over',
   ui,
-  summary: (s, names) => s.seats.map((x) => `${names[x]} ${s.scores[x]}`).join('، '),
+  summary: (s, names) => (s.teams ? s.seats.slice(0, 2) : s.seats).map((x) => `${lonoSide(s, x, names)} ${s.scores[x]}`).join('، '),
 };

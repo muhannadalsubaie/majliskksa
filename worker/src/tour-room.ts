@@ -25,6 +25,8 @@ const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 /** المباراة اللي انفتحت طاولتها وما رجعت نتيجتها (الطاولة ماتت): تنحسب بعد هالمدة */
 const STUCK_MS = 6 * HOUR;
+/** قبل ما تنفتح طاولة المباراة بدقيقة: اللاعب ينسحب من أي مكان ويدخل غرفة الانتظار */
+const CALL_BEFORE_MS = OPEN_BEFORE_MS + 60_000;
 /** البطولة تنمسح بعد ما تخلص بشهرين */
 const KEEP_MS = 60 * DAY;
 
@@ -568,7 +570,7 @@ export class TourRoom extends DurableObject<Env> {
       : `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}. الطاولة مفتوحة، ادخل واضغط «جاهز»`;
     for (const u of [...a.uids, ...b.uids]) {
       this.ctx.waitUntil(this.hub(u).pushInvite({ tableId, code: '', fromUid: t.owner.uid, fromName: t.spec.name, at: Date.now(), game, tour: true }).catch(() => {}));
-      this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourSeat', tableId, id: t.id, text }).catch(() => {}));
+      this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourSeat', tableId, id: t.id, text, ...(early ? { early: true } : {}) }).catch(() => {}));
     }
     this.tell([...a.uids, ...b.uids], early ? 'مباراتكم جاهزة الحين 🏆' : 'مباراتك بعد ٥ دقايق ⏰', text);
     this.feed(t, 'match', `${label} في «${t.spec.name}»: ${a.name} ضد ${b.name}، ${whenText(m.at)}`);
@@ -594,9 +596,38 @@ export class TourRoom extends DurableObject<Env> {
       const vs = `${this.entrant(t, m.a)?.name} ضد ${this.entrant(t, m.b)?.name}`;
       this.tell(uids, 'تذكير بالبطولة', `${matchLabel(t, m)} في «${t.spec.name}» ${key === 'h' ? 'بعد ساعة' : 'بكرة'}: ${vs}`);
       // التذكير بساعة يغني عن تذكير اليوم (لو تأخر القفل)
-      out = { ...out, matches: out.matches.map((x) => (x.id === m.id ? { ...x, rem: key === 'h' ? 'dh' : 'd' } : x)) };
+      out = { ...out, matches: out.matches.map((x) => (x.id === m.id ? { ...x, rem: `${key === 'h' ? 'dh' : 'd'}${rem.replace(/[dh]/g, '')}` } : x)) };
     }
     return out;
+  }
+
+  /**
+   * البطولة اللي بمواعيد: قرب موعد المباراة. اللاعب ينسحب من أي طاولة أو صفحة لغرفة الانتظار،
+   * ولو طاولته انفتحت بدري وما دخلها (كان يلعب في مكان ثاني) ينتقل لها في موعدها
+   */
+  private async call(t0: Tour, now: number): Promise<Tour> {
+    let t = t0;
+    if (t.spec.instant || !hasRoom(t)) return t;
+    for (const m of t0.matches) {
+      if (!m.a || !m.b || now < m.at - CALL_BEFORE_MS || now >= m.at) continue;
+      const rem = m.rem ?? '';
+      const uids = [...(this.entrant(t, m.a)?.uids ?? []), ...(this.entrant(t, m.b)?.uids ?? [])].filter((u) => !isBotUid(u));
+      const text = `${matchLabel(t, m)} في «${t.spec.name}» قربت`;
+      let mark = '';
+      if (m.st === 'open' && m.table && now >= m.at - OPEN_BEFORE_MS) {
+        if (!m.early || rem.includes('s')) continue;
+        mark = 's';
+        for (const u of uids) this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourSeat', tableId: m.table, id: t.id, text }).catch(() => {}));
+      } else if (!rem.includes('r') && (m.st === 'wait' || m.st === 'open') && now < m.at - OPEN_BEFORE_MS) {
+        const table = await this.waitRoom(t).catch(() => undefined);
+        if (!table) continue;
+        t = { ...t, waitRoom: table };
+        mark = 'r';
+        for (const u of uids) this.ctx.waitUntil(this.hub(u).sendEvent({ type: 'tourCall', id: t.id, table, text: `${text}. انتقلت لغرفة الانتظار` }).catch(() => {}));
+      }
+      if (mark) t = { ...t, matches: t.matches.map((x) => (x.id === m.id ? { ...x, rem: `${x.rem ?? ''}${mark}` } : x)) };
+    }
+    return t;
   }
 
   async alarm(): Promise<void> {
@@ -651,6 +682,7 @@ export class TourRoom extends DurableObject<Env> {
     if (t.phase === 'invite' && now >= t.inviteBy) { await this.lock(); t = await this.load(); if (!t) return; }
     if (t.phase !== 'run') { await this.schedule(); return; }
     t = this.remind(t, now);
+    t = await this.call(t, now);
     for (const m of dueMatches(t, now)) {
       try { t = await this.open(t, m); } catch (e) { console.log('tour open', String(e)); }
     }
@@ -682,8 +714,15 @@ export class TourRoom extends DurableObject<Env> {
           at = Math.min(at, m.at - OPEN_BEFORE_MS);
           if (!m.noEarly && m.at - EARLY_MS > now) at = Math.min(at, m.at - EARLY_MS);
           const rem = m.rem ?? '';
+          if (t.open && !t.spec.instant && !rem.includes('r') && now < m.at - OPEN_BEFORE_MS) at = Math.min(at, m.at - CALL_BEFORE_MS);
           if (!rem.includes('d')) at = Math.min(at, m.at - DAY);
           if (!rem.includes('h')) at = Math.min(at, m.at - HOUR);
+        }
+        // انفتحت بدري: نناديهم قبل الموعد
+        if (m.st === 'open' && m.early && t.open && !t.spec.instant && now < m.at) {
+          const rem = m.rem ?? '';
+          if (!rem.includes('r') && now < m.at - OPEN_BEFORE_MS) at = Math.min(at, m.at - CALL_BEFORE_MS);
+          if (!rem.includes('s')) at = Math.min(at, m.at - OPEN_BEFORE_MS);
         }
         if (m.st === 'open' || m.st === 'live') at = Math.min(at, m.at + STUCK_MS + 60_000);
       }

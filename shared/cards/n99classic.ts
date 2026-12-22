@@ -5,7 +5,7 @@
 // الأربعة +4 وتعكس، التسعة صفر وتمرر، العشرة +10 أو -10، الولد +10 ويتخطى اللي بعدك، البنت والشايب 10.
 // الوقوف على 33 أو 66 ينقص نقطة من كل خصم (99: نقطتين)، وتعدّيها ينقص منك نقطة (99: نقطتين وتنتهي الجولة).
 import { type Card, type Rng, cardName, makeDeck, shuffle, sortHand } from './deck';
-import { type CardAction, type CardsUi, face, fail } from './types';
+import { type CardAction, type CardsUi, face, fail, teamScores } from './types';
 
 export interface N99Classic {
   mode: 'classic';
@@ -214,8 +214,9 @@ export function classicUi(s: N99Classic, mySeat: number | null, names: string[])
     myTurn,
     prompt: myTurn ? turnText : '',
     status: s.phase === 'over' ? winText() : `المجموع ${s.total}`,
-    scores: s.seats.map((x) => ({ name: names[x], value: s.points[x] })),
-    seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: ptsText(x), turn: (s.phase === 'play' || choosing) && s.turn === x })),
+    // الفرق: رقم واحد للفريق
+    ...teamScores(s.seats, s.team, names, s.points),
+    seats: s.seats.map((x) => ({ seat: x, name: names[x], count: s.hands[x].length, note: s.team && s.points[x] > 0 ? '' : ptsText(x), turn: (s.phase === 'play' || choosing) && s.turn === x })),
     center: [],
     piles: [],
     board: {

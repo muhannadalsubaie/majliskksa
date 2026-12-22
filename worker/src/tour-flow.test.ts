@@ -652,6 +652,26 @@ describe('البطولة العامة (المطور)', () => {
     expect(r2.forfeit).toBe(true);
   }, 60_000);
 
+  it('العامة بمواعيد: قبل الطاولة بدقيقة اللاعب ينسحب لغرفة الانتظار، وبعدها لطاولته (مرة وحدة)', async () => {
+    const w = world();
+    const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 4);
+    const room = w.tour(t0.id);
+    await room.create(t0);
+    for (let i = 0; i < 4; i++) await room.register(U(i), `لاعب${i}`);
+    await w.runUntil(T0 + 80 * 3600_000, () => (room as any).tour?.phase === 'run');
+    const m = (await room.get())!.matches[0];
+    const u = (await room.get())!.entrants.find((e) => e.id === m.a)!.uids[0];
+    const ev = () => w.hubs.get(u)!.sendEvent.flat().filter((x: any) => x.type === 'tourCall' || x.type === 'tourSeat') as any[];
+    await w.runUntil(m.at - 7 * 60_000);
+    expect(ev()).toHaveLength(0);
+    await w.runUntil(m.at - 5 * 60_000 - 5000);
+    expect(ev().map((x) => x.type)).toEqual(['tourCall']);
+    expect(ev()[0].table).toBe((await room.get())!.waitRoom);
+    await w.runUntil(m.at - 60_000);
+    expect(ev().map((x) => x.type)).toEqual(['tourCall', 'tourSeat']);
+    expect(ev()[1].tableId).toBe((await room.get())!.matches[0].table);
+  }, 60_000);
+
   it('العامة بمواعيد: غرفة الانتظار تنفتح بعد التسجيل، تبقى أيام وهي فاضية، يرجعون لها بعد المباراة، وتنقفل لما تنتهي البطولة', async () => {
     const w = world();
     const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 4);
