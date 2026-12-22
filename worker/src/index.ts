@@ -319,27 +319,6 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const hub = env.HUBS.get(env.HUBS.idFromName(String(entry.uid)));
       return json(b.reset ? await hub.adminResetTransient() : await hub.adminInspect());
     }
-    // إذن دخول مؤقت لحساب لاعب بالاسم (من GitHub Actions بحساب الخدمة، لتشخيص بإذن اللاعب): ساعة وحدة
-    if (pathname === '/admin/player-token' && request.method === 'POST') {
-      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
-      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`).then((r) => r.json()).catch(() => ({}))) as { email?: string }) : {};
-      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '', private_key: '' }; } })();
-      if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
-      const b = (await request.json().catch(() => ({}))) as { username?: string };
-      const name = String(b.username ?? '').trim();
-      if (!name) return json({ error: 'no-username' }, 400);
-      const entry = await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('usernames', usernameKey(name));
-      if (!entry?.uid) return json({ error: 'not-found' }, 404);
-      const now = Math.floor(Date.now() / 1000);
-      const b64u = (x: string) => btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      const unsigned = `${b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64u(JSON.stringify({ iss: sa.client_email, sub: sa.client_email, aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: now, exp: now + 3600, uid: String(entry.uid) }))}`;
-      const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s/g, '');
-      const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
-      const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-      const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned)));
-      const sigB64 = btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      return json({ token: `${unsigned}.${sigB64}`, expiresIn: 3600 });
-    }
     // إشعار لمجموعة مستخدمين (من GitHub Actions بحساب الخدمة): كل واحد بلغته، ويوصله حتى لو التطبيق مقفل.
     // announce = إعلان داخل التطبيق كمان (للي فاتحين التطبيق الحين واللي يفتحونه بعدين)
     if (pathname === '/admin/push-batch' && request.method === 'POST') {
