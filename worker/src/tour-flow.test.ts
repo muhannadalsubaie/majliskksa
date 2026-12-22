@@ -141,7 +141,7 @@ function world() {
     }
     if (Date.now() < until) vi.setSystemTime(until);
   };
-  const tables = () => [...insts.entries()].filter(([, i]) => i.obj instanceof TableRoom).map(([k, i]) => ({ id: k, ...i }));
+  const tables = () => [...insts.entries()].filter(([, i]) => i.obj instanceof TableRoom && !(i.store.get('table') as any)?.tourWait).map(([k, i]) => ({ id: k, ...i }));
   const tableData = (id: string) => insts.get(id)!.store.get('table') as any;
   /** اللاعب يدخل الطاولة (من الدعوة) ويتصل */
   const enter = async (tableId: string, uid: string, name = uid) => {
@@ -288,9 +288,10 @@ describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)
     expect(r2.st).toBe('done');
     expect(r2.win).toBe('a');
     expect(r2.forfeit).toBe(true);
-    // الفايز مباراته الجاية تنتظر المباراة الأولى: الطاولة تبقى له لين موعد النهائي (أو تنفتح طاولة النهائي بدري)
+    // الفايز ينتظر النهائي في غرفة الانتظار، وطاولته تنقفل
     await w.runUntil(Date.now() + 70_000);
-    expect(w.tableData(m2.table!)?.tour.waitNext).toBeGreaterThan(Date.now());
+    expect(w.tableData(m2.table!)).toBeUndefined();
+    expect(w.tableData(tour.waitRoom!)?.tourWait).toBeTruthy();
 
     // ── المباراة الأولى تكمل بالمؤقت لين تخلص ──
     await w.runUntil(Date.now() + 6 * 3600_000, () => { const x = w.tableData(m1.table!); return !x || !!x.tour?.done; });
@@ -621,7 +622,7 @@ describe('البطولة العامة (المطور)', () => {
     expect(await room.register(U(11), 'لاعب11')).toEqual({ error: 'التسجيل انقفل' });
   });
 
-  it('الفورية العامة: التسجيل ساعة، بعدها الطاولات تنفتح على طول وتبدأ بعد ٥ دقايق، والطرف الغايب يخسر', async () => {
+  it('الفورية العامة: التسجيل ساعة، قبل البداية بـ٣ دقايق غرفة الانتظار، وبعدها الطاولات، والطرف الغايب يخسر', async () => {
     const w = world();
     const t0 = openTour(w, { kind: 'chess', teamSize: 1 }, 8);
     const t: Tour = { ...t0, spec: { ...t0.spec, instant: true, seats: 8, startAt: 0 } };
@@ -634,9 +635,18 @@ describe('البطولة العامة (المطور)', () => {
     await w.runUntil(T0 + 3600_000 + 2000);
     let tour = (await room.get())!;
     expect(tour.phase).toBe('run');
+    const start = tour.matches[0].at;
+    expect(start).toBeGreaterThanOrEqual(T0 + 3600_000 + 4 * 60_000);
+    const ev = (u: string) => w.hubs.get(u)!.sendEvent.flat().filter((x: any) => x.type === 'tourCall' || x.type === 'tourSeat').map((x: any) => x.type);
+    await w.runUntil(start - 3 * 60_000 - 5000);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual([]);
+    await w.runUntil(start - 2 * 60_000);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall']);
+    await w.runUntil(start - 5000);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall', 'tourSeat']);
+    tour = (await room.get())!;
     const first = tour.matches.filter((m) => m.round === 0);
-    expect(first.every((m) => m.st === 'open' && m.table)).toBe(true);
-    expect(first.every((m) => m.at >= T0 + 3600_000 + 4 * 60_000)).toBe(true);
+    expect(first.every((m) => m.st === 'open' && m.table && m.at === start)).toBe(true);
     // المباراة الأولى: الطرفين يدخلون. الثانية: طرف واحد بس
     const [m1, m2] = first;
     const ea = (id: string) => tour.entrants.find((e) => e.id === id)!.uids[0];
@@ -708,7 +718,9 @@ describe('البطولة العامة (المطور)', () => {
     for (const m of tour.matches.filter((x) => x.st !== 'done')) await room.result(m.id, { win: 'a', score: [1, 0], games: [1, 0] });
     await w.settle();
     expect((await room.get())!.phase).toBe('done');
-    await w.runUntil(Date.now() + 15_000);
+    await w.runUntil(Date.now() + 50_000);
+    expect(ws!.sent.some((m) => m.type === 'closed')).toBe(false);
+    await w.runUntil(Date.now() + 16_000);
     expect(ws!.sent.some((m) => m.type === 'closed' && m.home === true)).toBe(true);
     expect(w.tableData(wait)).toBeUndefined();
   }, 60_000);
@@ -767,7 +779,7 @@ describe('البداية بدري والانتظار في الطاولة', () =>
     // الصوت والكتابة وصلوا للطاولة
     expect(w.tableData(s1.table!).tour.voice).toBe(true);
     expect(w.tableData(s1.table!).tour.chat).toBe(true);
-    // الأولى خلصت (الطاولة سجلت النهاية): الفايز ينتظر في طاولته (النهائي بعد ساعتين)
+    // الأولى خلصت (الطاولة سجلت النهاية): الفايز ينتظر في غرفة الانتظار (النهائي بعد ساعتين)
     const inst = w.insts.get(s1.table!)!;
     const doneT = { ...w.tableData(s1.table!) };
     doneT.tour = { ...doneT.tour, done: true, closeAt: Date.now() + 60_000 };
@@ -775,7 +787,8 @@ describe('البداية بدري والانتظار في الطاولة', () =>
     (inst.obj as any).table = doneT;
     await room.result(s1.id, { win: 'a', score: [1, 0], games: [1, 0] });
     await w.settle();
-    expect(w.tableData(s1.table!)?.tour.waitNext).toBeGreaterThan(Date.now());
+    // الفايز والخاسر يرجعون لغرفة الانتظار
+    for (const id of [s1.a, s1.b]) expect(w.hubs.get(tour.entrants.find((e) => e.id === id)!.uids[0])!.sendEvent.flat().some((x: any) => x.type === 'tourWatch' && x.table === tour.waitRoom)).toBe(true);
     tour = (await room.get())!;
     expect(tour.matches.find((m) => m.round === 1)!.st).toBe('wait');
     // الثانية خلصت: النهائي ينفتح الحين (بدري)، وكل لاعب يوصله «انتقل لمقعدك»
@@ -877,6 +890,32 @@ describe('الفورية: غرفة الانتظار بين المباريات', 
     return inst.sockets[n] ?? null;
   };
 
+  it('الشخصية: أول ما يكتمل العدد ينادونهم لغرفة الانتظار مرة وحدة، والطاولة بعد ٣ دقايق، وبين الجولات يرجعون للغرفة أول', async () => {
+    const w = world();
+    const t = makeTour(w, { kind: 'chess', teamSize: 1, format: 'league', instant: true, seats: 4 }, 4);
+    const room = w.tour(t.id);
+    await room.create(t);
+    for (let i = 0; i < 4; i++) await room.respond(U(i), true);
+    await w.settle();
+    const ev = (u: string) => (w.hubs.get(u)?.sendEvent ?? []).flat().filter((x: any) => ['tourCall', 'tourSeat', 'tourWatch'].includes(x.type)).map((x: any) => x.type);
+    await w.runUntil(Date.now() + 2 * 60_000);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall']);
+    await w.runUntil(Date.now() + 55_000);
+    let tour = (await room.get())!;
+    const open = tour.matches.filter((m) => m.st === 'open');
+    expect(open).toHaveLength(2);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall', 'tourSeat']);
+    for (const m of open) await room.result(m.id, { win: 'a', score: [1, 0], games: [1, 0] });
+    await w.settle();
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall', 'tourSeat', 'tourWatch']);
+    await w.runUntil(Date.now() + 8000);
+    expect((await room.get())!.matches.filter((m) => m.st === 'open')).toHaveLength(0);
+    await w.runUntil(Date.now() + 5000);
+    tour = (await room.get())!;
+    expect(tour.matches.filter((m) => m.st === 'open')).toHaveLength(2);
+    for (let i = 0; i < 4; i++) expect(ev(U(i))).toEqual(['tourCall', 'tourSeat', 'tourWatch', 'tourSeat']);
+  }, 60_000);
+
   it('الكل يلعب والغرفة فاضية ثم تخلص مباراتين مع بعض: غرفة وحدة، والمشارك يدخلها على طول، ولما تنتهي البطولة الكل يروح للرئيسية', async () => {
     const { w, t, room } = await setup();
     const first = (await room.room(U(0))).table!;
@@ -896,10 +935,16 @@ describe('الفورية: غرفة الانتظار بين المباريات', 
     expect(ws).not.toBeNull();
     expect(ws!.view().wait).toMatchObject({ id: t.id });
     expect(await connect(w, first, 'stranger')).toBeNull();
-    // النهائي خلص: الغرفة تنقفل والكل للرئيسية، والسؤال عنها بعدها يرجع فاضي
+    // النهائي خلص: لاعبينه يرجعون للغرفة، وتبقى دقيقة وبعدها الكل للرئيسية
     await room.result('K1-0', { win: 'a', score: [1, 0], games: [1, 0] });
     await w.settle();
-    await w.runUntil(Date.now() + 15_000);
+    expect(w.hubs.get(U(0))!.sendEvent.flat().filter((m: any) => m.type === 'tourWatch').at(-1)).toMatchObject({ table: first });
+    expect((await room.room(U(0))).table).toBe(first);
+    const late = await connect(w, first, U(0));
+    expect(late!.view().wait.left).toBeGreaterThan(50_000);
+    await w.runUntil(Date.now() + 50_000);
+    expect(ws!.sent.some((m) => m.type === 'closed')).toBe(false);
+    await w.runUntil(Date.now() + 16_000);
     expect(ws!.sent.some((m) => m.type === 'closed' && m.home === true)).toBe(true);
     expect((await room.room(U(0))).table).toBeNull();
   }, 60_000);

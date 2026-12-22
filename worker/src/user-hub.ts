@@ -141,7 +141,12 @@ export class UserHub extends DurableObject<Env> {
   /** تنبيه يطلع للاعب داخل التطبيق لو كان مفتوح (مثل: وصلتك هدية الباقة الاحترافية) */
   async notify(text: string) { await this.push({ type: 'notice', text }); }
   /** حدث لحظي للتطبيق المفتوح بدون ما يتغير شي ثاني (مثل إعلان رقم قياسي) */
-  async sendEvent(e: Record<string, unknown>) {
+  /** keepUntil: لو التطبيق مقفل ينحفظ، ويوصله أول ما يفتح (لو ما فات الوقت) */
+  async sendEvent(e: Record<string, unknown>, keepUntil = 0) {
+    if (keepUntil > Date.now()) {
+      if (this.liveSockets().length) await this.ctx.storage.delete('lateEvent');
+      else await this.ctx.storage.put('lateEvent', { e, until: keepUntil });
+    }
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify(e)); } catch { /* closed */ } }
   }
 
@@ -863,6 +868,12 @@ export class UserHub extends DurableObject<Env> {
     if (uid && await this.ctx.storage.get<string>('uid') !== uid) await this.ctx.storage.put('uid', uid);
     if (uid && !(await this.isHidden())) void this.env.PRESENCE.get(this.env.PRESENCE.idFromName('global')).hubOnline(uid).catch(() => {});
     pair[1].send(JSON.stringify({ type: 'state', ...(await this.getState()) }));
+    // مباراته في البطولة قربت وهو مقفل التطبيق: ينتقل أول ما يفتح
+    const late = await this.ctx.storage.get<{ e: Record<string, unknown>; until: number }>('lateEvent');
+    if (late) {
+      await this.ctx.storage.delete('lateEvent');
+      if (Date.now() < late.until) pair[1].send(JSON.stringify(late.e));
+    }
     if (counts) this.ctx.waitUntil(this.sendFriendsOnline());
     // صار متصلاً: أصدقاؤه يشوفونه متصل فوراً
     if (!wasOnline) this.notifyFriends();

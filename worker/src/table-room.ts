@@ -138,6 +138,8 @@ const ERRORS: Record<string, string> = {
 const EMPTY_GRACE_MS = 180_000;
 /** غرفة انتظار البطولة وهي فاضية (الكل يلعب): تبقى لين تنتهي البطولة، وكل ساعتين نتأكد إن البطولة لسا شغالة */
 const WAIT_ROOM_GRACE_MS = 2 * 3600_000;
+/** غرفة الانتظار تستقبل: شغالة، أو في دقيقتها الأخيرة بعد نهاية البطولة */
+const waitOpen = (t: TableData | null) => !!t?.tourWait && (!t.tourWait.closeAt || t.tourWait.closeAt > Date.now() + 2000);
 /** آخر إنسان طلع (أو قفل الشاشة) وبقيت الروبوتات: مهلة الرجوع قبل إغلاق الطاولة (٣ دقائق) */
 const BOTS_ALONE_GRACE_MS = 180_000;
 /**
@@ -434,7 +436,7 @@ export class TableRoom extends DurableObject<Env> {
   /** الحالة لكل شخص: في طاولة البطولة اللاعبين ما يشوفون أسماء المتفرجين (عددهم بس)، وما فيه صوت */
   private vf(t: TableData, uid: string): TableView & { tour?: ReturnType<typeof tourView> } {
     const v = viewFor(this.withVoice(t), uid);
-    if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name } } as TableView;
+    if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name, ...(t.tourWait.closeAt ? { left: Math.max(0, t.tourWait.closeAt - Date.now()) } : {}) } } as TableView;
     if (!t.tour) return v;
     const player = t.tour.uids.includes(uid);
     // طاولة البطولة ما لها مالك عند أحد: ما يطلع «مباراة جديدة» ولا «إيقاف اللعبة» ولا «تغيير اللعبة»، الكل لاعبين عاديين
@@ -532,18 +534,6 @@ export class TableRoom extends DurableObject<Env> {
     return false;
   }
 
-  /** البطولة: الفايز ينتظر هنا المباراة الجاية لين تخلص المباراة الثانية (الطاولة تبقى لين موعدها) */
-  async tourHold(until: number): Promise<void> {
-    return this.serial(async () => {
-      const t = await this.load();
-      const tt = t?.tour;
-      if (!t || !tt?.done || tt.cancelled) return;
-      await this.save({ ...t, tour: { ...tt, waitNext: until, closeAt: until } });
-      this.broadcast([`المباراة الجاية في موعدها ${tourClock(until)}. تقدر تنتظر هنا: إذا خلصت المباراة الثانية تنفتح طاولتكم وتنتقل لها على طول، أو اطلع وارجع في الموعد`]);
-      await this.ctx.storage.setAlarm(Math.min(until, Date.now() + this.grace()));
-    }, 'tourHold');
-  }
-
   /** البطولة: المباراة الجاية انفتحت، الطاولة القديمة تنقفل بعد شوي */
   async tourMoved(afterMs = 30_000): Promise<void> {
     return this.serial(async () => {
@@ -584,10 +574,10 @@ export class TableRoom extends DurableObject<Env> {
     }, 'createWait');
   }
 
-  /** الغرفة شغالة؟ (لو انقفلت لأنها فضت، البطولة تفتح غيرها) */
+  /** الغرفة شغالة؟ (دقيقة النهاية محسوبة. لو انقفلت لأنها فضت، البطولة تفتح غيرها) */
   async waitAlive(): Promise<boolean> {
     const t = await this.load();
-    return !!t?.tourWait && !t.tourWait.closeAt;
+    return waitOpen(t);
   }
 
   /** المشاركين تغيروا (أحد وافق) */
@@ -600,11 +590,11 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** البطولة خلصت أو انلغت: الكل يطلع والغرفة تنقفل */
-  async waitEnd(text: string): Promise<void> {
+  async waitEnd(text: string, afterMs = 1500): Promise<void> {
     return this.serial(async () => {
       const t = await this.load();
       if (!t?.tourWait || t.tourWait.closeAt) return;
-      const closeAt = Date.now() + 1500;
+      const closeAt = Date.now() + afterMs;
       await this.save({ ...t, tourWait: { ...t.tourWait, closeAt } });
       this.broadcast([text]);
       await this.ctx.storage.setAlarm(closeAt);
@@ -614,7 +604,7 @@ export class TableRoom extends DurableObject<Env> {
   private async waitJoin(user: { uid: string; username: string }): Promise<{ ok: true } | { error: string }> {
     return this.serial(async () => {
       const t = await this.load();
-      if (!t?.tourWait || t.tourWait.closeAt) return { error: 'not-found' };
+      if (!t?.tourWait || !waitOpen(t)) return { error: 'not-found' };
       if (inTable(t, user.uid)) { await this.save(markBack(markLobbyBack(t, user.uid), user.uid)); return { ok: true }; }
       if (!t.tourWait.members.includes(user.uid)) return { error: 'tour-wait' };
       await this.save({ ...t, spectators: [...t.spectators, { uid: user.uid, username: user.username, isBot: false }] });
@@ -1061,7 +1051,7 @@ export class TableRoom extends DurableObject<Env> {
         }
       }
       // غرفة انتظار البطولة: المشارك اللي رجع من مباراته يدخل على طول (كان ينتظر ثلاث محاولات، ولو فشلت تطلع له «أُغلقت الطاولة»)
-      const wname = cur?.tourWait && !cur.tourWait.closeAt && cur.tourWait.members.includes(uid) ? cur.tourWait.names?.[uid] : undefined;
+      const wname = cur?.tourWait && waitOpen(cur) && cur.tourWait.members.includes(uid) ? cur.tourWait.names?.[uid] : undefined;
       if (cur && wname && !inTable(cur, uid)) {
         cur = { ...cur, spectators: [...cur.spectators, { uid, username: wname, isBot: false }] };
         await this.save(cur);

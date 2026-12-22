@@ -23,13 +23,14 @@ describe('instant tournaments', () => {
     expect(typeof cleanSpec({ name: 'x', kind: 'chess', teamSize: 1, format: 'league', instant: true, seats: 16 }, NOW)).toBe('string');
   });
 
-  it('starts 10 seconds after lock, all first matches at once', () => {
+  it('starts 3 minutes after lock (tables 10 seconds before), all first matches at once', () => {
     const t = lockTour(instant(4, 4), NOW, rng);
     expect(t.phase).toBe('run');
     const first = t.matches.filter((m) => m.a && m.b);
     expect(first.length).toBe(2);
     for (const m of first) expect(m.at).toBe(NOW + INSTANT_START_MS);
-    expect(dueMatches(t, NOW).length).toBe(2);
+    expect(dueMatches(t, NOW).length).toBe(0);
+    expect(dueMatches(t, NOW + INSTANT_START_MS - 10_000).length).toBe(2);
     expect(earlyMatches(t, NOW)).toEqual([]);
   });
 

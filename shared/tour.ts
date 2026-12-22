@@ -41,8 +41,12 @@ export const TOUR_AWAY_MS = 4 * 60_000;
 const RIYADH_MS = 3 * 3600_000;
 
 // ───── البطولة الشخصية الفورية: بدون مواعيد، أول ما يكتمل العدد تبدأ وتمشي من مباراة لمباراة ─────
-/** أول جولة تبدأ بعد ١٠ ثواني، وكل مباراة بعدها بعد ٥ ثواني من فتح طاولتها */
-export const INSTANT_START_MS = 10_000;
+/** أول جولة تبدأ بعد ٣ دقايق (الكل يدخل غرفة الانتظار)، وكل مباراة بعدها بعد ٥ ثواني من فتح طاولتها */
+export const INSTANT_START_MS = 3 * 60_000;
+/** الفورية: طاولة المباراة تنفتح (وينتقلون لها من غرفة الانتظار) قبل البداية بعشر ثواني */
+export const INSTANT_OPEN_MS = 10_000;
+/** الفورية: بين المباراة والثانية، عشان يرجعون لغرفة الانتظار أول */
+export const INSTANT_ROOM_MS = 20_000;
 export const INSTANT_NEXT_MS = 5_000;
 /** المنقطع (أو اللي ما دخل) ينتظرونه دقيقتين وبعدها يكمل عنه روبوت */
 export const INSTANT_AWAY_MS = 2 * 60_000;
@@ -388,7 +392,7 @@ export function lockTour(t: Tour, now: number, rng: Rng): Tour {
   const entrants: TourEntrant[] = teams.map((uids, i) => ({ id: `e${i}`, uids, names: uids.map(name), name: uids.map(name).join(' و') }));
   const ids = shuffle(entrants.map((e) => e.id), rng);
   const sp = t.spec;
-  // البطولة العامة الفورية: الطاولات تنفتح الحين والمباريات تبدأ بعد ٥ دقايق
+  // البطولة العامة الفورية: المباريات تبدأ بعد ٥ دقايق، وقبلها بـ٣ دقايق الكل في غرفة الانتظار
   const start = sp.instant ? now + (t.open ? OPEN_BEFORE_MS : INSTANT_START_MS) : sp.startAt && sp.startAt > now + 10 * 60_000 ? sp.startAt : now + 10 * 60_000;
   let matches: TourMatch[] = [];
   let groups: string[][] | undefined;
@@ -559,8 +563,9 @@ export function recordTourResult(t: Tour, matchId: string, r: { win: 'a' | 'b' |
 }
 
 /** المباريات اللي جا وقت فتح طاولتها (الطرفين معروفين، وباقي ٥ دقايق أو أقل) */
+export const openBefore = (t: Tour) => (t.spec.instant ? INSTANT_OPEN_MS : OPEN_BEFORE_MS);
 export const dueMatches = (t: Tour, now: number) => {
-  const due = t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - OPEN_BEFORE_MS && filledId(t, m.a) && filledId(t, m.b));
+  const due = t.matches.filter((m) => m.st === 'wait' && m.a && m.b && now >= m.at - openBefore(t) && filledId(t, m.a) && filledId(t, m.b));
   if (!t.spec.instant) return due;
   // الفورية (الدوري والمجموعات): مباراتك تنفتح أول ما تفضى أنت وخصمك (كل واحد مباراة وحدة بالمرة)
   const busy = new Set(t.matches.filter((m) => m.st === 'open' || m.st === 'live').flatMap((m) => [m.a, m.b]));
@@ -571,8 +576,6 @@ export const dueMatches = (t: Tour, now: number) => {
   });
 };
 /** الفورية: كم مشارك (أو فريق) وافق للحين */
-/** البطولات اللي لها غرفة انتظار: الفورية والعامة (الفورية العامة واللي بمواعيد) */
-export const hasRoom = (t: Tour) => !!t.spec.instant || !!t.open;
 export const instantCount = (t: Tour) => Math.floor(t.players.filter((p) => p.st === 'a').length / t.spec.teamSize);
 /** أقل عدد عشان تبدأ بالقرعة أو بالموجودين: ٤ في الفردي، وفريقين في الفرق */
 export const instantMin = (t: Tour) => (t.spec.teamSize === 2 ? 2 : 4);
@@ -779,7 +782,7 @@ export function pickInit(t: Tour, now: number): Tour {
   return { ...t, entrants, matches, groups, teams: t.teams ?? [], teamReqs: [], phase: 'run' };
 }
 
-/** الفرق الجديدة تاخذ أول مكان فاضي، ومبارياتها تبدأ بعد ١٠ ثواني */
+/** الفرق الجديدة تاخذ أول مكان فاضي، ومبارياتها تبدأ بعد ٣ دقايق */
 export function pickPlace(t: Tour, now: number, botName0 = botName): Tour {
   const name = (u: string) => (isBotUid(u) ? botName0(u) : t.players.find((p) => p.uid === u)?.name ?? '؟');
   const placed = new Set(t.entrants.flatMap((e) => e.uids));
