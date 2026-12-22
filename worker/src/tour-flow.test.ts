@@ -999,3 +999,38 @@ describe('الفورية فرق: تبدأ لحالها في موعدها', () =>
     }, 60_000);
   }
 });
+
+describe('عصا البلياردو وهي تتحرك', () => {
+  it('توصل للخصم والمتفرج، ومن صاحب الدور بس، واللي يدخل بعدها يشوفها', async () => {
+    const { startOther } = await import('../../shared/games');
+    const w = world();
+    const id = 'pool-live';
+    (w.env.TABLES as any).get(id);
+    const inst = w.insts.get(id)!;
+    const socks = ['a', 'b', 'c', 'd'].map((u) => new FakeWs(u));
+    const seat = (uid: string) => ({ uid, username: uid, isBot: false });
+    const base = { ownerUid: 'a', kind: 'pool', variant: 'classic', seats: [seat('a'), seat('b')], spectators: [{ uid: 'c', username: 'c' }, { uid: 'd', username: 'd' }], isPrivate: false, turnLimit: 0 } as any;
+    const t = startOther(base, () => 0.4, T0).table as any;
+    inst.obj.table = t;
+    inst.sockets.push(...socks.slice(0, 3));
+    const s = t.cards.state;
+    const me = socks[s.seats[s.turn]], foe = socks[1 - s.seats[s.turn]];
+    const cues = (x: FakeWs) => x.sent.filter((m) => m.type === 'cue');
+    const raw = (m: object) => JSON.stringify({ type: 'cue', ...m });
+    await inst.obj.webSocketMessage(me, raw({ n: s.no, a: 2705, p: 40, x: 600, y: 2000 }));
+    expect(cues(foe)).toEqual([{ type: 'cue', n: s.no, a: 2705, p: 40, x: 600, y: 2000 }]);
+    expect(cues(socks[2]).length).toBe(1);
+    expect(cues(me).length).toBe(0);
+    // الخصم ما يقدر يحركها، ولا ضربة خلصت، ولا أرقام غلط
+    await inst.obj.webSocketMessage(foe, raw({ n: s.no, a: 10, p: 0 }));
+    await inst.obj.webSocketMessage(me, raw({ n: s.no - 1, a: 10, p: 0 }));
+    await inst.obj.webSocketMessage(me, raw({ n: s.no, a: 'x', p: 0 }));
+    expect(cues(socks[2]).length).toBe(1);
+    // متفرج دخل بعدها
+    inst.obj.sendCue(socks[3]);
+    expect(cues(socks[3]).length).toBe(1);
+    s.no++;
+    inst.obj.sendCue(socks[3]);
+    expect(cues(socks[3]).length).toBe(1);
+  });
+});

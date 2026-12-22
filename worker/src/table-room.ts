@@ -21,6 +21,7 @@ import {
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
 import { newOnly, oldKonkanWords } from './old-app';
+import type { PoolState } from '../../shared/cards/pool';
 import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
@@ -1069,6 +1070,7 @@ export class TableRoom extends DurableObject<Env> {
     const t = await this.load();
     await this.loadVoice();
     if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+    this.sendCue(pair[1]);
     // طاولة البطولة: المتفرج يسمع إنه دخل يتفرج (والباقين ما يدرون)
     if (t?.tour && !t.tour.uids.includes(uid)) pair[1].send(JSON.stringify({ type: 'events', events: ['دخلت تتفرج'] }));
     // المالك رجع (أو فتح الطاولة): يوصله أي طلب انضمام لسا ينتظر رده (آخر 5 دقائق)
@@ -1120,9 +1122,43 @@ export class TableRoom extends DurableObject<Env> {
       try { const m = JSON.parse(raw) as { voice?: boolean; z?: boolean; lock?: boolean }; ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), caps: { voice: m.voice === true, z: m.z === true, lock: m.lock === true } }); } catch { /* تجاهل */ }
       return;
     }
+    // عصا البلياردو وهي تتحرك: تنرسل للخصم والمتفرجين على طول (بدون طابور ولا حفظ)
+    if (typeof raw === 'string' && raw.startsWith('{"type":"cue"')) { this.relayCue(ws, raw); return; }
     let label = 'message';
     try { const m = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw)) as { type?: string; action?: { type?: string } }; label = `msg:${m.type}${m.action?.type ? `:${m.action.type}` : ''}`; } catch { /* label only */ }
     return this.serial(() => this.webSocketMessageInner(ws, raw), label);
+  }
+
+  /** آخر مكان لعصا البلياردو (في الذاكرة بس): اللي يدخل في نص الدور يشوفها على طول */
+  private lastCue: { seat: number; no: number; text: string } | null = null;
+  private poolTurn(): { seat: number; no: number } | null {
+    const t = this.table;
+    if (!t || kindOf(t) !== 'pool' || !t.cards) return null;
+    const s = t.cards.state as PoolState;
+    return s.phase === 'playing' ? { seat: s.seats[s.turn], no: s.no } : null;
+  }
+  private relayCue(ws: WebSocket, raw: string) {
+    if (raw.length > 200) return;
+    let m: { n?: unknown; a?: unknown; p?: unknown; x?: unknown; y?: unknown };
+    try { m = JSON.parse(raw); } catch { return; }
+    const now = this.poolTurn();
+    const { uid } = ws.deserializeAttachment() as { uid: string };
+    // صاحب الدور بس، وللضربة الجاية بس (المتأخرة عن ضربة خلصت ما تنفع)
+    if (!now || m.n !== now.no || this.table!.seats[now.seat]?.uid !== uid) return;
+    const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : null);
+    const a = num(m.a, 0, 3600), p = num(m.p, 0, 100);
+    if (a === null || p === null) return;
+    const x = num(m.x, 0, 1270), y = num(m.y, 0, 2540);
+    const text = JSON.stringify({ type: 'cue', n: now.no, a, p, ...(x !== null && y !== null ? { x, y } : {}) });
+    this.lastCue = { ...now, text };
+    for (const w of this.ctx.getWebSockets()) {
+      if (w === ws || (w.deserializeAttachment() as { uid: string }).uid === uid || !this.live(w)) continue;
+      this.out(w, text);
+    }
+  }
+  private sendCue(ws: WebSocket) {
+    const now = this.poolTurn();
+    if (now && this.lastCue && this.lastCue.no === now.no && this.lastCue.seat === now.seat) this.out(ws, this.lastCue.text);
   }
 
   private async webSocketMessageInner(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -1140,6 +1176,7 @@ export class TableRoom extends DurableObject<Env> {
     // تضمن إن شاشته ما تبقى على حالة قديمة (مثل: صار دوره وما درى)، وتكشف الاتصال الميت بسرعة
     if ((msg as { type?: string }).type === 'sync') {
       this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+      this.sendCue(ws);
       return;
     }
     if (msg.type === 'chat') {
