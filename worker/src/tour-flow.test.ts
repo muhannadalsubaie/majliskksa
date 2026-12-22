@@ -527,7 +527,13 @@ describe('كل الألعاب على طاولة البطولة الحقيقية'
       // عشوائية ثابتة: الروبوتات (خاصة الشطرنج) ممكن تتعادل مرات كثيرة ورا بعض لين تنتهي مهلة المباراة
       let seed = 12345;
       const spy = vi.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; });
-      onTestFinished(() => spy.mockRestore());
+      // الطاولة تسحب عشوائيتها من مولّد التشفير (مو Math.random): نثبّته هو بعد
+      const cspy = vi.spyOn(crypto, 'getRandomValues').mockImplementation(((arr: Uint32Array | Uint8Array) => {
+        const size = arr instanceof Uint8Array ? 256 : 2 ** 32;
+        for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * size);
+        return arr;
+      }) as typeof crypto.getRandomValues);
+      onTestFinished(() => { spy.mockRestore(); cspy.mockRestore(); });
       const w = world();
       const spec = cleanSpec({ name: 'كأس', format: 'knockout', dayFrom: 0, dayTo: 24, slotMins: 60, ...raw }, T0);
       if (typeof spec === 'string') throw new Error(spec);
