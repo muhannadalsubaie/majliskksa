@@ -1,11 +1,13 @@
 // النسخة القديمة من التطبيق (قبل التحديث): وش ما تعرفه، والكلام اللي تعرفه
 import { type TableData } from '../../shared/table';
-import { NEW_KINDS, kindOf } from '../../shared/games';
+import { NEW_KINDS, kindOf, minGen } from '../../shared/games';
 
 /** طاولة من الأشياء الجديدة: لعبة جديدة، بطولة، أو كنكان أول نزول ٧٢ */
 export function newOnly(t: TableData): boolean {
   return NEW_KINDS.includes(kindOf(t)) || !!t.tour || !!t.tourWait || (kindOf(t) === 'konkan' && !!t.gopts?.open);
 }
+/** أقل جيل من التطبيق يقدر يدخل الطاولة (0 = الكل) */
+export const tableGen = (t: TableData): number => (newOnly(t) ? Math.max(2, minGen(kindOf(t))) : 0);
 
 /** كلام الكنكان مثل ما كان في النسخة الحالية من التطبيق («تنزيل» بدل «مشروع»، وبدون «أول نزول») */
 const OLD_KONKAN: [string, string][] = [

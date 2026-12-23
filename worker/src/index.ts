@@ -6,7 +6,7 @@ import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '.
 import { hasBadWord } from '../../shared/badwords';
 import { dayOfMonth, medalOf, monthKey, prevMonthKey } from '../../shared/stats';
 import { ensureChampions, monthName } from './stats';
-import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, minGen, stagingOnly, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
 import type { Env } from './env';
@@ -378,8 +378,9 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     }
 
     const user = await verifyUser(request, env.FIREBASE_PROJECT_ID, devAuth);
-    // النسخة الجديدة من التطبيق ترسل X-App-Gen: 2 (القديمة ما ترسل شي)
-    const newApp = Number(request.headers.get('X-App-Gen') ?? 0) >= 2;
+    // جيل التطبيق (X-App-Gen): 3 من 2.0.10 (البلياردو)، و2 لنسخة الألعاب الجديدة والبطولات، والقديمة ما ترسل شي
+    const gen = Number(request.headers.get('X-App-Gen') ?? 0) || 0;
+    const newApp = gen >= 2;
     if (!user) return json({ error: 'unauthenticated' }, 401);
     if (await stagingDenied(user.uid)) return json({ error: 'staging' }, 403);
     const hub = (uid: string) => env.HUBS.get(env.HUBS.idFromName(uid));
@@ -407,7 +408,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         betaGames: isBetaUser(env.BETA_GAME_USERS, uname) ? BETA_KINDS : [],
         // ألعاب الخادم التجريبي (تطلع بس لما يكون التطبيق متصل فيه)
         // والألعاب الجديدة في الخادم العام: للنسخة الجديدة من التطبيق بس
-        stagingGames: STAGING ? STAGING_KINDS : newApp ? NEW_KINDS : [],
+        stagingGames: STAGING ? STAGING_KINDS : NEW_KINDS.filter((k) => gen >= minGen(k)),
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
@@ -433,7 +434,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
       if (BETA_KINDS.includes(kind) && !isBetaUser(env.BETA_GAME_USERS, username)) return json({ error: 'bad-request' }, 400);
       // ألعاب الخادم التجريبي (البولينج): ما تنشأ في الخادم العام أبداً
-      if (STAGING_KINDS.includes(kind) && !STAGING && (stagingOnly(kind) || !newApp)) return json({ error: 'bad-request' }, 400);
+      if (STAGING_KINDS.includes(kind) && !STAGING && (stagingOnly(kind) || gen < minGen(kind))) return json({ error: 'bad-request' }, 400);
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
       // طاولة ثابتة بكلمة مرور: للمشترك في الباقة الاحترافية بس (طاولة وحدة لكل مشترك)
       const password = typeof body.password === 'string' ? body.password.trim() : '';
@@ -474,7 +475,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const password = typeof body.password === 'string' ? body.password.trim().slice(0, 20) : undefined;
       const room = env.TABLES.get(env.TABLES.idFromString(joinMatch[1]));
       // النسخة القديمة ما تعرف الألعاب الجديدة ولا البطولات
-      if (!newApp && (await room.isNewTable().catch(() => false))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < 3 && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.joinTable({ uid: user.uid, username }, invite, password);
       if (!('error' in r)) await hub(user.uid).setTable(joinMatch[1]);
       return 'error' in r ? json(r, r.error === 'not-enough-coins' ? 402 : 400) : json(r);
@@ -487,7 +488,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (reqMatch[2]) return json(await room.joinRequestStatus(user.uid));
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
-      if (!newApp && (await room.isNewTable().catch(() => false))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < 3 && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.requestJoin({ uid: user.uid, username });
       if ('error' in r && r.notice) {
         // بعد الرد بلحظة، عشان ينقرأ بعد رسالة التطبيق العامة وما تقطعه
@@ -589,7 +590,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (Date.now() - newTablesCache.at > 2000) {
           newTablesCache = { at: Date.now(), rows: (await db.listFull('newTables').catch(() => [])).filter((d) => /^[0-9a-f]{64}$/.test(String(d.id))) };
         }
-        out.push(...newTablesCache.rows);
+        out.push(...newTablesCache.rows.filter((d) => gen >= minGen(d.kind as GameKind)));
       }
       return json({ tables: out });
     }
@@ -1060,7 +1061,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
-        return { ...f, online, ...(t && (newApp || !t.isNew) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
+        return { ...f, online, ...(t && gen >= (t.gen ?? 0) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
       }));
       return json({ ...state, friends });
     }
@@ -1075,7 +1076,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (i >= 300) return base;
         const tableId = await hub(p.uid).currentTable().catch(() => null);
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid, user.uid).catch(() => null) : null;
-        return t && (newApp || !t.isNew) ? { ...base, tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
+        return t && gen >= (t.gen ?? 0) ? { ...base, tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
       return json({ count: all.length, players });
@@ -1178,7 +1179,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!online && !tokens.length) return json({ error: 'offline' }, 400);
       const tableId = inviteFriendMatch[1];
       // طاولة لعبة جديدة: النسخة القديمة ما تعرفها، فصاحبها لازم يحدّث أول
-      if (await env.TABLES.get(env.TABLES.idFromString(tableId)).isNewTable().catch(() => false) && (await hub(friend).appGen()) < 2) return json({ error: 'needs-update', message: 'صديقك يحتاج يحدّث التطبيق' }, 400);
+      const need = await env.TABLES.get(env.TABLES.idFromString(tableId)).needsGen().catch(() => 0);
+      if (need && (await hub(friend).appGen()) < need) return json({ error: 'needs-update', message: 'صديقك يحتاج يحدّث التطبيق' }, 400);
       // دعوة لنفس الشخص مرة وحدة كل ١٠ دقائق (مدة صلاحية الدعوة)
       const wait = await hub(user.uid).inviteCooldown(friend, false);
       if (wait > 0) return json({ error: 'invite-wait', minutes: Math.ceil(wait / 60) }, 429);

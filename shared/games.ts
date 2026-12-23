@@ -32,7 +32,9 @@ export const STAGING_KINDS: GameKind[] = ['bowling', 'chess', 'lono', 'n99', 'fa
  * الألعاب الجديدة اللي تنزل مع التحديث الجاي: في الخادم العام تشتغل بس للنسخة الجديدة من التطبيق
  * (النسخة القديمة ما تعرفها ولا تشوف طاولاتها)، والبولينج يبقى للتجريبي
  */
-export const NEW_KINDS: GameKind[] = ['chess', 'lono', 'n99', 'farkle', 'scopa'];
+export const NEW_KINDS: GameKind[] = ['chess', 'lono', 'n99', 'farkle', 'scopa', 'pool'];
+/** أقل جيل من التطبيق (X-App-Gen) يعرف اللعبة: البلياردو من الجيل ٣ (2.0.10)، وباقي الجديدة من الجيل ٢، والقديمة 0 */
+export const minGen = (k: GameKind): number => (k === 'pool' ? 3 : NEW_KINDS.includes(k) ? 2 : 0);
 /** يحتاج الخادم التجريبي؟ (ألعاب التجريبي ما عدا الجديدة) */
 export const stagingOnly = (k: GameKind): boolean => STAGING_KINDS.includes(k) && !NEW_KINDS.includes(k);
 /** ألعاب الورق الجديدة (تجريبية: تطلع بس لأسماء مستخدمين محددة) */

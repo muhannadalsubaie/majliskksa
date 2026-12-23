@@ -80,10 +80,18 @@ jobs:
             if [ "$OK" = "true" ]; then echo "registered subdomain: $NAME"; exit 0; fi
           done
           echo "could not register a workers.dev subdomain" && exit 1
-      # البلياردو في التجريبي بس: صفحاته ما تنرفع للموقع العام (ترجع قبل نشر التجريبي)
-      - name: Staging-only pages stay off the public site
-        if: inputs.staging_only != 'yes'
-        run: rm -f worker/site/howto/pool.html worker/site/howto/en/pool.html worker/site/howto/fr/pool.html
+      # الصفحة الرئيسية والدليل للناس يبقون على نسختهم الحالية لين ينتشر التحديث: worker/site-public.sha فيه رقم النسخة (يوم النشر: احذف الملف).
+      # صفحات «كيفية اللعب» للبلياردو تنرفع من الحين (يفتحها التطبيق الجديد، وما لها رابط في الموقع)
+      - name: Keep the public site on its released version
+        if: inputs.staging_only != 'yes' && hashFiles('worker/site-public.sha') != ''
+        run: |
+          SHA=$(tr -d ' \n' < worker/site-public.sha)
+          mkdir -p /tmp/pool/en /tmp/pool/fr
+          for d in . en fr; do cp worker/site/howto/$d/pool.html /tmp/pool/$d/pool.html; done
+          git fetch --depth=1 origin "$SHA"
+          rm -rf worker/site && git checkout FETCH_HEAD -- worker/site
+          for d in . en fr; do cp /tmp/pool/$d/pool.html worker/site/howto/$d/pool.html; done
+          echo "public site from $SHA: $(grep -c . worker/site/guide.html) lines in guide"
       - name: Deploy
         if: inputs.staging_only != 'yes'
         uses: cloudflare/wrangler-action@v3

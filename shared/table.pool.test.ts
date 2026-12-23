@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_KINDS, applyOther, gameTitle, otherAutoDelay, startOther, stagingOnly } from './games';
+import { NEW_KINDS, applyOther, gameTitle, minGen, otherAutoDelay, startOther, stagingOnly } from './games';
 import { optControls, setOpt } from './gameopts';
 import { type TableData, addBot, allowedPlayers, canStart, changeGame, holding, newTable, viewFor } from './table';
 import type { PoolState } from './cards/pool';
@@ -9,9 +9,12 @@ const rng = () => 0.42;
 const table = (): TableData => changeGame(newTable('t1', { uid: 'u1', username: 'سعد' } as Parameters<typeof newTable>[1], 'public'), 'pool', 'classic');
 
 describe('طاولة البلياردو', () => {
-  it('للخادم التجريبي بس لين تنفتح', () => {
-    expect(stagingOnly('pool')).toBe(true);
-    expect(NEW_KINDS).not.toContain('pool');
+  it('مفتوحة في الخادم العام للنسخة 2.0.10 وما بعدها بس (الجيل ٣)', () => {
+    expect(stagingOnly('pool')).toBe(false);
+    expect(NEW_KINDS.filter((k) => 3 >= minGen(k))).toContain('pool');
+    expect(NEW_KINDS.filter((k) => 2 >= minGen(k))).toEqual(['chess', 'lono', 'n99', 'farkle', 'scopa']);
+    expect(NEW_KINDS.filter((k) => 0 >= minGen(k))).toEqual([]);
+    expect(minGen('baloot')).toBe(0);
   });
   it('مباراة: مقعدين، والضربة توقف الدور لين توقف الكور', () => {
     let t = table();

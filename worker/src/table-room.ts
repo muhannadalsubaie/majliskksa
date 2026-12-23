@@ -20,9 +20,9 @@ import {
   JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
-import { newOnly, oldKonkanWords } from './old-app';
+import { newOnly, oldKonkanWords, tableGen } from './old-app';
 import type { PoolState } from '../../shared/cards/pool';
-import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, stagingOnly, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, STAGING_KINDS, minGen, stagingOnly, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
 import { LudoError } from '../../shared/ludo/engine';
@@ -849,20 +849,20 @@ export class TableRoom extends DurableObject<Env> {
     return !STAGING && this.env.HIDE_NEW === '1' && newOnly(t);
   }
   /** اتصال هاللاعب بالطاولة من النسخة الجديدة من التطبيق؟ */
-  private newApp(uid: string): boolean {
-    return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= 2; });
+  private newApp(uid: string, min = 2): boolean {
+    return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= min; });
   }
-  /** طاولة لعبة جديدة أو بطولة: النسخة القديمة من التطبيق ما تعرف تشغّلها (دائماً، حتى بعد فتح الإخفاء) */
-  async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && !STAGING && newOnly(t); }
+  /** أقل جيل من التطبيق يعرف يشغّل الطاولة (لعبة جديدة أو بطولة، دائماً حتى بعد فتح الإخفاء) */
+  async needsGen(): Promise<number> { const t = await this.load(); return t && !STAGING ? tableGen(t) : 0; }
 
   /** tableId: طاولة ثانية بدل هذي (صديقه في غرفة انتظار البطولة وهو مو مشارك: يتفرج على مباراة شغالة منها) */
-  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean; tableId?: string } | null> {
+  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; gen?: number; tableId?: string } | null> {
     const t = await this.load();
     if (!t || !(seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid))) return null;
     // الطاولة الثابتة مخفية: ما نكشف إنه فيها إلا لصاحبها واللي يقدرون يشوفونها
     if (t.pinned && viewer && viewer !== t.pinned.owner && !(t.pinned.viewers ?? []).includes(viewer) && !inTable(t, viewer)) return null;
     const live = t.tourWait && viewer && !t.tourWait.members.includes(viewer) ? await this.liveMatch(t.tourWait.id) : null;
-    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { isNew: true } : {}), ...(live ? { tableId: live } : {}) };
+    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { gen: tableGen(t) } : {}), ...(live ? { tableId: live } : {}) };
   }
 
   /** اسم لعبة الطاولة (لنص إشعار الدعوة) */
@@ -1715,10 +1715,10 @@ export class TableRoom extends DurableObject<Env> {
         // الألعاب التجريبية: لأسماء المستخدمين المحددة بس
         if (BETA_KINDS.includes(kind) && !isBetaUser(this.env.BETA_GAME_USERS, memberName(t, uid) ?? '')) throw new Error('bad-request');
         // البولينج: الخادم التجريبي بس
-        if (STAGING_KINDS.includes(kind) && (stagingOnly(kind) ? !STAGING || !this.env.BOWLING : !STAGING && !this.newApp(uid))) throw new Error('bad-request');
+        if (STAGING_KINDS.includes(kind) && (stagingOnly(kind) ? !STAGING || !this.env.BOWLING : !STAGING && !this.newApp(uid, minGen(kind)))) throw new Error('bad-request');
         // لعبة جديدة والطاولة فيها أحد بالنسخة القديمة (لاعب أو متفرج): ما تعرفها، فلازم يحدّث أول
         if (!STAGING && NEW_KINDS.includes(kind)
-          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u))) {
+          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u, minGen(kind)))) {
           throw new Error('فيه أحد في الطاولة يحتاج يحدّث التطبيق عشان هاللعبة');
         }
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
