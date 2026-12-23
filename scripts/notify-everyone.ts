@@ -7,12 +7,30 @@ const PROJECT = parseServiceAccount(sa).project_id;
 const DRY = process.env.DRY === '1';
 const base = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 
-const MSGS = {
-  ar: { title: '🎉 مجلسك نزل رسمياً!', body: 'صار في App Store وGoogle Play 💛\nحمّله من المتجر وشاركه مع أخوياك عشان تلعبون سوا 🃏' },
-  en: { title: '🎉 Majlisk is officially out!', body: 'Now on the App Store and Google Play 💛\nGet it from the store and share it with your friends to play together 🃏' },
-  fr: { title: '🎉 Majlisk est officiellement disponible !', body: 'Sur l’App Store et Google Play 💛\nTéléchargez-le et partagez-le avec vos amis pour jouer ensemble 🃏' },
+type Msg = { title: string; body: string };
+const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
+  games: {
+    msgs: {
+      ar: { title: '🎉 ألعاب جديدة في مجلسك!', body: 'شطرنج، لونو، ٩٩، فاركل، وسكوبا، ومعها البطولات 🏆\nحدّث الآن من المتجر واستمتع مع أخوياك' },
+      en: { title: '🎉 New games in Majlisk!', body: 'Chess, Lono, 99, Farkle and Scopa, plus tournaments 🏆\nUpdate now from the store and enjoy them with your friends' },
+      fr: { title: '🎉 Nouveaux jeux dans Majlisk !', body: 'Échecs, Lono, 99, Farkle et Scopa, et des tournois 🏆\nMettez à jour depuis le store et amusez-vous avec vos amis' },
+    },
+    announce: '🎉 ألعاب جديدة في مجلسك!\nشطرنج، لونو، ٩٩، فاركل، وسكوبا، ومعها البطولات 🏆\nحدّث الآن من المتجر واستمتع مع أخوياك',
+  },
+  beta: {
+    msgs: {
+      ar: { title: '💛 شكراً لكل من جرّب مجلسك معنا', body: 'النسخة التجريبية تنقفل خلال يومين. حمّل النسخة الرسمية من آبل ستور أو جوجل بلاي وكمّل بنفس حسابك وعملاتك. وإذا نسختك من المتجر فأنت جاهز 👌' },
+      en: { title: '💛 Thank you for testing Majlisk with us', body: 'The test version closes within two days. Get the official version from the App Store or Google Play and carry on with the same account and coins. Already on the store version? You are all set 👌' },
+      fr: { title: '💛 Merci d’avoir testé Majlisk avec nous', body: 'La version de test ferme dans deux jours. Téléchargez la version officielle sur l’App Store ou Google Play et continuez avec le même compte et les mêmes pièces. Déjà sur la version du store ? Rien à faire 👌' },
+    },
+    announce: '💛 شكراً لكل من جرّب مجلسك معنا\nالنسخة التجريبية تنقفل خلال يومين.\nحمّل النسخة الرسمية من آبل ستور أو جوجل بلاي، وكمّل بنفس حسابك وعملاتك.\nوإذا نسختك من المتجر فأنت جاهز 👌\nولا تفوتك الألعاب الجديدة: شطرنج، لونو، ٩٩، فاركل، وسكوبا 🎉',
+  },
 };
-const ANNOUNCE = '🎉 مجلسك نزل رسمياً!\nصار في App Store وGoogle Play 💛\nحمّله من المتجر وشاركه مع أخوياك عشان تلعبون سوا 🃏\nmajlisk.app';
+const WHICH = process.env.WHICH ?? '';
+const PICK = ALL[WHICH];
+if (!PICK) { console.log('### فشل: اختر الرسالة'); process.exit(1); }
+const MSGS = PICK.msgs;
+const ANNOUNCE = PICK.announce;
 
 async function allUsers(): Promise<string[]> {
   const out: string[] = [];
@@ -29,6 +47,7 @@ async function allUsers(): Promise<string[]> {
 
 async function main() {
   const users = await allUsers();
+  console.log(`### ${WHICH}: ${MSGS.ar.title}\n${MSGS.ar.body}`);
   console.log(`### الحسابات: ${users.length}${DRY ? ' (تجربة بدون إرسال)' : ''}`);
   if (DRY) return;
   const tok = await accessToken(sa, 'https://www.googleapis.com/auth/userinfo.email');

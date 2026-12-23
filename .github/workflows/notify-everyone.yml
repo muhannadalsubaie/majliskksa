@@ -7,6 +7,10 @@ on:
       dry:
         description: تجربة (1) تحسب بس بدون ما ترسل، أو (0) إرسال
         default: '1'
+      which:
+        description: الرسالة
+        type: choice
+        options: [games, beta]
 
 concurrency: notify-everyone
 
@@ -27,5 +31,6 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           DRY: ${{ inputs.dry }}
+          WHICH: ${{ inputs.which }}
         shell: bash -eo pipefail {0}
         run: npx -y tsx@4.19.2 scripts/notify-everyone.ts | tee -a $GITHUB_STEP_SUMMARY
