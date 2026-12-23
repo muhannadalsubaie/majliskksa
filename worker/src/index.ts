@@ -904,8 +904,6 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // البطولة العامة (المطور بس): التسجيل مفتوح للكل لين موعد يحدده، لين ٦٤ فريق، وإشعار لكل المستخدمين
       if (pathname === '/tours/create-open') {
         if (!(await isDev())) return json({ error: 'forbidden' }, 403);
-        // البطولة العامة توصل إشعار للكل: مقفلة لين ينزل التحديث
-        if (!STAGING && env.HIDE_NEW === '1') return json({ error: 'tour-spec', message: 'البطولة العامة تنفتح بعد نزول التحديث للناس' }, 400);
         const username = await usernameOf(user.uid);
         const now = Date.now();
         // فورية (hours): التسجيل يفتح الحين وينقفل بعد عدد الساعات، وبعدها تبدأ على طول وتمشي من مباراة لمباراة
@@ -941,6 +939,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           const uids = await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).listAllIds('users').catch(() => [] as string[]);
           for (const u of uids) {
             if (u === user.uid) continue;
+            // اللي ما حدّث ما عنده صفحة البطولات: ما يوصله الإشعار
+            if (!STAGING && env.HIDE_NEW === '1' && (await hub(u).appGen().catch(() => 0)) < 2) continue;
             await pushTo(env, u, 'بطولة جديدة 🏆', text, 'tourOpen').catch(() => {});
           }
         })();
