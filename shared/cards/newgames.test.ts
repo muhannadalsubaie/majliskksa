@@ -232,3 +232,12 @@ d2('لونو: ترتيب اليد', () => {
     e2(sortLonoHand(h.map((x) => ({ ...x }))).map((x) => x.id)).toEqual([2, 6, 5, 4, 1, 3]);
   });
 });
+
+d2('سكوبا: قراءة الأرض', () => {
+  i2('أسماء الأوراق بس، بدون قيمتها ولا المجموع', () => {
+    for (const spanish of [false, true]) for (let seed = 1; seed <= 20; seed++) {
+      const ui = scopaEngine.ui(newScopa(seededRng(seed), [0, 1], { spanish }), 0, ['أ', 'ب', '', '']);
+      for (const t of [ui.board!.read!, ui.reads.left]) e2(t).not.toMatch(/\(|المجموع/);
+    }
+  });
+});

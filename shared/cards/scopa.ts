@@ -250,7 +250,6 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
   const mine = me >= 0 ? sortHand(s.hands[me] ?? []) : [];
   const mustTake = false;
   const n = sides(s);
-  const groundSum = s.ground.reduce((a, c) => a + scopaValue(c), 0);
   const buttons: CardsUi['buttons'] = [];
   if (myTurn && s.phase === 'choose' && s.choose) {
     s.choose.options.forEach((o, i) => buttons.push({ id: `cap:${i}`, label: o.map((k) => cardName(s.ground[k])).join(' + '), primary: true }));
@@ -267,7 +266,8 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
   const lastText = s.last ? `${names[s.last.seat]} ${s.last.text}` : 'ما فيه شي بعد';
   const deal = s.lastDeal;
   const dealText = deal ? deal.lines.map((l) => { const [a, k] = l.split(':'); return `${a} ${sideName(s, Number(k), names)}`; }).join('، ') : '';
-  const groundText = s.ground.length ? s.ground.map((c) => `${cardName(c)} (${scopaValue(c)})`).join('، ') : 'الأرض فاضية';
+  // أسماء الأوراق بس (بدون قيمتها ولا مجموع الأرض)
+  const groundText = s.ground.length ? s.ground.map(cardName).join('، ') : 'الأرض فاضية';
   return {
     game: 'scopa',
     myTurn,
@@ -284,7 +284,7 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
       stock: { count: s.deck.length, can: false, text: `الدك ${s.deck.length} ورقة` },
       taken: [...Array(n).keys()].map((k) => ({ name: sideName(s, k, names), count: s.taken[k]?.length ?? 0, scopas: s.scopas[k] ?? 0, text: sideText(k) })),
       lastCap: s.last?.cards && s.last.text.startsWith('أكل') ? { seat: s.last.seat, scopa: !!s.last.scopa, cards: s.last.cards.map(face), key: `${s.deal}-${s.deck.length}-${s.seats.reduce((a, x) => a + s.hands[x].length, 0)}-${s.last.cards.map((c) => c.id).join('.')}` } : undefined,
-      read: `${groundText}${s.spanish && s.ground.length ? `، المجموع ${groundSum}` : ''}`,
+      read: groundText,
     },
     hand: mine.map((c) => {
       // الورقة باسمها بس (بدون شرح وش تاكل)
@@ -296,7 +296,7 @@ function ui(s: ScopaState, mySeat: number | null, names: string[]): CardsUi {
     reads: {
       up: turnText,
       down: `${[...Array(n).keys()].map((k) => `${sideName(s, k, names)} ${s.scores[k]}، ${sideText(k)}`).join('. ')}`,
-      left: `${groundText}${s.spanish && s.ground.length ? `، المجموع ${groundSum}` : ''}`,
+      left: groundText,
       right: `${s.phase === 'dealOver' || s.phase === 'over' ? `حساب الصكة: ${dealText || 'ما أحد أخذ شي'}` : lastText}. باقي في الدك ${s.deck.length}`,
     },
   };
