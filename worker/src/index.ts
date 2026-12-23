@@ -489,6 +489,12 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!username) return json({ error: 'no-username' }, 400);
       if (!newApp && (await room.isNewTable().catch(() => false))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.requestJoin({ uid: user.uid, username });
+      if ('error' in r && r.notice) {
+        // بعد الرد بلحظة، عشان ينقرأ بعد رسالة التطبيق العامة وما تقطعه
+        const text = r.notice;
+        const tell = new Promise((ok) => setTimeout(ok, 700)).then(() => hub(user.uid).sendEvent({ type: 'record', text })).catch(() => {});
+        if (ctx) ctx.waitUntil(tell); else void tell;
+      }
       return 'error' in r ? json(r, 400) : json(r);
     }
 
@@ -1054,7 +1060,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
-        return { ...f, online, ...(t && (newApp || !t.isNew) ? { tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
+        return { ...f, online, ...(t && (newApp || !t.isNew) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
       }));
       return json({ ...state, friends });
     }
@@ -1069,7 +1075,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (i >= 300) return base;
         const tableId = await hub(p.uid).currentTable().catch(() => null);
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid, user.uid).catch(() => null) : null;
-        return t && (newApp || !t.isNew) ? { ...base, tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
+        return t && (newApp || !t.isNew) ? { ...base, tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
       return json({ count: all.length, players });

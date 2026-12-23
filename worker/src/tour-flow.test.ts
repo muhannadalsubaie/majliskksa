@@ -709,7 +709,23 @@ describe('البطولة العامة (المطور)', () => {
     const roomObj = w.insts.get(wait)!;
     for (let k = 0; k < 8; k++) { vi.setSystemTime(Date.now() + 60_000); await roomObj.obj.alarm(); await w.settle(); }
     expect(w.tableData(wait)!.ownerUid).toBe(`tour:${tour.id}`);
-    expect(await roomObj.obj.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ error: 'tour-wait' });
+    expect(await roomObj.obj.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ error: 'tour-wait', notice: 'الجولة لم تبدأ، حاول بعد قليل' });
+    // اللي برا البطولة يضغط على صديقه في الغرفة: ما بدت الجولة = نفس الغرفة (تنبيه)، وبدت = طاولة المباراة الشغالة
+    expect(await roomObj.obj.friendTable(U(0), 'stranger')).not.toHaveProperty('tableId');
+    const m0 = tour.matches[0];
+    await w.runUntil(Date.now() + 80 * 3600_000, () => !!(room as any).tour?.matches[0].table);
+    const mt = (await room.get())!.matches[0].table!;
+    const mo = w.insts.get(mt)!.obj;
+    expect(await mo.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ error: 'tour-wait', notice: 'الجولة لم تبدأ، حاول بعد قليل' });
+    for (const e of [m0.a, m0.b]) { const p = tour.entrants.find((x) => x.id === e)!.uids[0]; const { ws } = await w.enter(mt, p); await w.say(mt, ws!, { type: 'tourReady' }); }
+    await w.settle();
+    expect(w.tableData(mt).tour.started).toBe(true);
+    if (!w.tableData(wait).spectators.some((m: any) => m.uid === U(0))) await w.enter(wait, U(0));
+    expect(await roomObj.obj.friendTable(U(0), 'stranger')).toMatchObject({ tableId: mt, isPrivate: true });
+    expect(await roomObj.obj.friendTable(U(0), U(1))).not.toHaveProperty('tableId');
+    expect(await mo.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ ok: true, status: 'accepted' });
+    expect((await w.enter(mt, 'stranger')).ws).not.toBeNull();
+    expect(w.tableData(mt).spectators.some((m: any) => m.uid === 'stranger')).toBe(true);
     expect(await roomObj.obj.requestJoin({ uid: U(1), username: 'لاعب' })).toEqual({ ok: true, status: 'accepted' });
     expect(w.tableData(wait)!.joinRequests).toBeUndefined();
     // الكل يطلع: تبقى يومين كاملة بدون أحد

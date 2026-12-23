@@ -481,6 +481,11 @@ export class TourRoom extends DurableObject<Env> {
     return { ok: true };
   }
 
+  /** أول مباراة شغالة الحين (اللي برا البطولة يضغط على صديقه وهو في غرفة الانتظار: يتفرج عليها) */
+  async liveTable(): Promise<string | null> {
+    return (await this.load())?.matches.find((m) => m.st === 'live' && m.table)?.table ?? null;
+  }
+
   /** وين أتفرج: الطاولة الشغالة للمباراة */
   async tableOf(matchId: string): Promise<string | null> {
     const t = await this.load();

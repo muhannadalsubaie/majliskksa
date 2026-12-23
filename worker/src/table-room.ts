@@ -140,6 +140,7 @@ const EMPTY_GRACE_MS = 180_000;
 /** غرفة انتظار البطولة وهي فاضية (الكل يلعب): تبقى لين تنتهي البطولة، وكل ساعتين نتأكد إن البطولة لسا شغالة */
 const WAIT_ROOM_GRACE_MS = 2 * 3600_000;
 /** غرفة الانتظار تستقبل: شغالة، أو في دقيقتها الأخيرة بعد نهاية البطولة */
+const ROUND_NOT_STARTED = 'الجولة لم تبدأ، حاول بعد قليل';
 const waitOpen = (t: TableData | null) => !!t?.tourWait && (!t.tourWait.closeAt || t.tourWait.closeAt > Date.now() + 2000);
 /** آخر إنسان طلع (أو قفل الشاشة) وبقيت الروبوتات: مهلة الرجوع قبل إغلاق الطاولة (٣ دقائق) */
 const BOTS_ALONE_GRACE_MS = 180_000;
@@ -463,6 +464,9 @@ export class TableRoom extends DurableObject<Env> {
     return true;
   }
 
+  private async liveMatch(tourId: string): Promise<string | null> {
+    return (await this.tourStub(tourId)?.liveTable().catch(() => null)) ?? null;
+  }
   private tourStub(id: string) {
     return this.env.TOURS?.get(this.env.TOURS.idFromString(id));
   }
@@ -762,15 +766,25 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** طلب انضمام لطاولة خاصة: يوصل للمالك تنبيه «فلان يريد الانضمام» (موافق / تجاهل) */
-  async requestJoin(user: { uid: string; username: string }): Promise<{ ok: true; status: string; minutes?: number } | { error: string }> {
+  /** notice: تنبيه يطلع للطالب فوق الشاشة (النسخ الحالية ما تعرف نص الخطأ) */
+  async requestJoin(user: { uid: string; username: string }): Promise<{ ok: true; status: string; minutes?: number } | { error: string; notice?: string }> {
     return this.serial(async () => {
       const t = await this.load();
       if (!t) return { error: 'not-found' };
       if (inTable(t, user.uid)) return { ok: true, status: 'accepted' };
       // طاولة البطولة: ما فيها طلب انضمام للمنظم، الدخول تفرج بس (والسيرفر يقرر من يتفرج)
-      if (t.tour) return { ok: true, status: 'accepted' };
+      // والجولة ما بدت: تنبيه بس
+      if (t.tour) {
+        const waiting = !t.tour.started && !t.tour.done && t.tour.wins[0] + t.tour.wins[1] === 0;
+        return waiting && !t.tour.uids.includes(user.uid) ? { error: 'tour-wait', notice: ROUND_NOT_STARTED } : { ok: true, status: 'accepted' };
+      }
       // غرفة انتظار البطولة: المشارك يدخل على طول، وغيره ما له طلب (ما يوصل لأحد شي)
-      if (t.tourWait) return t.tourWait.members.includes(user.uid) ? { ok: true, status: 'accepted' } : { error: 'tour-wait' };
+      if (t.tourWait) {
+        if (t.tourWait.members.includes(user.uid)) return { ok: true, status: 'accepted' };
+        // بدت مباراة بعد ما انجابت قائمته: القائمة تتحدث كل ثواني، والضغطة الثانية تدخله
+        const live = await this.liveMatch(t.tourWait.id);
+        return { error: 'tour-wait', notice: live ? 'الجولة بدأت، اضغط مرة ثانية للمشاهدة' : ROUND_NOT_STARTED };
+      }
       if (!t.isPrivate || user.uid === t.ownerUid || isJoinApproved(t, user.uid)) return { ok: true, status: 'accepted' };
       if (t.banned?.includes(user.uid)) return { error: 'banned' };
       const prev = t.joinRequests?.[user.uid];
@@ -841,12 +855,14 @@ export class TableRoom extends DurableObject<Env> {
   /** طاولة لعبة جديدة أو بطولة: النسخة القديمة من التطبيق ما تعرف تشغّلها (دائماً، حتى بعد فتح الإخفاء) */
   async isNewTable(): Promise<boolean> { const t = await this.load(); return !!t && !STAGING && newOnly(t); }
 
-  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean } | null> {
+  /** tableId: طاولة ثانية بدل هذي (صديقه في غرفة انتظار البطولة وهو مو مشارك: يتفرج على مباراة شغالة منها) */
+  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; isNew?: boolean; tableId?: string } | null> {
     const t = await this.load();
     if (!t || !(seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid))) return null;
     // الطاولة الثابتة مخفية: ما نكشف إنه فيها إلا لصاحبها واللي يقدرون يشوفونها
     if (t.pinned && viewer && viewer !== t.pinned.owner && !(t.pinned.viewers ?? []).includes(viewer) && !inTable(t, viewer)) return null;
-    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { isNew: true } : {}) };
+    const live = t.tourWait && viewer && !t.tourWait.members.includes(viewer) ? await this.liveMatch(t.tourWait.id) : null;
+    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { isNew: true } : {}), ...(live ? { tableId: live } : {}) };
   }
 
   /** اسم لعبة الطاولة (لنص إشعار الدعوة) */
