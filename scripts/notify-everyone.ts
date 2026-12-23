@@ -27,11 +27,11 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
   },
   pool: {
     msgs: {
-      ar: { title: '🎱 البلياردو قريباً في مجلسك!', body: 'جهّز عصاك وتحدّى أخوياك على الطاولة 🔥\nانتظروها في تطبيق مجلسك' },
-      en: { title: '🎱 Billiards is coming soon to Majlisk!', body: 'Get your cue ready and challenge your friends at the table 🔥\nStay tuned in the Majlisk app' },
-      fr: { title: '🎱 Le billard arrive bientôt dans Majlisk !', body: 'Préparez votre queue et défiez vos amis à la table 🔥\nÀ très vite dans l’application Majlisk' },
+      ar: { title: '🔥 الطاولة انفرشت… والكور ترتّبت 🎱', body: 'باقي بس تمسك عصاك وتكسر!\nالبلياردو قريباً في مجلسك، لا يسبقونك أخوياك 👀' },
+      en: { title: '🔥 The table is set… and the balls are racked 🎱', body: 'All that is left is to grab your cue and break!\nBilliards is coming soon to Majlisk. Don’t let your friends beat you to it 👀' },
+      fr: { title: '🔥 La table est prête… et les billes sont en place 🎱', body: 'Il ne reste plus qu’à prendre votre queue et casser !\nLe billard arrive bientôt dans Majlisk. Ne laissez pas vos amis vous devancer 👀' },
     },
-    announce: '🎱 البلياردو قريباً في مجلسك!\nجهّز عصاك وتحدّى أخوياك على الطاولة 🔥\nانتظروها في تطبيق مجلسك',
+    announce: '🔥 الطاولة انفرشت… والكور ترتّبت 🎱\nباقي بس تمسك عصاك وتكسر!\nالبلياردو قريباً في مجلسك، لا يسبقونك أخوياك 👀',
   },
 };
 const WHICH = process.env.WHICH ?? '';
