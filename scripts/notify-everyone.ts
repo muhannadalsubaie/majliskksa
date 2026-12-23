@@ -19,11 +19,11 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
   },
   beta: {
     msgs: {
-      ar: { title: '💛 شكراً لكل من جرّب مجلسك معنا', body: 'النسخة التجريبية تنقفل خلال يومين. حمّل الرسمية من آبل ستور أو جوجل بلاي وكمّل بنفس حسابك وعملاتك، وإذا نسختك من المتجر فأنت جاهز 👌\nوتابعونا على إنستغرام ومنصة إكس وتليجرام: @playmajlisak' },
-      en: { title: '💛 Thank you for testing Majlisk with us', body: 'The test version closes within two days. Get the official version from the App Store or Google Play and carry on with the same account and coins. Already on the store version? You are all set 👌\nFollow us on Instagram, X and Telegram: @playmajlisak' },
-      fr: { title: '💛 Merci d’avoir testé Majlisk avec nous', body: 'La version de test ferme dans deux jours. Téléchargez la version officielle sur l’App Store ou Google Play et continuez avec le même compte et les mêmes pièces. Déjà sur la version du store ? Rien à faire 👌\nSuivez-nous sur Instagram, X et Telegram : @playmajlisak' },
+      ar: { title: '💛 شكراً لكل من جرّب مجلسك معنا', body: 'النسخة التجريبية تنقفل قريباً. حمّل الرسمية من آبل ستور أو جوجل بلاي وكمّل بنفس حسابك وعملاتك، وإذا نسختك من المتجر فأنت جاهز 👌\nوتابعونا على إنستغرام ومنصة إكس وتليجرام: @playmajlisak' },
+      en: { title: '💛 Thank you for testing Majlisk with us', body: 'The test version is closing soon. Get the official version from the App Store or Google Play and carry on with the same account and coins. Already on the store version? You are all set 👌\nFollow us on Instagram, X and Telegram: @playmajlisak' },
+      fr: { title: '💛 Merci d’avoir testé Majlisk avec nous', body: 'La version de test ferme bientôt. Téléchargez la version officielle sur l’App Store ou Google Play et continuez avec le même compte et les mêmes pièces. Déjà sur la version du store ? Rien à faire 👌\nSuivez-nous sur Instagram, X et Telegram : @playmajlisak' },
     },
-    announce: '💛 شكراً لكل من جرّب مجلسك معنا\nالنسخة التجريبية تنقفل خلال يومين.\nحمّل النسخة الرسمية من آبل ستور أو جوجل بلاي، وكمّل بنفس حسابك وعملاتك.\nوإذا نسختك من المتجر فأنت جاهز 👌\n\nولا تفوتك الألعاب الجديدة: شطرنج، لونو، ٩٩، فاركل، وسكوبا 🎉\n\n📲 تابعونا عشان يصلكم الجديد\nإنستغرام ومنصة إكس وتليجرام:\n@playmajlisak',
+    announce: '💛 شكراً لكل من جرّب مجلسك معنا\nالنسخة التجريبية تنقفل قريباً.\nحمّل النسخة الرسمية من آبل ستور أو جوجل بلاي، وكمّل بنفس حسابك وعملاتك.\nوإذا نسختك من المتجر فأنت جاهز 👌\n\nولا تفوتك الألعاب الجديدة: شطرنج، لونو، ٩٩، فاركل، وسكوبا 🎉\n\n📲 تابعونا عشان يصلكم الجديد\nإنستغرام ومنصة إكس وتليجرام:\n@playmajlisak',
   },
 };
 const WHICH = process.env.WHICH ?? '';
