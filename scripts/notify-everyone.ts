@@ -25,6 +25,14 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
     },
     announce: '💛 شكراً لكل من جرّب مجلسك معنا\nالنسخة التجريبية تنقفل قريباً.\nحمّل النسخة الرسمية من آبل ستور أو جوجل بلاي، وكمّل بنفس حسابك وعملاتك.\nوإذا نسختك من المتجر فأنت جاهز 👌\n\nولا تفوتك الألعاب الجديدة: شطرنج، لونو، ٩٩، فاركل، وسكوبا 🎉\n\n📲 تابعونا عشان يصلكم الجديد\nإنستغرام ومنصة إكس وتليجرام:\n@playmajlisak',
   },
+  pool: {
+    msgs: {
+      ar: { title: '🎱 البلياردو قريباً في مجلسك!', body: 'جهّز عصاك وتحدّى أخوياك على الطاولة 🔥\nانتظروها في تطبيق مجلسك' },
+      en: { title: '🎱 Billiards is coming soon to Majlisk!', body: 'Get your cue ready and challenge your friends at the table 🔥\nStay tuned in the Majlisk app' },
+      fr: { title: '🎱 Le billard arrive bientôt dans Majlisk !', body: 'Préparez votre queue et défiez vos amis à la table 🔥\nÀ très vite dans l’application Majlisk' },
+    },
+    announce: '🎱 البلياردو قريباً في مجلسك!\nجهّز عصاك وتحدّى أخوياك على الطاولة 🔥\nانتظروها في تطبيق مجلسك',
+  },
 };
 const WHICH = process.env.WHICH ?? '';
 const PICK = ALL[WHICH];
