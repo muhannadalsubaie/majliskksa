@@ -27,5 +27,5 @@ for (const e of evs) {
 console.log(`### events ${evs.length}`);
 for (const [k, v] of Object.entries(n).sort()) {
   const a = (ms[k] ?? []).sort((x, y) => x - y);
-  console.log(`### ${v} × ${k}${a.length ? ` (median ${a[a.length >> 1]}ms, max ${a.at(-1)}ms)` : ''}`);
+  console.log(`### ${v} × ${k}${a.length ? ` (median ${a[a.length >> 1]}ms, max ${a.at(-1)}ms${a.at(-1) > 2000 ? `, slow: ${a.filter((x) => x > 2000).join(' ')}` : ''})` : ''}`);
 }
