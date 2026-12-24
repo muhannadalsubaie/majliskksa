@@ -83,6 +83,36 @@ export default {
   },
 };
 
+/** حذف حساب نهائياً: الملف، اسم المستخدم، الأصدقاء، وحساب الدخول. false = تعذّر حذف حساب الدخول */
+async function deleteAccount(env: Env, db: Firestore, uid: string): Promise<boolean> {
+  const hub = (u: string) => env.HUBS.get(env.HUBS.idFromName(u));
+  const profile = await db.get('users', uid);
+  const username = String(profile?.username ?? '');
+  // طلبات الصداقة اللي أرسلها تنشال من عند أصحابها، وتذاكر الدعم تنحذف (قبل ما ينمسح مركزه)
+  const sent = await hub(uid).sentRequests().catch(() => [] as string[]);
+  await Promise.all(sent.map((u) => hub(u).removeRequest(uid).catch(() => {})));
+  await env.HUBS.get(env.HUBS.idFromName('__support__')).supportDeleteByUid(uid).catch(() => {});
+  // بيانات جهازه تنحذف معه (العقوبة السارية فيها أجهزته وتبقى لين تخلص)
+  await env.PRESENCE.get(env.PRESENCE.idFromName('global')).seenForget(uid).catch(() => {});
+  const friends = await hub(uid).wipe();
+  await Promise.all(friends.map((f) => hub(f).removeFriend(uid).catch(() => {})));
+  // حساب الدخول أول: لو فشل حذفه يبقى ملفه واسمه محجوز له (كان الاسم ينفك وحسابه باقي، فياخذه غيره)
+  try {
+    await deleteAuthUser(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT, uid);
+  } catch (e) {
+    console.error('delete auth user', e);
+    return false;
+  }
+  await db.remove('users', uid);
+  // اسم المستخدم يتحرر آخر شي، بعد ما انحذف الحساب فعلاً
+  if (username) {
+    const key = usernameKey(username);
+    const entry = await db.get('usernames', key);
+    if (entry?.uid === uid) await db.remove('usernames', key);
+  }
+  return true;
+}
+
 async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(request.url);
@@ -318,6 +348,22 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (!entry?.uid) return json({ error: 'not-found' }, 404);
       const hub = env.HUBS.get(env.HUBS.idFromName(String(entry.uid)));
       return json(b.reset ? await hub.adminResetTransient() : await hub.adminInspect());
+    }
+    // حذف حساب بطلب صاحبه لو ما يقدر يفتح التطبيق (من GitHub Actions بحساب الخدمة). لازم الاسم وبداية رقم الحساب يتطابقون
+    if (pathname === '/admin/delete-account' && request.method === 'POST') {
+      const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+      const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
+      const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
+      if (STAGING || !info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
+      const b = (await request.json().catch(() => ({}))) as { username?: string; uidStart?: string; confirm?: boolean };
+      const name = String(b.username ?? '').trim(), start = String(b.uidStart ?? '');
+      if (!name || start.length < 4) return json({ error: 'bad-request' }, 400);
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      const uid = String((await db.get('usernames', usernameKey(name)))?.uid ?? '');
+      const profile = uid ? await db.get('users', uid) : null;
+      if (!uid || !uid.startsWith(start) || usernameKey(String(profile?.username ?? '')) !== usernameKey(name)) return json({ error: 'no-match' }, 404);
+      if (b.confirm !== true) return json({ ok: true, found: true, username: String(profile?.username) });
+      return (await deleteAccount(env, db, uid)) ? json({ ok: true, deleted: true }) : json({ error: 'auth-delete-failed' }, 500);
     }
     // إشعار لمجموعة مستخدمين (من GitHub Actions بحساب الخدمة): كل واحد بلغته، ويوصله حتى لو التطبيق مقفل.
     // announce = إعلان داخل التطبيق كمان (للي فاتحين التطبيق الحين واللي يفتحونه بعدين)
@@ -1547,31 +1593,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (pathname === '/me/delete' && request.method === 'POST') {
       if (devAuth) return json({ ok: true });
       const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-      const profile = await db.get('users', user.uid);
-      const username = String(profile?.username ?? '');
-      // طلبات الصداقة اللي أرسلها تنشال من عند أصحابها، وتذاكر الدعم تنحذف (قبل ما ينمسح مركزه)
-      const sent = await hub(user.uid).sentRequests().catch(() => [] as string[]);
-      await Promise.all(sent.map((u) => hub(u).removeRequest(user.uid).catch(() => {})));
-      await support().supportDeleteByUid(user.uid).catch(() => {});
-      // بيانات جهازه تنحذف معه (العقوبة السارية فيها أجهزته وتبقى لين تخلص)
-      await env.PRESENCE.get(env.PRESENCE.idFromName('global')).seenForget(user.uid).catch(() => {});
-      const friends = await hub(user.uid).wipe();
-      await Promise.all(friends.map((f) => hub(f).removeFriend(user.uid).catch(() => {})));
-      // حساب الدخول أول: لو فشل حذفه يبقى ملفه واسمه محجوز له (كان الاسم ينفك وحسابه باقي، فياخذه غيره)
-      try {
-        await deleteAuthUser(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT, user.uid);
-      } catch (e) {
-        console.error('delete auth user', e);
-        return json({ error: 'auth-delete-failed' }, 500);
-      }
-      await db.remove('users', user.uid);
-      // اسم المستخدم يتحرر آخر شي، بعد ما انحذف الحساب فعلاً
-      if (username) {
-        const key = usernameKey(username);
-        const entry = await db.get('usernames', key);
-        if (entry?.uid === user.uid) await db.remove('usernames', key);
-      }
-      return json({ ok: true });
+      return (await deleteAccount(env, db, user.uid)) ? json({ ok: true }) : json({ error: 'auth-delete-failed' }, 500);
     }
 
     // قبول/رفض دعوة طاولة

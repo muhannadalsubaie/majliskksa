@@ -1,0 +1,37 @@
+# حذف حساب بطلب صاحبه: Actions ← Delete account ← Run workflow
+name: Delete account
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: اسم المستخدم
+        required: true
+      uid_start:
+        description: أول ٤ حروف من رقم الحساب
+        required: true
+      confirm:
+        description: (1) يحذف نهائياً، (0) يتأكد بس
+        default: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix worker
+      - name: Delete
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NAME: ${{ inputs.username }}
+          UID_START: ${{ inputs.uid_start }}
+          CONFIRM: ${{ inputs.confirm }}
+        shell: bash -eo pipefail {0}
+        run: npx -y tsx@4.19.2 scripts/delete-account.ts | tee -a $GITHUB_STEP_SUMMARY
