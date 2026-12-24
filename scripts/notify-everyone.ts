@@ -33,6 +33,14 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
     },
     announce: '🔥 الطاولة انفرشت… والكور ترتّبت 🎱\nباقي بس تمسك عصاك وتكسر!\nالبلياردو قريباً في مجلسك، لا يسبقونك أخوياك 👀',
   },
+  count: {
+    msgs: {
+      ar: { title: '😏 مين في أخوياك يقول ما أحد يغلبه؟', body: 'خله يجهّز أعذاره من الحين.\nبدأ العد التنازلي للبلياردو في مجلسك 🎱⏳' },
+      en: { title: '😏 Which of your friends says nobody can beat them?', body: 'Tell them to get their excuses ready now.\nThe countdown to billiards in Majlisk has begun 🎱⏳' },
+      fr: { title: '😏 Lequel de vos amis se dit imbattable ?', body: 'Qu’il prépare déjà ses excuses.\nLe compte à rebours du billard dans Majlisk a commencé 🎱⏳' },
+    },
+    announce: '😏 مين في أخوياك يقول ما أحد يغلبه؟\nخله يجهّز أعذاره من الحين…\n\n⏳ بدأ العد التنازلي للبلياردو في مجلسك 🎱\nواحد ضد واحد، والطاولة هي اللي تحكم 🔥\n\nتابعونا عشان ما تفوتك الكسرة الأولى:\nإنستغرام ومنصة إكس وتليجرام\n@playmajlisak',
+  },
 };
 const WHICH = process.env.WHICH ?? '';
 const PICK = ALL[WHICH];
