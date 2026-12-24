@@ -1,0 +1,31 @@
+# مراقبة طلبات الصوت الحية (قراءة فقط): أعداد وأنواع الأخطاء والمدد بس، بلا أي بيانات لاعبين
+name: Voice live
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        required: false
+        default: '60'
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Watch
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SECS: ${{ inputs.seconds }}
+        run: |
+          npm i --no-save --no-audit --no-fund wrangler@4 >/dev/null 2>&1
+          timeout "$SECS" npx wrangler tail majlisk-api --format json > /tmp/t.json 2>/tmp/e.txt || true
+          node scripts/voice-live.mjs /tmp/t.json
+          test -s /tmp/t.json || sed 's/[0-9a-f]\{32\}/***/g' /tmp/e.txt | tail -5
