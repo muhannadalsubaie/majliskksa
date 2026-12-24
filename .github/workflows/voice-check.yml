@@ -22,6 +22,18 @@ jobs:
           curl -s -w "\nHTTP %{http_code}\n" -X POST -H "Authorization: Bearer $SECRET" "https://rtc.live.cloudflare.com/v1/apps/$APP/sessions/new"
           echo "--- POST sessions/new (empty json)"
           curl -s -w "\nHTTP %{http_code}\n" -X POST -H "Authorization: Bearer $SECRET" -H "Content-Type: application/json" --data '{}' "https://rtc.live.cloudflare.com/v1/apps/$APP/sessions/new"
+      - name: Timing (new session, and closing tracks of a session that is not connected)
+        env:
+          SECRET: ${{ secrets.REALTIME_APP_SECRET }}
+        run: |
+          APP=$(grep -o '"REALTIME_APP_ID": *"[^"]*"' worker/wrangler.jsonc | sed 's/.*"\([0-9a-f]*\)"$/\1/' | head -1)
+          B="https://rtc.live.cloudflare.com/v1/apps/$APP/sessions"
+          for i in 1 2 3 4 5; do
+            S=$(curl -s -m 20 -w '\n%{http_code} %{time_total}' -X POST -H "Authorization: Bearer $SECRET" "$B/new")
+            echo "### new: $(echo "$S" | tail -1)s"
+            ID=$(echo "$S" | grep -o '"sessionId":"[^"]*"' | cut -d'"' -f4)
+            echo "### close: $(curl -s -m 20 -w ' %{http_code} %{time_total}' -X PUT -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' --data '{"tracks":[{"mid":"1"}],"force":true}' "$B/$ID/tracks/close" | tr '\n' ' ' | cut -c1-260)s"
+          done
       - name: Last voice error recorded by the server
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
