@@ -1,0 +1,24 @@
+# تجربة معزولة لخدمة الصوت: جلسات تجريبية فقط (ما تلمس الطاولات ولا اللاعبين)
+name: Voice repro
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          SECRET: ${{ secrets.REALTIME_APP_SECRET }}
+        run: |
+          mkdir -p /tmp/v && cp scripts/voice-repro.mjs /tmp/v/ && export APP=$(grep -o '"REALTIME_APP_ID": *"[^"]*"' worker/wrangler.jsonc | sed 's/.*"\([0-9a-f]*\)"$/\1/' | head -1)
+          cd /tmp/v && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core >/dev/null 2>&1
+          timeout 200 node voice-repro.mjs
