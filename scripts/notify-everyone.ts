@@ -53,7 +53,7 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
 const WHICH = process.env.WHICH ?? '';
 // «-ad» في آخر الاسم: يبدّل الإعلان داخل التطبيق بس، بدون إشعارات للجوالات
 const AD_ONLY = WHICH.endsWith('-ad');
-const PICK = ALL[WHICH.replace(/-ad$/, '')];
+const PICK = ALL[WHICH.replace(/-(ad|drop)$/, '')];
 if (!PICK) { console.log('### فشل: اختر الرسالة'); process.exit(1); }
 const MSGS = PICK.msgs;
 const ANNOUNCE = PICK.announce;
@@ -72,6 +72,16 @@ async function allUsers(): Promise<string[]> {
 }
 
 async function main() {
+  // حذف إعلان من صفحة التنبيهات بس (الإعلان اللي كان فيه هالسطر)
+  if (WHICH === 'live-drop') {
+    const tok = await accessToken(sa, 'https://www.googleapis.com/auth/userinfo.email');
+    const res = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/push-batch', {
+      method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ dropNote: 'ما لقيت التحديث؟ انتظر شوي' }),
+    });
+    console.log(`### حذف التنبيه: ${res.status} ${(await res.text()).slice(0, 100)}`);
+    if (!res.ok) process.exit(1);
+    return;
+  }
   const users = await allUsers();
   console.log(`### ${WHICH}: ${MSGS.ar.title}\n${MSGS.ar.body}`);
   console.log(`### داخل التطبيق:\n${ANNOUNCE}`);

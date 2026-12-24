@@ -10,7 +10,7 @@ on:
       which:
         description: الرسالة
         type: choice
-        options: [games, beta, pool, count, live, live-ad]
+        options: [games, beta, pool, count, live, live-ad, live-drop]
 
 concurrency: notify-everyone-${{ inputs.which }}
 

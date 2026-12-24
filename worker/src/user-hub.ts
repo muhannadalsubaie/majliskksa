@@ -471,6 +471,13 @@ export class UserHub extends DurableObject<Env> {
     await this.sendEvent({ type: 'note', note });
     return note;
   }
+  /** يحذف إعلانات المطور اللي فيها هالنص (إعلان انرسل بنص غلط). يرجع كم واحد انحذف */
+  async dropDevNotes(text: string): Promise<number> {
+    const all = await this.notesNow();
+    const keep = all.filter((n) => !(n.kind === 'dev' && n.text.includes(text)));
+    if (keep.length !== all.length) await this.ctx.storage.put('notes', keep);
+    return all.length - keep.length;
+  }
   /** آخر مرة فتح صفحة التنبيهات (اللي بعدها جديد) */
   async notesSeen(): Promise<number> { return (await this.ctx.storage.get<number>('notesSeen')) ?? 0; }
   async markNotesSeen(at: number): Promise<void> { await this.ctx.storage.put('notesSeen', at); }

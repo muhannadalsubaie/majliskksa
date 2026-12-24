@@ -326,7 +326,11 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const info = token ? (await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json().catch(() => ({}))) as { email?: string } : {};
       const sa = (() => { try { return parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT ?? ''); } catch { return { client_email: '' }; } })();
       if (!info.email || info.email !== sa.client_email) return json({ error: 'forbidden' }, 403);
-      const b = (await request.json().catch(() => ({}))) as { uids?: unknown; msgs?: Record<string, { title?: string; body?: string }>; type?: string; announce?: string };
+      const b = (await request.json().catch(() => ({}))) as { uids?: unknown; msgs?: Record<string, { title?: string; body?: string }>; type?: string; announce?: string; dropNote?: string };
+      // حذف إعلان قديم من صفحة التنبيهات (بجزء من نصه)
+      if (typeof b.dropNote === 'string' && b.dropNote.trim().length >= 10) {
+        return json({ ok: true, dropped: await env.HUBS.get(env.HUBS.idFromName('__public__')).dropDevNotes(b.dropNote.trim()) });
+      }
       if (typeof b.announce === 'string' && b.announce.trim()) {
         const a = { id: Date.now(), text: b.announce.trim().slice(0, 1000) };
         await env.HUBS.get(env.HUBS.idFromName('__announce__')).setAnnounce(a);
