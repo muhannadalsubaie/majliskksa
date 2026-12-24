@@ -676,10 +676,11 @@ export class TableRoom extends DurableObject<Env> {
     }, 'createQuick');
   }
 
-  /** wait: ينتظر لاعبين، play: فيه روبوت ينفع أحد يدخل مكانه، busy: ما فيها مكان الحين، null: ما عادت موجودة */
-  async quickState(): Promise<'wait' | 'play' | 'busy' | null> {
+  /** mine: جالس فيها أصلاً (يرجع لها بدون عملة)، wait: ينتظر لاعبين، play: فيه روبوت ينفع أحد يدخل مكانه، busy: ما فيها مكان الحين، null: ما عادت موجودة */
+  async quickState(uid: string): Promise<'mine' | 'wait' | 'play' | 'busy' | null> {
     const t = await this.load();
     if (!t?.quick) return null;
+    if (seatOf(t, uid) !== null) return 'mine';
     return !quickOpen(t, Date.now()) ? 'busy' : t.quick.phase === 'wait' ? 'wait' : 'play';
   }
 

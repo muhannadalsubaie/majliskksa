@@ -410,6 +410,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         // ألعاب الخادم التجريبي (تطلع بس لما يكون التطبيق متصل فيه)
         // والألعاب الجديدة في الخادم العام: للنسخة الجديدة من التطبيق بس
         stagingGames: STAGING ? STAGING_KINDS : NEW_KINDS.filter((k) => gen >= minGen(k)),
+        quick: STAGING || gen >= QUICK_GEN,
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
@@ -480,7 +481,10 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       let charged = false;
       if (!devAuth) { try { charged = await db.charge(user.uid, COINS.quickPlay); } catch { return json({ error: 'not-enough-coins' }, 402); } }
       try {
-        const id = await env.PRESENCE.get(env.PRESENCE.idFromName('quick')).quickMatch({ uid: user.uid, username }, kind);
+        const { id, back } = await env.PRESENCE.get(env.PRESENCE.idFromName('quick')).quickMatch({ uid: user.uid, username }, kind);
+        // جالس فيها أصلاً ورجع لها: العملة ترجع له
+        if (back && charged) await db.adjustCoins(user.uid, COINS.quickPlay).catch(() => {});
+        charged = false;
         await hub(user.uid).setTable(id);
         return json({ id });
       } catch (e) {

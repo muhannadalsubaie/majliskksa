@@ -310,19 +310,21 @@ export class Presence extends DurableObject<Env> {
   private quickLine: Promise<unknown> = Promise.resolve();
 
   /** واحد واحد: اثنين يضغطون بنفس اللحظة يجلسون في طاولة وحدة. يرجع رقم الطاولة */
-  quickMatch(user: { uid: string; username: string }, kind: GameKind): Promise<string> {
+  quickMatch(user: { uid: string; username: string }, kind: GameKind): Promise<{ id: string; back?: boolean }> {
     const run = this.quickLine.then(() => this.quickMatchInner(user, kind));
     this.quickLine = run.catch(() => {});
     return run;
   }
 
-  private async quickMatchInner(user: { uid: string; username: string }, kind: GameKind): Promise<string> {
+  private async quickMatchInner(user: { uid: string; username: string }, kind: GameKind): Promise<{ id: string; back?: boolean }> {
     const key = `quick:${kind}`;
     const ids = (await this.ctx.storage.get<string[]>(key)) ?? [];
     const keep: string[] = [];
     let found: string | null = null;
     // أول شي طاولة تنتظر لاعبين، وبعدها طاولة فيها روبوت أول اللعبة
-    const states = await Promise.all(ids.map(async (id) => ({ id, st: await this.env.TABLES.get(this.env.TABLES.idFromString(id)).quickState().catch(() => null) })));
+    const states = await Promise.all(ids.map(async (id) => ({ id, st: await this.env.TABLES.get(this.env.TABLES.idFromString(id)).quickState(user.uid).catch(() => null) })));
+    const mine = states.find((s) => s.st === 'mine');
+    if (mine) return { id: mine.id, back: true };
     for (const want of ['wait', 'play'] as const) {
       for (const { id, st } of states) {
         if (!st || found) continue;
@@ -340,6 +342,6 @@ export class Presence extends DurableObject<Env> {
       keep.push(found);
     }
     await this.ctx.storage.put(key, keep.slice(-200));
-    return found;
+    return { id: found };
   }
 }
