@@ -24,6 +24,7 @@ export const seatNames = (t: TableData) => t.seats.map((m, i) => m?.username ?? 
 import { BOT_REPLACE_AFTER_MS, KICK_BLOCK_MS, LOBBY_LEAVE_AFTER_MS, SPECTATOR_LEAVE_AFTER_MS } from './economy';
 import { INSTANT_AWAY_MS, TOUR_AWAY_MS } from './tour';
 import type { TourTable } from './tourTable';
+import type { QuickTable } from './quick';
 /** مهلة حجز المقعد: البطولة ٤ دقايق (بعد ٢٠ ثانية الانقطاع القصير)، والعادي ٣ */
 export const awayMs = (t: { tour?: { instant?: boolean } }) => (t.tour ? (t.tour.instant ? INSTANT_AWAY_MS : TOUR_AWAY_MS) - 20_000 : BOT_REPLACE_AFTER_MS);
 
@@ -136,6 +137,8 @@ export interface TableData {
   ludoLog?: string[];
   /** طاولة مباراة بطولة: السيرفر يديرها (جاهز، الغياب، أفضل ٢ من ٣) */
   tour?: TourTable;
+  /** طاولة لعب سريع: السيرفر يديرها (العداد، الروبوتات، الإعادة) */
+  quick?: QuickTable;
   /** غرفة انتظار البطولة الفورية: بدون لعب ولا مالك، للمشاركين بس، والصوت مفتوح للكل */
   tourWait?: { id: string; name: string; members: string[]; names?: Record<string, string>; closeAt?: number };
 }
@@ -359,7 +362,8 @@ export function join(t: TableData, user: { uid: string; username: string }, invi
   if (invited) t = { ...t, invites: invites.filter((i) => i.code !== invite) };
   // المقعد المحجوز في الدعوة أولاً، ثم أول مقعد فارغ (قبل بدء اللعب فقط)
   const reserved = inv?.seat !== undefined && !hasGame(t) && t.seats[inv.seat] === null ? inv.seat : -1;
-  const free = hasGame(t) ? -1 : reserved >= 0 ? reserved : t.seats.findIndex((m) => m === null);
+  // (اللعب السريع: اللي يدخل من القائمة يتفرج، والمقاعد لزر اللعب السريع بس)
+  const free = hasGame(t) || t.quick ? -1 : reserved >= 0 ? reserved : t.seats.findIndex((m) => m === null);
   const member: Member = { uid: user.uid, username: user.username, isBot: false };
   // يدخل آخر الترتيب (اللي طلع ورجع يصير الأحدث)
   // (طاولة قديمة بدون ترتيب: نبدأه بالحاضرين الحين — المالك، ثم الجالسين، ثم المشاهدين)
