@@ -160,11 +160,13 @@ export class VoiceRoom extends DurableObject<Env> {
         try {
           const r = await rt.pull(sessionId, remote.sessionId, VOICE_TRACK);
           const track = r.tracks?.[0];
-          if (track?.errorCode && !track.mid && r.sessionDescription) {
+          if (track?.errorCode && !track.mid) {
             console.error('voice pull no-track', track.errorCode);
             const prev = this.missing.get(uid);
             const tries = prev?.s === sessionId && prev.remote === remote.sessionId ? prev.tries + 1 : 1;
-            this.missing.set(uid, { s: sessionId, remote: remote.sessionId, tries, waiting: true });
+            this.missing.set(uid, { s: sessionId, remote: remote.sessionId, tries, waiting: !!r.sessionDescription });
+            // بدون عرض (المكان جاهز من محاولة قبل): ما فيه جواب ننتظره
+            if (!r.sessionDescription && tries < NO_TRACK_TRIES) throw new Error('voice-no-track');
             return { ...r, tracks: [{ ...track, mid: NO_TRACK_MID }] };
           }
           this.missing.delete(uid);

@@ -10,7 +10,7 @@ function setup() {
   const calls: Call[] = [];
   let n = 0;
   /** متكلمين انقطع مايكهم، وجلسات تنتظر جواب، وجلسات ماتت، وإغلاق معلّق */
-  const s = { noTrack: new Set<string>(), waiting: new Set<string>(), dead: new Set<string>(), closeHangs: false };
+  const s = { noTrack: new Set<string>(), waiting: new Set<string>(), dead: new Set<string>(), spare: new Set<string>(), closeHangs: false };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     const path = String(url).split('/apps/app')[1], body = init.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ path, body });
@@ -22,8 +22,12 @@ function setup() {
     if (path.endsWith('/renegotiate')) { s.waiting.delete(sid); return res({}); }
     if (body.tracks[0].location === 'local') return res({ sessionDescription: { type: 'answer', sdp: 'x' }, tracks: [{ mid: '1' }] });
     if (s.waiting.has(sid)) { s.dead.add(sid); return res({ errorCode: 'invalid_session_description', errorDescription: 'The current signaling state is expecting a remote answer' }, 406); }
+    const none = s.noTrack.has(body.tracks[0].sessionId);
+    // المكان الفاضي من محاولة سابقة: الخدمة ما ترسل عرض ثاني
+    if (none && s.spare.has(sid)) return res({ requiresImmediateRenegotiation: false, tracks: [{ mid: '', errorCode: 'not_found_track_error' }] });
+    if (none) s.spare.add(sid);
     s.waiting.add(sid);
-    return res({ requiresImmediateRenegotiation: true, sessionDescription: { type: 'offer', sdp: 'o' }, tracks: [s.noTrack.has(body.tracks[0].sessionId) ? { mid: '', errorCode: 'not_found_track_error' } : { mid: '7' }] });
+    return res({ requiresImmediateRenegotiation: true, sessionDescription: { type: 'offer', sdp: 'o' }, tracks: [none ? { mid: '', errorCode: 'not_found_track_error' } : { mid: '7' }] });
   });
   const ctx = { storage: {
     get: async (k: string) => store.get(k),

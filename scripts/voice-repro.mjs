@@ -65,8 +65,8 @@ await step('6 speaker gone', async () => {
 });
 await step('7 the fix: answer the empty offer, then others are heard', async () => {
   const l = await join('L7');
-  for (const n of [1, 2, 3]) { const r = await pull(`pull Q ${n}`, l, q); await answer(`answer the empty offer ${n}`, 'L7', l, r.sessionDescription); }
-  const r2 = await pull('pull B after', l, b); await answer('answer B', 'L7', l, r2.sessionDescription);
+  for (const n of [1, 2, 3]) { const r = await pull(`pull Q ${n}`, l, q); if (r.sessionDescription) await answer(`answer the empty offer ${n}`, 'L7', l, r.sessionDescription); }
+  const r2 = await pull('pull B after', l, b); if (r2.sessionDescription) await answer('answer B', 'L7', l, r2.sessionDescription);
   await wait(1500); console.log('### audio', await page.evaluate(() => bytes('L7')));
 });
 await br.close();
