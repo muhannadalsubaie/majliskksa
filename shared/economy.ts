@@ -5,10 +5,6 @@ export const COINS = {
   joinTable: 1,
   inviteFriend: 1,
   addBot: 1,
-  /** تغيير اللعبة في الطاولة (النسخة اللي تعرض السعر على الزر) */
-  changeGame: 2,
-  /** اللعب السريع: الدخول، و«العب مرة ثانية» */
-  quickPlay: 1,
   watchAdReward: 2,
 } as const;
 

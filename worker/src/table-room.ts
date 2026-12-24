@@ -37,7 +37,6 @@ import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessM
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
 import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markInstantAway, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
 import { absentDeadline, strictForfeit } from '../../shared/tourTable';
-import { QUICK_CHESS_MINS, QUICK_GEN, QUICK_TURN, newQuickTable, quickAt, quickFill, quickHumans, quickOpen, quickOver, quickReady, quickSit, quickStarted, quickView, quickYes } from '../../shared/quick';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -84,9 +83,7 @@ type ClientMessage =
   /** التطبيق يفهم رسالة «voice» الخفيفة (قائمة المحادثة الصوتية بدون الطاولة كاملة) */
   | { type: 'caps'; voice?: boolean }
   /** طاولة البطولة: اللاعب جاهز (أو ألغى) */
-  | { type: 'tourReady'; on?: boolean; no?: boolean }
-  /** اللعب السريع: «ابدأ الآن مع البوتات»، أو «العب مرة ثانية» بعد نهاية اللعبة */
-  | { type: 'quickYes' };
+  | { type: 'tourReady'; on?: boolean; no?: boolean };
 
 /** طاولة البطولة: المسموح للاعبين (اللعب بس)، والباقي يديره السيرفر */
 /** الساعة بتوقيت السعودية للرسائل: «٩:٣٠ م» */
@@ -97,8 +94,6 @@ function tourClock(at: number): string {
 }
 
 const TOUR_ALLOWED = new Set<string>(['action', 'domino', 'jackaroo', 'ludo', 'cards', 'tourReady', 'leave']);
-/** طاولة اللعب السريع: اللعب والموافقة والطلعة بس */
-const QUICK_ALLOWED = new Set<string>(['action', 'domino', 'jackaroo', 'ludo', 'cards', 'quickYes', 'leave']);
 
 /** الدردشة الكتابية: حد طول الرسالة، وأقل مدة بين رسالتين لنفس الشخص */
 const CHAT_MAX = 200;
@@ -117,7 +112,6 @@ const seatIn = (t: TableData, n: unknown): n is Seat => typeof n === 'number' &&
 
 const ERRORS: Record<string, string> = {
   'tour-locked': 'هذا مقفل في طاولة البطولة',
-  'quick-locked': 'هذا مقفل في اللعب السريع',
   'tour-watch': 'التفرج على هذي البطولة للمشاركين بس',
   'pro-only': 'لازم كل اللاعبين يكونون مشتركين في الباقة',
   'need-four': 'اختر أربعة لاعبين أو أكثر',
@@ -414,8 +408,6 @@ export class TableRoom extends DurableObject<Env> {
         ...(t.pinned ? { ownerName: t.pinned.ownerName } : {}),
         // اسم الطاولة (للمشترك): يظهر في القائمة بدل اسم المالك
         title: t.title ?? '',
-        // اللعب السريع: التفرج بس من القائمة
-        ...(t.quick ? { quick: true, watchOnly: true, gen: QUICK_GEN } : {}),
         // طاولة بطولة: في القائمة للتفرج بس (بدون طلب انضمام): «البطولة · الدور · فلان ضد فلان»
         ...(t.tour ? { tour: JSON.stringify({ name: t.tour.tourName, label: t.tour.label, sides: t.tour.sides }), watchOnly: true } : {}),
         players: t.seats.filter(Boolean).length,
@@ -447,7 +439,6 @@ export class TableRoom extends DurableObject<Env> {
   private vf(t: TableData, uid: string): TableView & { tour?: ReturnType<typeof tourView> } {
     const v = viewFor(this.withVoice(t), uid);
     if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name, ...(t.tourWait.closeAt ? { left: Math.max(0, t.tourWait.closeAt - Date.now()) } : {}) } } as TableView;
-    if (t.quick) return { ...v, ownerName: '', quick: quickView(t, uid, Date.now()) } as TableView;
     if (!t.tour) return v;
     const player = t.tour.uids.includes(uid);
     // طاولة البطولة ما لها مالك عند أحد: ما يطلع «مباراة جديدة» ولا «إيقاف اللعبة» ولا «تغيير اللعبة»، الكل لاعبين عاديين
@@ -507,7 +498,7 @@ export class TableRoom extends DurableObject<Env> {
   private tourAt(t: TableData | null): number | null {
     if (t?.tourWait) return t.tourWait.closeAt ?? null;
     const tt = t?.tour;
-    if (!tt) return quickAt(t);
+    if (!tt) return null;
     if (tt.done) return tt.closeAt ?? null;
     if (tt.nextAt) return tt.nextAt;
     if (!tt.started && tt.wins[0] + tt.wins[1] === 0) return absentDeadline(tt);
@@ -664,77 +655,6 @@ export class TableRoom extends DurableObject<Env> {
     }, 'tourJoin');
   }
 
-  // ───── اللعب السريع ─────
-
-  async createQuick(id: string, user: { uid: string; username: string }, kind: GameKind): Promise<void> {
-    return this.serial(async () => {
-      const t = newQuickTable(id, user, kind, Date.now());
-      await this.save(t);
-      await this.publish(t);
-      await this.ctx.storage.put('emptySince', Date.now());
-      await this.schedule();
-    }, 'createQuick');
-  }
-
-  /** mine: جالس فيها أصلاً (يرجع لها بدون عملة)، wait: ينتظر لاعبين، play: فيه روبوت ينفع أحد يدخل مكانه، busy: ما فيها مكان الحين، null: ما عادت موجودة */
-  async quickState(uid: string): Promise<'mine' | 'wait' | 'play' | 'busy' | null> {
-    const t = await this.load();
-    if (!t?.quick) return null;
-    if (seatOf(t, uid) !== null) return 'mine';
-    return !quickOpen(t, Date.now()) ? 'busy' : t.quick.phase === 'wait' ? 'wait' : 'play';
-  }
-
-  /** زر اللعب السريع: يجلس في مقعد فاضي أو مكان روبوت (والمحظورين بينهم ما يجتمعون) */
-  async quickJoin(user: { uid: string; username: string }): Promise<boolean> {
-    const t0 = await this.load();
-    if (!t0?.quick || t0.banned?.includes(user.uid)) return false;
-    const hub = (u: string) => this.env.HUBS.get(this.env.HUBS.idFromName(u));
-    const bans = await Promise.all(quickHumans(t0).filter((u) => u !== user.uid).flatMap((u) => [hub(u).isBanned(user.uid), hub(user.uid).isBanned(u)]).map((p) => Promise.resolve(p).catch(() => false)));
-    if (bans.some(Boolean)) return false;
-    return this.serial(async () => {
-      const t = await this.load();
-      const r = t && quickSit(t, user, Date.now());
-      if (!r) return false;
-      if (r.table !== t) {
-        await this.save(r.table);
-        this.broadcast(r.events);
-        await this.publish(r.table);
-        await this.schedule();
-      }
-      return true;
-    }, 'quickJoin');
-  }
-
-  /** كلهم موافقين أو خلص العداد: الروبوتات تكمّل وتبدأ اللعبة بالإعدادات الثابتة */
-  private async quickGo(): Promise<void> {
-    const t = this.table;
-    if (!t?.quick || !quickReady(t, Date.now())) return;
-    const chess = kindOf(t) === 'chess';
-    const full = quickFill(t, rng);
-    await this.save(full);
-    await this.handle(full, full.ownerUid, { type: 'start', turnLimit: chess ? 0 : QUICK_TURN, chessClock: chess ? QUICK_CHESS_MINS : 0 }, true);
-    if (!this.table?.quick) return;
-    // اللي مو متصل وقت البداية: مقعده محجوز المهلة العادية، وبعدها روبوت مكانه
-    const live = new Set(this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.OPEN).map((w) => (w.deserializeAttachment() as { uid: string }).uid));
-    let next = quickStarted(this.table, Date.now());
-    for (const u of quickHumans(next)) if (!live.has(u)) next = markAway(next, u, Date.now());
-    await this.save(next);
-    this.broadcast([]);
-    await this.publish(next);
-  }
-
-  /** منبه اللعب السريع: العداد، ونهاية اللعبة، وقفل الطاولة. true = انقفلت */
-  private async quickTick(): Promise<boolean> {
-    const t = this.table;
-    if (!t?.quick) return false;
-    const now = Date.now();
-    // ما بقى لاعب جالس، أو خلصت وما أحد يبي يعيد، أو خلص العداد وما فيه أحد متصل
-    const due = (at?: number) => at !== undefined && now >= at - 50;
-    if (!quickHumans(t).length || due(t.quick.closeAt) || (due(t.quick.until) && this.connectedCount() === 0)) { await this.closeTable(); return true; }
-    await this.quickGo();
-    return false;
-  }
-
   // ───── استدعاءات من الخادم الرئيسي (RPC) ─────
 
   async create(id: string, owner: { uid: string; username: string }, isPrivate: boolean, kind: GameKind = 'baloot', variant: GameVariant = 'classic', password?: string, title?: string): Promise<void> {
@@ -758,7 +678,6 @@ export class TableRoom extends DurableObject<Env> {
     if (!t0) return { error: 'not-found' };
     if (t0.tour) return this.tourJoin(user);
     if (t0.tourWait) return this.waitJoin(user);
-    if (t0.quick && inTable(t0, user.uid)) return { ok: true };
     // دعوة حقيقية موجودة في الطاولة (مو أي نص يرسله العميل)
     const invited = !!invite && (t0.invites ?? []).some((i) => (typeof i === 'string' ? i : i.code) === invite);
     // الطاولة الثابتة: كلمة المرور (إلا صاحبها، واللي فيها أصلاً، والمدعو)
@@ -781,11 +700,11 @@ export class TableRoom extends DurableObject<Env> {
     let charged = false;
     try {
       // من حظره مالك هذه الطاولة لا يدخل أي طاولة يملكها
-      if (!t0.quick && !inTable(t0, user.uid) && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).isBanned(user.uid)) {
+      if (!inTable(t0, user.uid) && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).isBanned(user.uid)) {
         return { error: 'banned-by-owner' };
       }
       // خصوصية اللاعب: صاحب الطاولة العامة مفعّلها = للأصدقاء فقط (والمدعو يدخل عادي)
-      friendsBlock = !t0.quick && !t0.isPrivate && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
+      friendsBlock = !t0.isPrivate && user.uid !== t0.ownerUid && !inTable(t0, user.uid)
         && await this.env.HUBS.get(this.env.HUBS.idFromName(t0.ownerUid)).blocksJoin(user.uid);
       if (friendsBlock && !invited) return { error: 'friends-only' };
       // عملة الدخول تنخصم قبل الدخول (كانت بعده وتفشل بصمت: دخول طاولات كثيرة بنفس الوقت بعملة وحدة)
@@ -1453,7 +1372,6 @@ export class TableRoom extends DurableObject<Env> {
     if (t.tour && !system && !TOUR_ALLOWED.has(msg.type)) throw new Error('tour-locked');
     // غرفة الانتظار: ما فيها لعب ولا إدارة، الطلعة بس
     if (t.tourWait && !system && msg.type !== 'leave') throw new Error('tour-locked');
-    if (t.quick && !system && !QUICK_ALLOWED.has(msg.type)) throw new Error('quick-locked');
     const isOwner = uid === t.ownerUid;
     // الطاولة الثابتة وصاحبها غايب: اللي ورث الملكية (الأقدم) يبدأ اللعب ويختار اللاعبين ويدعو بس،
     // وما يقدر يغيّر الرقم السري ولا يحذف الطاولة ولا يطرد/يحظر ولا يغيّر اللعبة أو إعداداتها
@@ -1805,8 +1723,6 @@ export class TableRoom extends DurableObject<Env> {
         }
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
-        // عملتين من المالك (المشترك مجاناً): للنسخة اللي تعرض السعر على الزر بس
-        if (kind !== kindOf(t) && this.newApp(uid, QUICK_GEN)) await this.db().charge(uid, COINS.changeGame);
         await this.abortBowling(t);
         await this.save(next);
         this.broadcast([`غيّر مالك الطاولة اللعبة إلى ${gameTitle(kind, variant)}`]);
@@ -1864,20 +1780,6 @@ export class TableRoom extends DurableObject<Env> {
         await this.publish(next);
         break;
       }
-      case 'quickYes': {
-        const q = t.quick;
-        const seat = seatOf(t, uid);
-        if (!q || q.phase === 'play' || seat === null) throw new Error('bad-request');
-        if (q.yes.includes(uid)) break;
-        // «العب مرة ثانية» لعبة جديدة: عملة (والمشترك مجاناً)
-        if (q.phase === 'over') await this.db().charge(uid, COINS.quickPlay);
-        const next = quickYes(t, uid, Date.now());
-        await this.save(next);
-        const all = quickHumans(next).length;
-        if (!quickReady(next, Date.now())) this.broadcast([`${memberName(t, uid) ?? 'لاعب'} ${q.phase === 'over' ? 'يبي يلعب مرة ثانية' : 'موافق يبدأ مع البوتات'}، ${next.quick!.yes.length} من ${all}`]);
-        await this.quickGo();
-        break;
-      }
       case 'tourReady': {
         const tt = t.tour;
         if (!tt || tt.started || tt.done || tt.nextAt || !tt.uids.includes(uid) || seatOf(t, uid) === null) throw new Error('bad-request');
@@ -1912,8 +1814,6 @@ export class TableRoom extends DurableObject<Env> {
         const humanSeated = r.table.seats.some((s) => s && !s.isBot);
         const othersConnected = this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid !== uid);
         if (!t.tourWait && (!hasHumans(r.table) || (!humanSeated && !othersConnected))) { await this.abortBowling(t); await this.closeTable(); return; }
-        // اللعب السريع: طلع آخر لاعب، تنقفل الطاولة
-        if (t.quick && !humanSeated) { await this.closeTable(); return; }
         await this.bowlingBots(t, r.table);
         await this.save(r.table);
         // متفرج البطولة يطلع بصمت
@@ -1928,8 +1828,6 @@ export class TableRoom extends DurableObject<Env> {
           if ((w.deserializeAttachment() as { uid: string }).uid !== uid) continue;
           try { w.close(1000, 'left'); } catch { /* مغلق أصلاً */ }
         }
-        // الباقين كلهم موافقين: تبدأ على طول
-        if (t.quick) await this.quickGo();
         break;
       }
     }
@@ -2037,7 +1935,7 @@ export class TableRoom extends DurableObject<Env> {
     this.toVoice((v) => v.closeAll());
     const id = current?.id;
     // غرفة انتظار البطولة وطاولاتها: يرجعون للرئيسية على طول (بدون شاشة «أُغلقت الطاولة»)
-    const home = !!(current?.tourWait || current?.tour || current?.quick);
+    const home = !!(current?.tourWait || current?.tour);
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(JSON.stringify(home ? { type: 'closed', home: true } : { type: 'closed' }));
@@ -2101,9 +1999,6 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   private async schedule() {
-    // اللعب السريع: خلصت اللعبة، يطلع للكل «العب مرة ثانية»
-    const over = this.table && quickOver(this.table, Date.now());
-    if (over) { await this.save(over); this.broadcast([]); await this.publish(over); }
     const t = await this.load();
     if (t) { try { this.checkStuck(t); } catch { /* التشخيص ما يوقف اللعب */ } }
     // لا أحد متصل: لا داعي لتشغيل الروبوتات، ننتظر مهلة الإغلاق فقط
@@ -2154,7 +2049,6 @@ export class TableRoom extends DurableObject<Env> {
     if (!this.table) return;
     if (await this.tourTick()) return;
     if (!this.table) return;
-    if (await this.quickTick()) return;
     const emptySince = await this.ctx.storage.get<number>('emptySince');
     if (emptySince) {
       if (this.connectedCount() === 0 && Date.now() - emptySince >= this.grace() - 500) {
@@ -2178,7 +2072,7 @@ export class TableRoom extends DurableObject<Env> {
       cur = markLobbyAway(cur, uid, Date.now() - LOBBY_LEAVE_AFTER_MS);
       await this.save(cur);
       if (seat !== null) {
-        if (!cur.tour && !cur.quick) void this.db().adjustCoins(cur.ownerUid, -COINS.addBot).catch(() => {}); // في الخلفية: ما يوقف اللعب
+        if (!cur.tour) void this.db().adjustCoins(cur.ownerUid, -COINS.addBot).catch(() => {}); // في الخلفية: ما يوقف اللعب
         this.broadcast([`انتهت مهلة ${name}، وحلّ مكانه ${cur.seats[seat]!.username}`]);
       }
       await this.publish(cur);

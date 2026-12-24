@@ -7,13 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 vi.mock('cloudflare:workers', () => ({ DurableObject: class { ctx: unknown; env: unknown; constructor(ctx: unknown, env: unknown) { this.ctx = ctx; this.env = env; } } }));
 const PRO = new Set<string>();
-const CHARGES: [string, number][] = [];
 vi.mock('./firestore', () => ({
   Firestore: class {
     async get(coll: string, id: string) { return coll === 'users' ? { proUntil: PRO.has(id) ? Date.now() + 86_400_000 : 0 } : null; }
     async adjustCoins() { return 1000; }
     async canPay() { return true; }
-    async charge(uid: string, n: number) { CHARGES.push([uid, n]); return true; }
     async set() {}
     async remove() {}
     async update() {}
@@ -31,7 +29,6 @@ vi.mock('./stats', () => ({
 (globalThis as Record<string, unknown>).WebSocketPair = class { 0: unknown; 1: unknown; constructor() { this[0] = new FakeWs(''); this[1] = new FakeWs(''); } };
 
 const { TableRoom } = await import('./table-room');
-const { Presence } = await import('./presence');
 const { TourRoom, tourPublic } = await import('./tour-room');
 const { cleanSpec } = await import('../../shared/tour');
 type Tour = import('../../shared/tour').Tour;
@@ -117,8 +114,7 @@ function world() {
   env.TABLES = ns(TableRoom);
   env.TOURS = ns(TourRoom);
   env.HUBS = { idFromName: (n: string) => n, get: (n: string) => hubProxy(n) };
-  const quickRooms = ns(Presence);
-  env.PRESENCE = { idFromName: (n: string) => n, get: (n: string) => (n === 'quick' ? quickRooms.get('name:quick') : hubProxy('__presence__')) };
+  env.PRESENCE = { idFromName: (n: string) => n, get: () => hubProxy('__presence__') };
   env.VOICES = { idFromName: (n: string) => n, get: () => hubProxy('__voice__') };
 
   const settle = async () => { for (let i = 0; i < 20; i++) { const ps = waits.splice(0); await Promise.allSettled(ps); await new Promise((r) => setImmediate(r)); if (!waits.length) break; } };
@@ -176,7 +172,7 @@ function makeTour(w: ReturnType<typeof world>, raw: Record<string, unknown>, n: 
   return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12' };
 }
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); PRO.clear(); PUSHES.length = 0; CHARGES.length = 0; });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); PRO.clear(); PUSHES.length = 0; });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)', () => {
@@ -1065,138 +1061,5 @@ describe('عصا البلياردو وهي تتحرك', () => {
     s.no++;
     inst.obj.sendCue(socks[3]);
     expect(cues(socks[3]).length).toBe(1);
-  });
-});
-
-describe('اللعب السريع', () => {
-  const quick = (w: ReturnType<typeof world>, uid: string, kind = 'ludo') => (w.env.PRESENCE as any).get('quick').quickMatch({ uid, username: uid }, kind) as Promise<{ id: string; back?: boolean }>;
-  const humans = (t: any) => t.seats.filter((s: any) => s && !s.isBot).map((s: any) => s.uid);
-  const bots = (t: any) => t.seats.filter((s: any) => s?.isBot).length;
-  const go = async (w: ReturnType<typeof world>, uid: string, kind = 'ludo') => { const { id } = await quick(w, uid, kind); const { ws } = await w.enter(id, uid); return { id, ws: ws! }; };
-
-  it('الضغط بنفس اللحظة يجمعهم في طاولة وحدة، والاكتمال يبدأ اللعبة، والخامس في طاولة ثانية', async () => {
-    const w = world();
-    const r = await Promise.all([0, 1, 2, 3, 4].map((i) => quick(w, U(i))));
-    expect(new Set(r.slice(0, 4).map((x) => x.id)).size).toBe(1);
-    expect(r[4].id).not.toBe(r[0].id);
-    for (let i = 0; i < 4; i++) await w.enter(r[0].id, U(i));
-    expect(w.tableData(r[0].id).quick.phase).toBe('wait');
-    await w.runUntil(T0 + 5000);
-    const t = w.tableData(r[0].id);
-    expect(t.quick.phase).toBe('play');
-    expect(bots(t)).toBe(0);
-    expect(t.ludo.phase).toBe('roll');
-  });
-
-  it('دقيقة بدون أحد: الروبوتات تكمّل. وكل لعبة طاولتها، والشطرنج والبلياردو لاعبين بس', async () => {
-    const w = world();
-    const kinds = ['baloot', 'domino', 'jackaroo', 'ludo', 'tarneeb', 'trix', 'konkan', 'shayeb', 'chess', 'lono', 'n99', 'farkle', 'scopa', 'pool'];
-    const ids: string[] = [];
-    for (const [i, k] of kinds.entries()) ids.push((await go(w, U(i), k)).id);
-    expect(new Set(ids).size).toBe(kinds.length);
-    await w.runUntil(T0 + 59_000);
-    for (const id of ids) expect(w.tableData(id).quick.phase).toBe('wait');
-    await w.runUntil(T0 + 61_000);
-    for (const [i, id] of ids.entries()) {
-      const t = w.tableData(id);
-      expect([kinds[i], t.quick.phase]).toEqual([kinds[i], 'play']);
-      expect([kinds[i], bots(t)]).toEqual([kinds[i], ['chess', 'pool'].includes(kinds[i]) ? 1 : 3]);
-      expect(t.game || t.domino || t.jackaroo || t.ludo || t.cards).toBeTruthy();
-    }
-  });
-
-  it('«ابدأ الآن مع البوتات»: لحاله تبدأ على طول، ومع غيره لازم الكل يوافق', async () => {
-    const w = world();
-    const a = await go(w, 'a'); const b = await go(w, 'b'); const c = await go(w, 'c');
-    expect(b.id).toBe(a.id);
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    await w.say(a.id, b.ws, { type: 'quickYes' });
-    expect(c.ws.view().quick).toMatchObject({ phase: 'wait', humans: 3, yes: ['a', 'b'], mine: false });
-    expect(c.ws.events().some((e: string) => e.includes('2 من 3'))).toBe(true);
-    await w.say(a.id, c.ws, { type: 'quickYes' });
-    expect(w.tableData(a.id).quick.phase).toBe('play');
-    expect(bots(w.tableData(a.id))).toBe(1);
-    const d = await go(w, 'd', 'chess');
-    await w.say(d.id, d.ws, { type: 'quickYes' });
-    expect(w.tableData(d.id).quick.phase).toBe('play');
-    expect(CHARGES).toEqual([]);
-  });
-
-  it('اللي ما وافق طلع: الباقين الموافقين تبدأ لهم', async () => {
-    const w = world();
-    const a = await go(w, 'a'); const b = await go(w, 'b');
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    await w.say(a.id, b.ws, { type: 'leave' });
-    expect(w.tableData(a.id).quick.phase).toBe('play');
-    expect(humans(w.tableData(a.id))).toEqual(['a']);
-  });
-
-  it('أول ٣ دقايق يدخل مكان روبوت، وبعدها طاولة جديدة', async () => {
-    const w = world();
-    const a = await go(w, 'a', 'chess');
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    vi.setSystemTime(T0 + 2 * 60_000);
-    const b = await go(w, 'b', 'chess');
-    expect(b.id).toBe(a.id);
-    expect(humans(w.tableData(a.id)).sort()).toEqual(['a', 'b']);
-    expect(a.ws.events().some((e: string) => e.includes('دخل b مكان الروبوت'))).toBe(true);
-    const c = await go(w, 'c', 'chess');
-    expect(c.id).not.toBe(a.id);
-    await w.say(c.id, c.ws, { type: 'quickYes' });
-    vi.setSystemTime(Date.now() + 3 * 60_000 + 1000);
-    expect((await quick(w, 'd', 'chess')).id).not.toBe(c.id);
-    // رجع لطاولته: نفسها بدون عملة
-    expect(await quick(w, 'c', 'chess')).toEqual({ id: c.id, back: true });
-  });
-
-  it('من القائمة يتفرج بس، وأوامر المالك مقفلة، وما فيه تغيير لعبة', async () => {
-    const w = world();
-    const a = await go(w, 'a');
-    const s = await w.enter(a.id, 's');
-    expect(w.tableData(a.id).spectators.map((m: any) => m.uid)).toEqual(['s']);
-    expect(s.ws!.view().ownerName).toBe('');
-    for (const m of [{ type: 'changeGame', kind: 'domino' }, { type: 'addBot', seat: 1 }, { type: 'start' }, { type: 'kick', uid: 's' }]) await w.say(a.id, a.ws, m);
-    expect(a.ws.sent.filter((m) => m.type === 'error').length).toBe(4);
-    expect(w.tableData(a.id).kind).toBe('ludo');
-    // المتفرج ما يوافق عن أحد
-    await w.say(a.id, s.ws!, { type: 'quickYes' });
-    expect(w.tableData(a.id).quick.phase).toBe('wait');
-    // المتفرج ضغط اللعب السريع: يجلس في نفس الطاولة
-    expect((await quick(w, 's')).id).toBe(a.id);
-    expect(humans(w.tableData(a.id))).toEqual(['a', 's']);
-    expect(w.tableData(a.id).spectators).toEqual([]);
-  });
-
-  const finish = async (w: ReturnType<typeof world>, id: string) => {
-    const inst = w.insts.get(id)!;
-    const t = w.tableData(id);
-    await inst.obj.save({ ...t, ludo: { ...t.ludo, phase: 'over' } });
-    await inst.obj.schedule();
-    await w.settle();
-  };
-
-  it('«العب مرة ثانية» بعملة، واللي ما ضغط يصير متفرج، والنسيان يقفل الطاولة', async () => {
-    const w = world();
-    const a = await go(w, 'a'); const b = await go(w, 'b');
-    for (const x of [a, b]) await w.say(a.id, x.ws, { type: 'quickYes' });
-    await finish(w, a.id);
-    expect(a.ws.view().quick).toMatchObject({ phase: 'over', yes: [] });
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    await w.say(a.id, a.ws, { type: 'quickYes' });
-    expect(CHARGES).toEqual([['a', 1]]);
-    expect(w.tableData(a.id).quick.phase).toBe('over');
-    await w.runUntil(Date.now() + 31_000);
-    let t = w.tableData(a.id);
-    expect(t.quick.phase).toBe('play');
-    expect(t.ludo.phase).toBe('roll');
-    expect(humans(t)).toEqual(['a']);
-    expect(bots(t)).toBe(3);
-    expect(t.spectators.map((m: any) => m.uid)).toEqual(['b']);
-    await finish(w, a.id);
-    await w.runUntil(Date.now() + 121_000);
-    expect(w.tableData(a.id)).toBeUndefined();
-    // المقفلة تنشال، والضغطة الجديدة طاولة جديدة
-    expect((await quick(w, 'a')).id).not.toBe(a.id);
   });
 });
