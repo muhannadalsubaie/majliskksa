@@ -47,11 +47,13 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
       en: { title: '💥 The countdown is over… billiards is here! 🎱', body: 'No more excuses, the table is waiting.\nUpdate Majlisk now and break before your friends do 🔥' },
       fr: { title: '💥 Le compte à rebours est fini… le billard est là ! 🎱', body: 'Plus d’excuses, la table vous attend.\nMettez Majlisk à jour et cassez avant vos amis 🔥' },
     },
-    announce: '💥 انتهى العد التنازلي… والبلياردو وصل! 🎱\n\nوينه اللي يقول ما أحد يغلبه؟ 😏\nخلصت الأعذار، والطاولة تنتظركم.\n\nحدّث مجلسك من آبل ستور أو جوجل بلاي،\nنادِ خويّك، واكسر أول وحدة 🔥\n\nما لقيت التحديث؟ انتظر شوي وارجع للمتجر، يوصل للكل تدريجياً.\n\n📲 تابعونا، وصوّروا لنا أقوى ضرباتكم:\nإنستغرام ومنصة إكس وتليجرام\n@playmajlisak',
+    announce: '💥 انتهى العد التنازلي… والبلياردو وصل! 🎱\n\nوينه اللي يقول ما أحد يغلبه؟ 😏\nخلصت الأعذار، والطاولة تنتظركم.\n\nحدّث مجلسك من آبل ستور أو جوجل بلاي،\nنادِ خويّك، واكسر أول وحدة 🔥\n\n📲 تابعونا، وصوّروا لنا أقوى ضرباتكم:\nإنستغرام ومنصة إكس وتليجرام\n@playmajlisak',
   },
 };
 const WHICH = process.env.WHICH ?? '';
-const PICK = ALL[WHICH];
+// «-ad» في آخر الاسم: يبدّل الإعلان داخل التطبيق بس، بدون إشعارات للجوالات
+const AD_ONLY = WHICH.endsWith('-ad');
+const PICK = ALL[WHICH.replace(/-ad$/, '')];
 if (!PICK) { console.log('### فشل: اختر الرسالة'); process.exit(1); }
 const MSGS = PICK.msgs;
 const ANNOUNCE = PICK.announce;
@@ -76,6 +78,14 @@ async function main() {
   console.log(`### الحسابات: ${users.length}${DRY ? ' (تجربة بدون إرسال)' : ''}`);
   if (DRY) return;
   const tok = await accessToken(sa, 'https://www.googleapis.com/auth/userinfo.email');
+  if (AD_ONLY) {
+    const res = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/push-batch', {
+      method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ uids: [], announce: ANNOUNCE }),
+    });
+    console.log(`### الإعلان بس: ${res.status}`);
+    if (!res.ok) process.exit(1);
+    return;
+  }
   let sent = 0, none = 0, batchFail = 0;
   for (let i = 0; i < users.length; i += 50) {
     const res = await fetch('https://majlisk-api.majlisk.workers.dev/api/admin/push-batch', {
