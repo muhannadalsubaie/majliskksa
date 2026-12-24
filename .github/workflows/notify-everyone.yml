@@ -10,7 +10,7 @@ on:
       which:
         description: الرسالة
         type: choice
-        options: [games, beta, pool, count]
+        options: [games, beta, pool, count, live]
 
 concurrency: notify-everyone
 

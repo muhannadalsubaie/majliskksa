@@ -41,6 +41,14 @@ const ALL: Record<string, { msgs: Record<string, Msg>; announce: string }> = {
     },
     announce: '😏 مين في أخوياك يقول ما أحد يغلبه؟\nخله يجهّز أعذاره من الحين…\n\n⏳ بدأ العد التنازلي للبلياردو في مجلسك 🎱\nواحد ضد واحد، والطاولة هي اللي تحكم 🔥\n\nتابعونا عشان ما تفوتك الكسرة الأولى:\nإنستغرام ومنصة إكس وتليجرام\n@playmajlisak',
   },
+  live: {
+    msgs: {
+      ar: { title: '💥 انتهى العد… والبلياردو وصل! 🎱', body: 'خلصت الأعذار، الطاولة تنتظرك.\nحدّث مجلسك الحين واكسر قبل أخوياك 🔥' },
+      en: { title: '💥 The countdown is over… billiards is here! 🎱', body: 'No more excuses, the table is waiting.\nUpdate Majlisk now and break before your friends do 🔥' },
+      fr: { title: '💥 Le compte à rebours est fini… le billard est là ! 🎱', body: 'Plus d’excuses, la table vous attend.\nMettez Majlisk à jour et cassez avant vos amis 🔥' },
+    },
+    announce: '💥 انتهى العد التنازلي… والبلياردو وصل! 🎱\n\nوينه اللي يقول ما أحد يغلبه؟ 😏\nخلصت الأعذار، والطاولة تنتظركم.\n\nحدّث مجلسك من آبل ستور أو جوجل بلاي،\nنادِ خويّك، واكسر أول وحدة 🔥\n\nما لقيت التحديث؟ انتظر شوي وارجع للمتجر، يوصل للكل تدريجياً.\n\n📲 تابعونا، وصوّروا لنا أقوى ضرباتكم:\nإنستغرام ومنصة إكس وتليجرام\n@playmajlisak',
+  },
 };
 const WHICH = process.env.WHICH ?? '';
 const PICK = ALL[WHICH];
