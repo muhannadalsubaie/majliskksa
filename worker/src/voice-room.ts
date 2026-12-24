@@ -38,6 +38,17 @@ type Member = VoiceMember & { name: string };
 /** خطأ Realtime لجلسة انتهت لخمولها (لم يتصل بها أي اتصال صوتي بعد) */
 const isStaleSession = (e: unknown) => /session_error|disconnected/i.test(String((e as Error)?.message ?? e));
 
+/** الجلسة علقت أو انقطعت عند الخدمة: ما ترجع أبداً، وكل طلب عليها بعد كذا ينتظر ٥ ثواني ويفشل */
+const isDeadSession = (e: unknown) => /disconnected|expecting a remote answer/i.test(String((e as Error)?.message ?? e));
+
+/**
+ * رقم مكان وهمي لصوت ما لقته الخدمة (المتكلم انقطع): الخدمة ترسل عرض وتنتظر جوابه، والتطبيقات ما تجاوب بدون رقم مكان
+ * فتعلق جلسة المستمع وما يسمع أحد بعدها. بالرقم الوهمي يجاوب التطبيق وتبقى جلسته سليمة.
+ */
+const NO_TRACK_MID = 'none';
+/** كم مرة نخلي التطبيق يعيد المحاولة قبل ما نعتبر المتكلم انقطع (لو رجع فبجلسة جديدة، ويُسحب من جديد) */
+const NO_TRACK_TRIES = 3;
+
 const isSdp = (d: unknown, type: 'offer' | 'answer'): d is SessionDescription =>
   typeof d === 'object' && d !== null && (d as SessionDescription).type === type
   && typeof (d as SessionDescription).sdp === 'string' && (d as SessionDescription).sdp.length < 20_000;
@@ -45,6 +56,10 @@ const isSdp = (d: unknown, type: 'offer' | 'answer'): d is SessionDescription =>
 export class VoiceRoom extends DurableObject<Env> {
   private members: Record<string, Member> | null = null;
   private ver = 0;
+  /** جلسات عرفنا إنها ميتة عند الخدمة: نرفض طلباتها على طول بدون انتظار */
+  private dead = new Set<string>();
+  /** مستمع سحب صوت مو موجود وننتظر جوابه: كم مرة تكرر لنفس المتكلم */
+  private missing = new Map<string, { s: string; remote: string; tries: number; waiting: boolean }>();
 
   private async load(): Promise<Record<string, Member>> {
     if (!this.members) {
@@ -141,9 +156,21 @@ export class VoiceRoom extends DurableObject<Env> {
         if (info.only && !info.only.includes(req.uid as string)) throw new Error('voice-blocked');
         // سحب بعرض من التطبيق (نسخ قديمة): نرفضه قبل ما يوصل للخدمة عشان الاتصال يبقى سليم
         if (req.offer !== undefined) throw new Error('bad-request');
+        if (this.dead.has(sessionId)) throw new Error('bad-session');
         try {
-          return await this.notePulls(uid, sessionId, await rt.pull(sessionId, remote.sessionId, VOICE_TRACK));
+          const r = await rt.pull(sessionId, remote.sessionId, VOICE_TRACK);
+          const track = r.tracks?.[0];
+          if (track?.errorCode && !track.mid && r.sessionDescription) {
+            console.error('voice pull no-track', track.errorCode);
+            const prev = this.missing.get(uid);
+            const tries = prev?.s === sessionId && prev.remote === remote.sessionId ? prev.tries + 1 : 1;
+            this.missing.set(uid, { s: sessionId, remote: remote.sessionId, tries, waiting: true });
+            return { ...r, tracks: [{ ...track, mid: NO_TRACK_MID }] };
+          }
+          this.missing.delete(uid);
+          return await this.notePulls(uid, sessionId, r);
         } catch (e) {
+          if (isDeadSession(e)) this.dead.add(sessionId);
           // جلسة المستمع انتهت لخمولها: جلسة جديدة له ثم نسحب الصوت إليها
           if (!isStaleSession(e) || mine!.mic) throw e;
           const fresh = await rt.newSession();
@@ -153,11 +180,19 @@ export class VoiceRoom extends DurableObject<Env> {
       }
       case 'renegotiate': {
         if (!isSdp(req.answer, 'answer')) throw new Error('bad-request');
-        return rt.renegotiate(own(req.sessionId), req.answer);
+        const sessionId = own(req.sessionId);
+        const out = await rt.renegotiate(sessionId, req.answer);
+        const miss = this.missing.get(uid);
+        if (miss?.waiting && miss.s === sessionId) {
+          miss.waiting = false;
+          // الجواب وصل والجلسة سليمة، بس صوت المتكلم ما انوجد: التطبيق يعيد المحاولة بعد ثواني
+          if (miss.tries < NO_TRACK_TRIES) throw new Error('voice-no-track');
+        }
+        return out;
       }
       case 'close': {
-        const mids = Array.isArray(req.mids) ? req.mids.filter((m): m is string => typeof m === 'string').slice(0, 20) : [];
-        if (mids.length) await rt.close(own(req.sessionId), mids);
+        const mids = Array.isArray(req.mids) ? req.mids.filter((m): m is string => typeof m === 'string' && m !== NO_TRACK_MID).slice(0, 20) : [];
+        if (mids.length && !this.dead.has(own(req.sessionId))) await rt.close(own(req.sessionId), mids);
         return { ok: true };
       }
       case 'mute': {
@@ -205,7 +240,8 @@ export class VoiceRoom extends DurableObject<Env> {
     const rt = new Realtime(this.env.REALTIME_APP_ID, this.env.REALTIME_APP_SECRET);
     const bySession = new Map<string, string[]>();
     for (const p of drop) bySession.set(p.s, [...(bySession.get(p.s) ?? []), p.mid]);
-    for (const [sid, mids] of bySession) await rt.close(sid, mids).catch(() => {});
+    // في الخلفية: الجلسة المقطوعة تاخذ ٥ ثواني، وكان الداخل ينتظرها كل مرة
+    for (const [sid, mids] of bySession) if (!this.dead.has(sid)) this.ctx.waitUntil(rt.close(sid, mids).catch(() => {}));
   }
 
   /** خرج من الطاولة (غادر، أُخرج، انتهت مهلته): يخرج من الصوت */
