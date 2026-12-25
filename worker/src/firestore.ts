@@ -199,14 +199,9 @@ export class Firestore {
   /** يخصم عملات لو عليه (المشترك وحساب المطوّر مجاناً): true = انخصمت فعلاً (فتنرجع لو تراجعنا) */
   async charge(uid: string, amount: number): Promise<boolean> {
     if (STAGING) return false; // الخادم التجريبي: ما ينخصم شي (false = ما فيه شي يترجع)
-    const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
-      headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
-    });
-    if (!res.ok) throw new Error('not-enough-coins');
-    const doc = (await res.json()) as { fields?: { unlimited?: { booleanValue?: boolean }; proUntil?: { integerValue?: string } } };
-    if (doc.fields?.unlimited?.booleanValue === true || isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return false;
-    await this.adjustCoins(uid, -amount);
-    return true;
+    // قراءة وحدة (كانت ثنتين): الخصم أسرع، والطاولة ما تنتظر
+    const r = await this.moveCoins(uid, -amount, false).catch((e: Error) => { throw e.message === 'no-profile' ? new Error('not-enough-coins') : e; });
+    return r.moved;
   }
 
   /** سعر ينخصم حتى من المشترك (المطوّر بلا حد، والتجريبي مجاني). true = انخصم */
@@ -217,8 +212,13 @@ export class Firestore {
   }
 
   async adjustCoins(uid: string, delta: number, proToo = false): Promise<number> {
+    return (await this.moveCoins(uid, delta, proToo)).coins;
+  }
+
+  /** moved = تغيّر الرصيد فعلاً (المشترك والمطوّر ما ينخصم منهم) */
+  private async moveCoins(uid: string, delta: number, proToo: boolean): Promise<{ coins: number; moved: boolean }> {
     // الخادم التجريبي: الرصيد الحقيقي ما يتغير أبداً (نرجع الرصيد الحالي بس)
-    if (STAGING) return Number((await this.get('users', uid))?.coins ?? 0);
+    if (STAGING) return { coins: Number((await this.get('users', uid))?.coins ?? 0), moved: false };
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await fetch(`${this.base()}/users/${encodeURIComponent(uid)}`, {
         headers: { Authorization: `Bearer ${await accessToken(this.serviceAccountJson)}` },
@@ -230,9 +230,9 @@ export class Firestore {
       };
       const current = Number(doc.fields?.coins?.integerValue ?? 0);
       // حساب المطوّر: لا يُخصم منه شيء
-      if (delta < 0 && doc.fields?.unlimited?.booleanValue === true) return current;
+      if (delta < 0 && doc.fields?.unlimited?.booleanValue === true) return { coins: current, moved: false };
       // المشترك في الباقة الاحترافية: ما ينخصم منه شيء طول مدة اشتراكه
-      if (delta < 0 && !proToo && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return current;
+      if (delta < 0 && !proToo && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return { coins: current, moved: false };
       const coins = current + delta;
       if (coins < 0) throw new Error('not-enough-coins');
       const patch = await fetch(
@@ -243,7 +243,7 @@ export class Firestore {
           body: JSON.stringify({ fields: fields({ coins }) }),
         },
       );
-      if (patch.ok) return coins;
+      if (patch.ok) return { coins, moved: true };
       // تغيّر المستند بين القراءة والكتابة — نعيد المحاولة
       if (patch.status === 400 || patch.status === 409 || patch.status === 412) continue;
       throw new Error(`firestore ${patch.status}`);

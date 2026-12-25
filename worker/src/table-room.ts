@@ -394,16 +394,32 @@ export class TableRoom extends DurableObject<Env> {
     return Promise.resolve();
   }
 
-  private async publishNow(t: TableData) {
+  private pubNext: TableData | null = null;
+  private pubRun: Promise<void> | null = null;
+  /** المجموعة اللي الطاولة فيها الحين (undefined = ما ندري: الغرفة توها صحت، فنمسح من الباقي مرة وحدة) */
+  private pubIn?: string;
+  /**
+   * نشر الملخص واحد ورا الثاني، وآخر حالة هي اللي تنكتب. قبل كانت تمشي مع بعض، فلو تغيّرت اللعبة بسرعة
+   * يوصل القديم بعد الجديد وتطلع الطاولة مرتين أو بلعبتها القديمة.
+   */
+  private publishNow(t: TableData): Promise<void> {
+    this.pubNext = t;
+    this.publishedScore = t.isPrivate ? '' : scoreSummary(t);
+    return (this.pubRun ??= (async () => {
+      try { while (this.pubNext) { const x = this.pubNext; this.pubNext = null; await this.publishOne(x); } } finally { this.pubRun = null; }
+    })());
+  }
+  private async publishOne(t: TableData) {
     try {
       // الطاولة الثابتة مخفية عن قائمة الانضمام: تنحفظ في مجموعة ما يقراها العميل، والخادم يعطيها لصاحبها واللي اختارهم بس
       // طاولة البطولة اللي تفرجها للمشاركين بس: ما تطلع في القائمة العامة (يوصلونها من صفحة البطولة)
-      if (t.tour?.watch === 'players' || t.tourWait) { await this.db().remove('tables', t.id).catch(() => {}); await this.db().remove('newTables', t.id).catch(() => {}); return; }
-      // الجديد (ألعاب جديدة وطاولات البطولات) مخفي عن النسخة القديمة لين ينزل التحديث: مجموعة ما يقراها العميل، والخادم يعطيها للنسخة الجديدة
-      const hide = this.hiddenFromOld(t);
+      if (t.tour?.watch === 'players' || t.tourWait) { await this.unpublish(t.id, ''); return; }
+      // اللعب السريع وطاولات البطولات مخفية عن النسخة القديمة: مجموعة ما يقراها العميل، والخادم يعطيها للنسخة الجديدة.
+      // الألعاب الجديدة في القائمة العادية مثل غيرها (القديم لو ضغطها السيرفر يرفض دخوله): الطاولة ما تنتقل
+      // من قائمة لقائمة كل ما تغيّرت لعبتها، فما تختفي ولا تتأخر ولا تتكرر
+      const hide = !STAGING && this.env.HIDE_NEW === '1' && !!(t.quick || t.tour);
       const coll = t.pinned ? 'pinnedTables' : hide ? 'newTables' : 'tables';
-      if (coll !== 'tables') await this.db().remove('tables', t.id).catch(() => {});
-      if (coll !== 'newTables' && !STAGING) await this.db().remove('newTables', t.id).catch(() => {});
+      if (this.pubIn !== coll) await this.unpublish(t.id, coll);
       await this.db().set(coll, t.id, {
         ...(t.pinned ? { owner: t.pinned.owner, viewers: JSON.stringify(t.pinned.viewers ?? []) } : {}),
         ownerName: memberName(t, t.ownerUid) ?? t.seats.find((m) => m && !m.isBot)?.username ?? '',
@@ -425,7 +441,7 @@ export class TableRoom extends DurableObject<Env> {
         // (نص JSON: [{name, role: player|bot|spectator}])
         // الطاولة الخاصة ما تنشر أسماء الموجودين (ما تظهر في القائمة أصلاً)
         // نتيجة اللعب الجاري (للطاولة العامة بس)
-        score: (this.publishedScore = t.isPrivate ? '' : scoreSummary(t)),
+        score: t.isPrivate ? '' : scoreSummary(t),
         members: t.isPrivate ? '[]' : JSON.stringify([
           ...t.seats.filter((m): m is NonNullable<typeof m> => !!m).map((m) => ({ name: m.username, role: m.isBot ? 'bot' : 'player' })),
           ...t.spectators.map((m) => ({ name: m.username, role: 'spectator' })),
@@ -438,6 +454,13 @@ export class TableRoom extends DurableObject<Env> {
     } catch (e) {
       console.error('publish failed', e);
     }
+  }
+
+  /** يشيل ملخص الطاولة من كل المجموعات إلا وحدة ('' = من الكل) */
+  private async unpublish(id: string, keep: string): Promise<void> {
+    const from = ['tables', 'newTables', 'pinnedTables'].filter((c) => c !== keep && !(STAGING && c === 'newTables'));
+    const done = await Promise.all(from.map((c) => this.db().remove(c, id).then(() => true, (e) => { console.error('remove failed', c, e); return false; })));
+    this.pubIn = done.every(Boolean) ? keep : undefined;
   }
 
   // ───── البطولات ─────
@@ -931,6 +954,16 @@ export class TableRoom extends DurableObject<Env> {
   /** اتصال هاللاعب بالطاولة من النسخة الجديدة من التطبيق؟ */
   private newApp(uid: string, min = 2): boolean {
     return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= min; });
+  }
+  /**
+   * فيه أحد في الطاولة (لاعب أو متفرج) نسخته ما تعرف الجيل المطلوب؟ اللي اتصاله مفصول الحين (جواله مقفل أو نته طاح)
+   * نسأل عن آخر نسخة دخل منها، وما نحسبه نسخة قديمة
+   */
+  private async anyOldApp(t: TableData, min: number): Promise<string | null> {
+    const people = [...t.seats.filter((m): m is NonNullable<typeof m> => !!m && !m.isBot), ...t.spectators];
+    const off = people.filter((m) => !this.newApp(m.uid, min));
+    const gens = await Promise.all(off.map((m) => this.env.HUBS.get(this.env.HUBS.idFromName(m.uid)).appGen().catch(() => 0)));
+    return off.find((_, i) => gens[i] < min)?.username ?? null;
   }
   /** القيد الحر يحتاج التطبيق الجديد (الجيل ٤): القديم ما عنده شاشة تحديد الورقة */
   private async needFreeQaidApp(uid: string, name: string) {
@@ -1761,9 +1794,9 @@ export class TableRoom extends DurableObject<Env> {
         // الألعاب الجديدة: للنسخة اللي تعرفها بس
         if (!STAGING && NEW_KINDS.includes(kind) && !this.newApp(uid, minGen(kind))) throw new Error('bad-request');
         // لعبة جديدة والطاولة فيها أحد بالنسخة القديمة (لاعب أو متفرج): ما تعرفها، فلازم يحدّث أول
-        if (!STAGING && NEW_KINDS.includes(kind)
-          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u, minGen(kind)))) {
-          throw new Error('فيه أحد في الطاولة يحتاج يحدّث التطبيق عشان هاللعبة');
+        if (!STAGING && NEW_KINDS.includes(kind)) {
+          const old = await this.anyOldApp(t, minGen(kind));
+          if (old) throw new IllegalAction(`لازم ${old} يحدّث التطبيق عشان هاللعبة`);
         }
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
@@ -1779,9 +1812,9 @@ export class TableRoom extends DurableObject<Env> {
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
         // كنكان أول نزول ٧٢: جديد، والنسخة القديمة من التطبيق ما تعرفه
-        if (!STAGING && kindOf(t) === 'konkan' && msg.key === 'open' && Number(msg.value)
-          && [...t.seats.filter((m) => m && !m.isBot).map((m) => m!.uid), ...t.spectators.map((m) => m.uid)].some((u) => !this.newApp(u))) {
-          throw new Error('فيه لاعب في الطاولة يحتاج يحدّث التطبيق عشان أول نزول 72');
+        if (!STAGING && kindOf(t) === 'konkan' && msg.key === 'open' && Number(msg.value)) {
+          const old = await this.anyOldApp(t, 2);
+          if (old) throw new IllegalAction(`لازم ${old} يحدّث التطبيق عشان أول نزول 72`);
         }
         const next = typeof msg.key === 'string' ? setOpt(t, msg.key, msg.value) : setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
         if (next === t) break;
@@ -2005,8 +2038,10 @@ export class TableRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     if (id && this.env.DEV_AUTH !== '1') {
-      await this.db().remove('tables', id).catch((e) => console.error('remove failed', e));
-      await this.db().remove('pinnedTables', id).catch(() => {});
+      // نشر لسا في الطريق: ينتظر يخلص، وإلا يرجّع الطاولة بعد ما انحذفت. وتنحذف من كل القوايم (كانت تبقى في قائمة الألعاب الجديدة)
+      this.pubNext = null;
+      await this.pubRun;
+      await this.unpublish(id, '');
     }
   }
 
