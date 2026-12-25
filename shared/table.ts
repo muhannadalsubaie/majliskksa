@@ -1348,8 +1348,8 @@ export function viewFor(t: TableData, uid: string): TableView {
       },
       // القيد: نتيجة آخر تسجيلة (صوت التسجيلة الصحيحة أو الغلط)
       qaidResult: g.qaidResult ? { correct: g.qaidResult.correct, by: g.qaidResult.by, target: g.qaidResult.target,
-        // القيد الحر: بطاقة النتيجة قدام الكل (النوع والورقة اللي اختارها)
-        ...(g.freeQaid ? { free: true as const, kind: QAID_NAMES[g.qaidResult.kind], ...(g.qaidResult.card ? { card: g.qaidResult.card } : {}) } : {}) } : null,
+        // بطاقة النتيجة قدام الكل: النوع والورقة (اللي اختارها في القيد الحر، واللي تثبت الغلط في العادي)
+        free: true as const, kind: QAID_NAMES[g.qaidResult.kind], ...(g.qaidResult.card ? { card: g.qaidResult.card } : {}) } : null,
       // مين يسجّل على مين والباقي من وقته (وفي القيد الحر الأوراق للمسجّل بس)
       qaidPick: t.pick ? {
         seat: t.pick.seat, target: t.pick.target, remainingMs: Math.max(0, t.pick.until - Date.now()),

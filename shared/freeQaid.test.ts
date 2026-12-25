@@ -110,6 +110,12 @@ describe('القيد العادي: وقت التسجيل اللعب واقف', (
     expect(() => act(open(normal()), { type: 'qaid', target: 0, kind: 'noRaise' }, 1)).toThrow();
     expect(() => act(open(normal()), { type: 'qaid', target: 3, kind: 'noRaise' }, 0)).toThrow();
   });
+  it('بطاقة النتيجة للكل: نوع الغلط والورقة اللي تثبته، والغلط بدون ورقة', () => {
+    expect(viewFor(file(open(normal()), 'noRaise').table, 'u2').game!.qaidResult).toMatchObject({ correct: true, free: true, kind: 'ما طلع بالحكم', card: { rank: 'J', suit: 'H' } });
+    const bad = viewFor(file(open(normal()), 'revoke').table, 'u2').game!.qaidResult!;
+    expect(bad).toMatchObject({ correct: false, free: true, kind: 'قاطع' });
+    expect(bad.card).toBeUndefined();
+  });
   it('خلص الوقت: تنحسب عليه', () => {
     const t = open(normal());
     expect(runAutoStep(t, nextAutoStep(t, rng)!, rng).table.game!.lastHand!.points).toEqual([0, 16]);

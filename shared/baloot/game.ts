@@ -624,7 +624,7 @@ function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   // الإعلان اليدوي: كان يحق له يفرش في دوره ولعب بدون فرش = راح عليه مشروعه
   if (canShowProject(s, seat)) s = { ...s, qaidForfeit: [...(s.qaidForfeit ?? []), seat] };
   const foul = s.qaid ? foulOf(s, seat, card) : null;
-  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo, ...(s.freeQaid ? { proof: foulProof(s, seat, foul) } : {}) }] };
+  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo, proof: foulProof(s, seat, foul) }] };
   const c = s.contract!;
   const hands = s.hands.map((h, i) => (i === seat ? h.filter((x) => !sameCard(x, card)) : h));
   const trick = [...s.trick, { seat, card }];
@@ -915,6 +915,8 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
   if (!qaidTargets(s, seat).includes(target)) fail('ما تقدر تسجّل الحين');
   if (kind === 'badSawa' && s.noSawa) fail('سوا مقفل');
   const correct = qaidCorrect(s, target, kind, sawaSeat, card);
+  // القيد العادي: ما يحدد ورقة بنفسه، فالورقة اللي تثبت الغلط تطلع في بطاقة النتيجة (لو التسجيلة صحيحة)
+  if (!s.freeQaid) card = correct ? (s.fouls ?? []).find((f) => f.seat === target && f.kind === kind)?.proof?.[0] : undefined;
   const winner: Team = correct ? teamOf(seat) : teamOf(target);
   const c = s.contract!;
   const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);

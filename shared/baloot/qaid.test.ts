@@ -27,7 +27,7 @@ describe('القيد والقطع', () => {
     s = play(s, 0, 'AH');
     expect(playableCardsFor(s, 1)).toHaveLength(4);
     s = play(s, 1, 'AC'); // معه هاص ولعب كلفس: قاطع
-    expect(s.fouls).toEqual([{ seat: 1, kind: 'revoke', trickNo: 0 }]);
+    expect(s.fouls).toMatchObject([{ seat: 1, kind: 'revoke', trickNo: 0 }]);
   });
 
   it('تسجيلة صحيحة: الصكة كاملة لفريق المسجّل', () => {
