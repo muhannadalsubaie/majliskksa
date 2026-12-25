@@ -22,10 +22,11 @@ export const ballName = (n: number) => (n === 0 ? 'البيضاء' : n === 8 ? '
 const squares = (k: number) => (k === 1 ? 'مربع' : k === 2 ? 'مربعين' : k <= 10 ? `${k} مربعات` : `${k} مربع`);
 /** «7 مربعات لفوق و3 يسار» */
 export function away(from: { x: number; y: number }, to: { x: number; y: number }): string {
-  const dc = Math.round((to.x - from.x) / SQ), dr = Math.round((to.y - from.y) / RH);
+  // بعدد المربعات نفسها اللي يمشيها المؤشر (نفس العمود = ما ينقال يمين ولا يسار)
+  const dc = colOf(from.x) - colOf(to.x), dr = rowOf(to.y) - rowOf(from.y);
   const v = dr ? `${squares(Math.abs(dr))} ${dr < 0 ? 'لفوق' : 'لتحت'}` : '';
   const h = dc ? `${squares(Math.abs(dc))} ${dc < 0 ? 'يسار' : 'يمين'}` : '';
-  return v && h ? `${v}، و${h}` : v || h || 'لاصقة فيها';
+  return v && h ? `${v}، و${h}` : v || h || (Math.hypot(to.x - from.x, to.y - from.y) < 2.2 * R ? 'لاصقة فيها' : 'في نفس المربع');
 }
 
 /** الكور اللي في طريق البيضاء لنص الكورة المستهدفة، بالترتيب */

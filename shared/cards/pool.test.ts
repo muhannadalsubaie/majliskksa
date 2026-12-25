@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { H, POCKETS, R, type Spot, W, simulate } from '../pool/physics';
-import { cellName, describe as say, inWay, poolGrid } from '../pool/words';
+import { away, cellName, describe as say, inWay, poolGrid } from '../pool/words';
 import { type PoolState, HEAD_Y, botShot, poolEngine, rack, shotId } from './pool';
 
 const seeded = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -105,6 +105,9 @@ describe('البلياردو', () => {
     const b = [{ n: 0, x: 0.6, y: 2 }, { n: 14, x: 0.62, y: 1.5 }, { n: 3, x: 0.6, y: 1 }, { n: 5, x: 1.1, y: 1.5 }];
     expect(inWay(b, b[2]).map((x) => x.n)).toEqual([14]);
     expect(say(b)).toContain('البيضاء في');
+    // المسافة بعدد المربعات اللي يمشيها المؤشر: ألف 7 إلى ألف 10 بدون «يمين»
+    expect(away({ x: 1.1399, y: 1.0301 }, { x: 1.2289, y: 1.4193 })).toBe('3 مربعات لتحت');
+    expect(away({ x: 0.7, y: 1.2 }, { x: 0.58, y: 1.2 })).toBe('في نفس المربع');
   });
   it('روبوت ضد روبوت: المباراة تخلص وبسرعة', () => {
     const shots: number[] = []; let pots = 0, fouls = 0, slow = 0, n = 0;
