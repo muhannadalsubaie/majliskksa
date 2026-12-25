@@ -1,14 +1,17 @@
 // كلام البلياردو: أسماء المربعات والجيوب والكور، ووصف الطاولة لقارئ الشاشة.
-// الطاولة مقسمة للكفيف مثل الشطرنج: 8 أعمدة (أ إلى ح، من اليمين لليسار) و16 صف (1 فوق جهة الرصّة، 16 تحت).
+// الطاولة مقسمة للكفيف مثل الشطرنج: 9 أعمدة (ألف إلى طاء، من اليمين لليسار) و17 صف (1 فوق جهة الرصّة، 17 تحت).
+// التطبيق القديم (قبل الجيل ٤) مربعاته 8 في 16: poolGrid تختار التقسيم قبل كتابة الكلام، فالكلام يطابق المربعات عند كل واحد.
 import { H, POCKETS, R, type Spot, W, nearestPocket } from './physics';
 
 /** اسم الحرف مكتوب (الحرف لحاله ينقرأ غلط في قارئ الشاشة) */
-const FILES = ['ألف', 'باء', 'جيم', 'دال', 'هاء', 'واو', 'زاي', 'حاء'];
-const SQ = W / 8;
+const FILES = ['ألف', 'باء', 'جيم', 'دال', 'هاء', 'واو', 'زاي', 'حاء', 'طاء'];
+let cols = 9, rows = 17, SQ = W / 9, RH = H / 17;
+/** old: السامع على تطبيق قديم. تنادى قبل كل حالة تنرسل (الكتابة كلها متزامنة) */
+export function poolGrid(old: boolean) { cols = old ? 8 : 9; rows = old ? 16 : 17; SQ = W / cols; RH = H / rows; }
 export const POCKET_NAMES = ['فوق يسار', 'فوق يمين', 'النص يسار', 'النص يمين', 'تحت يسار', 'تحت يمين'];
 
-export const colOf = (x: number) => Math.min(7, Math.max(0, 7 - Math.floor(x / SQ)));
-export const rowOf = (y: number) => Math.min(15, Math.max(0, Math.floor(y / (H / 16))));
+export const colOf = (x: number) => Math.min(cols - 1, Math.max(0, cols - 1 - Math.floor(x / SQ)));
+export const rowOf = (y: number) => Math.min(rows - 1, Math.max(0, Math.floor(y / RH)));
 export const cellName = (x: number, y: number) => `${FILES[colOf(x)]} ${rowOf(y) + 1}`;
 
 export type Group = 'solid' | 'stripe';
@@ -19,7 +22,7 @@ export const ballName = (n: number) => (n === 0 ? 'البيضاء' : n === 8 ? '
 const squares = (k: number) => (k === 1 ? 'مربع' : k === 2 ? 'مربعين' : k <= 10 ? `${k} مربعات` : `${k} مربع`);
 /** «7 مربعات لفوق و3 يسار» */
 export function away(from: { x: number; y: number }, to: { x: number; y: number }): string {
-  const dc = Math.round((to.x - from.x) / SQ), dr = Math.round((to.y - from.y) / (H / 16));
+  const dc = Math.round((to.x - from.x) / SQ), dr = Math.round((to.y - from.y) / RH);
   const v = dr ? `${squares(Math.abs(dr))} ${dr < 0 ? 'لفوق' : 'لتحت'}` : '';
   const h = dc ? `${squares(Math.abs(dc))} ${dc < 0 ? 'يسار' : 'يمين'}` : '';
   return v && h ? `${v}، و${h}` : v || h || 'لاصقة فيها';
@@ -46,7 +49,7 @@ export function wayText(balls: Spot[], target: Spot): string {
 
 /** مكان الكورة داخل مربعها: «أعلى يمين المربع» */
 export function inCell(x: number, y: number): string {
-  const fx = (x / SQ) % 1, fy = (y / (H / 16)) % 1;
+  const fx = (x / SQ) % 1, fy = (y / RH) % 1;
   const v = fy < 0.34 ? 'أعلى' : fy > 0.66 ? 'أسفل' : '', h = fx < 0.34 ? 'يسار' : fx > 0.66 ? 'يمين' : '';
   return !v && !h ? 'في نص المربع' : `${[v, h].filter(Boolean).join(' ')} المربع`;
 }

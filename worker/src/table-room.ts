@@ -1,3 +1,4 @@
+import { poolGrid } from '../../shared/pool/words';
 import { statChanges } from '../../shared/stats';
 import { recordMatch } from './stats';
 import { type PwLockState, emptyPwLock, pwLocked, pwRecord } from './pinned-lock';
@@ -471,7 +472,9 @@ export class TableRoom extends DurableObject<Env> {
   // ───── البطولات ─────
 
   /** الحالة لكل شخص: في طاولة البطولة اللاعبين ما يشوفون أسماء المتفرجين (عددهم بس)، وما فيه صوت */
-  private vf(t: TableData, uid: string): TableView & { tour?: ReturnType<typeof tourView> } {
+  private vf(t: TableData, uid: string, ws: WebSocket): TableView & { tour?: ReturnType<typeof tourView> } {
+    // البلياردو: أماكن الكور تنقال على مربعات نسخته (الجيل ٤: 9 في 17، والقديم 8 في 16)
+    poolGrid(((ws.deserializeAttachment() as { gen?: number } | null)?.gen ?? 0) < 4);
     const v = viewFor(this.withVoice(t), uid);
     if (t.tourWait) return { ...v, wait: { id: t.tourWait.id, name: t.tourWait.name, ...(t.tourWait.closeAt ? { left: Math.max(0, t.tourWait.closeAt - Date.now()) } : {}) } } as TableView;
     if (t.quick) return { ...v, ownerName: '', quick: quickView(t, uid, Date.now()) } as TableView;
@@ -1071,7 +1074,7 @@ export class TableRoom extends DurableObject<Env> {
     const view = viewFor(this.withVoice(t), '').voice;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as { uid: string; caps?: { voice?: boolean } };
-      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid) })); } catch { /* اتصال مغلق */ }
+      try { this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid, ws) })); } catch { /* اتصال مغلق */ }
     }
   }
 
@@ -1139,7 +1142,7 @@ export class TableRoom extends DurableObject<Env> {
         const hide = !!t.tour && t.tour.uids.includes(a.uid) && (!about.length || about.some((u) => !t.tour!.uids.includes(u)));
         if (events.length && a.uid !== except && !hide) this.out(ws, JSON.stringify({ type: 'events', events }));
         // التطبيقات الجديدة: رسالة صغيرة فيها القائمة بس. القديمة: الحالة كاملة كالسابق
-        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid) }));
+        this.out(ws, JSON.stringify(a.caps?.voice ? { type: 'voice', voice: this.voiceFor(t, a.uid, view) } : { type: 'state', view: this.vf(t, a.uid, ws) }));
       } catch { /* اتصال مغلق */ }
     }
   }
@@ -1184,7 +1187,7 @@ export class TableRoom extends DurableObject<Env> {
     this.ctx.waitUntil(this.env.HUBS.get(this.env.HUBS.idFromName(uid)).setTable(this.ctx.id.toString()).catch(() => {}));
     const t = await this.load();
     await this.loadVoice();
-    if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+    if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid, pair[1]) }));
     this.sendCue(pair[1]);
     // نسخة قديمة: نافذة «حدّث التطبيق» مرة في اليوم (لو المطور مشغّلها). مباراة البطولة ما يقطعها شي
     if (!t?.tour && (Number(new URL(request.url).searchParams.get('gen') ?? 0) || 0) < QUICK_GEN) {
@@ -1301,7 +1304,7 @@ export class TableRoom extends DurableObject<Env> {
     // التطبيق يطلب الحالة الحالية (ما وصله شي من الطاولة فترة، أو رجع للتطبيق): نرسلها له هو بس.
     // تضمن إن شاشته ما تبقى على حالة قديمة (مثل: صار دوره وما درى)، وتكشف الاتصال الميت بسرعة
     if ((msg as { type?: string }).type === 'sync') {
-      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid, ws) }));
       this.sendCue(ws);
       return;
     }
@@ -1323,7 +1326,7 @@ export class TableRoom extends DurableObject<Env> {
     const rawMid = (msg as { mid?: unknown }).mid;
     const mid = typeof rawMid === 'string' ? rawMid.slice(0, 40) : null;
     if (mid && this.seenMid(uid, mid)) {
-      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+      this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid, ws) }));
       this.out(ws, JSON.stringify({ type: 'ack', mid, dup: true }));
       return;
     }
@@ -2298,7 +2301,7 @@ export class TableRoom extends DurableObject<Env> {
         // إعلانات اللودو تُكمَّل لكل واحد: أرقام الخانات من خانة بدايته، و"أنت" بدل اسمه
         const mine = t.ludo || t.cards ? events.map((e) => personalizeLudo(e, names, seatOf(t, uid) ?? -1)) : events;
         if ((events.length || voices?.length) && uid !== except) this.out(ws, JSON.stringify({ type: 'events', events: mine, ...(voices?.length ? { voices } : {}) }));
-        this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
+        this.out(ws, JSON.stringify({ type: 'state', view: this.vf(t, uid, ws) }));
       } catch { /* اتصال مغلق */ }
     }
   }

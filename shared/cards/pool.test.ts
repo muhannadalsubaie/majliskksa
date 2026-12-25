@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { H, POCKETS, R, type Spot, W, simulate } from '../pool/physics';
-import { cellName, describe as say, inWay } from '../pool/words';
+import { cellName, describe as say, inWay, poolGrid } from '../pool/words';
 import { type PoolState, HEAD_Y, botShot, poolEngine, rack, shotId } from './pool';
 
 const seeded = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -98,7 +98,10 @@ describe('البلياردو', () => {
   });
   it('الوصف: المربعات واللي في الطريق', () => {
     expect(cellName(W - 0.01, 0.01)).toBe('ألف 1');
-    expect(cellName(0.01, H - 0.01)).toBe('حاء 16');
+    expect(cellName(0.01, H - 0.01)).toBe('طاء 17');
+    // النص بالضبط: عمود هاء والصف 9. والتطبيق القديم يسمع مربعاته هو
+    expect(cellName(W / 2, H / 2)).toBe('هاء 9');
+    poolGrid(true); expect([cellName(0.01, H - 0.01), cellName(W - 0.01, 0.01)]).toEqual(['حاء 16', 'ألف 1']); poolGrid(false);
     const b = [{ n: 0, x: 0.6, y: 2 }, { n: 14, x: 0.62, y: 1.5 }, { n: 3, x: 0.6, y: 1 }, { n: 5, x: 1.1, y: 1.5 }];
     expect(inWay(b, b[2]).map((x) => x.n)).toEqual([14]);
     expect(say(b)).toContain('البيضاء في');
