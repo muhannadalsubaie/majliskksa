@@ -226,15 +226,22 @@ describe('jackaroo complex', () => {
 });
 
 describe('five', () => {
-  it('cannot move a marble sitting on its own base (even yours), but can move one that left it', () => {
+  it('moves your own marble off its base, never another player marble still on its base', () => {
     const s0 = newGame(seededRng(3));
     const L = trackLen(s0.rules);
     const five = { rank: '5' as const, suit: 'S' as const };
     // أحجاري وأحجار سالم توها نازلة على القاعدة
     let s = { ...s0, turn: 0, forcedBurn: null, hands: s0.hands.map((h, i) => (i === 0 ? [five] : h)) };
     s = { ...s, marbles: s.marbles.map((row, o) => (o === 0 || o === 1 ? row.map((m, i) => (i === 0 ? { zone: 'track' as const, pos: startOf(s.rules, o) } : m)) : row)) };
-    expect(movesForCard(s, 0, five)).toEqual([]);
-    expect(mustBurn(s, 0)).toBe(true);
+    expect(movesForCard(s, 0, five)).toEqual([{ kind: 'forward', marble: { owner: 0, index: 0 }, steps: 5 }]);
+    expect(mustBurn(s, 0)).toBe(false);
+    const after = applyJackaroo(s, { type: 'play', seat: 0, card: five, move: movesForCard(s, 0, five)[0] }, seededRng(2));
+    expect(after.marbles[0][0]).toEqual({ zone: 'track', pos: (startOf(s.rules, 0) + 5) % L });
+    // حجري في البيت، وما على اللوحة إلا حجر سالم على قاعدته: ما فيه حركة
+    const home = { ...s, marbles: s.marbles.map((row, o) => (o === 0 ? row.map(() => ({ zone: 'home' as const, pos: 0 })) : row)) };
+    expect(movesForCard(home, 0, five)).toEqual([]);
+    expect(mustBurn(home, 0)).toBe(true);
+    s = home;
     // يوسف (مقعد 2) عنده حجر تحرك عن قاعدته: الخمسة تمشيه
     s = { ...s, marbles: s.marbles.map((row, o) => (o === 2 ? row.map((m, i) => (i === 0 ? { zone: 'track' as const, pos: (startOf(s.rules, 2) + 3) % L } : m)) : row)) };
     const moves = movesForCard(s, 0, five);
