@@ -18,7 +18,7 @@ export interface BoardEntry { uid: string; username: string; best: number; at: n
 export interface FriendInfo { uid: string; username: string }
 export interface TableInvite {
   tableId: string; code: string; fromUid: string; fromName: string; at: number; /** اسم اللعبة: بلوت، لودو… */ game?: string;
-  /** دعوة للتفرج (البولينج): يدخل مشاهد */
+  /** دعوة للتفرج: يدخل مشاهد */
   watch?: boolean;
   /** مقعد بطولة: ينحفظ عشان دخول المقعد، بس ما يطلع للاعب نافذة «دعوة لطاولة»
    * (التطبيق ينقله لمقعده بنفسه مع كل جولة، والإشعار يجيه من البطولة) */

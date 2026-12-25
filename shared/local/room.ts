@@ -53,7 +53,7 @@ export class LocalRoom {
     this.user = user;
     this.now = opts.now ?? (() => Date.now());
     this.rng = opts.rng ?? rngDefault;
-    if (!Object.hasOwn(GAME_NAMES, kind) || kind === 'bowling') kind = 'baloot';
+    if (!Object.hasOwn(GAME_NAMES, kind)) kind = 'baloot';
     const v = (VARIANTS[kind].includes(variant) ? variant : 'classic') as GameVariant;
     this.t = this.stamp(newTable(`local-${this.now()}`, user, true, this.now(), kind, v));
     this.schedule();
@@ -217,7 +217,7 @@ export class LocalRoom {
       }
       case 'changeGame': {
         const kind = msg.kind as GameKind;
-        if (!Object.hasOwn(GAME_NAMES, kind) || kind === 'bowling') throw new Error('bad-request');
+        if (!Object.hasOwn(GAME_NAMES, kind)) throw new Error('bad-request');
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         this.save(changeGame(t, kind, variant));
         this.broadcast([`غيّرت اللعبة إلى ${gameTitle(kind, variant)}`]);

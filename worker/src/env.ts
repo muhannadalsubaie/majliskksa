@@ -2,7 +2,6 @@ import type { TableRoom } from './table-room';
 import type { UserHub } from './user-hub';
 import type { VoiceRoom } from './voice-room';
 import type { Presence } from './presence';
-import type { BowlingRoom } from './bowling-room';
 import type { TourRoom } from './tour-room';
 
 export interface Env {
@@ -18,8 +17,6 @@ export interface Env {
   VOICES: DurableObjectNamespace<VoiceRoom>;
   /** المتصلون في التطبيق كله (غرفة وحدة): العدد يتحدث على طول، والقائمة عند الطلب */
   PRESENCE: DurableObjectNamespace<Presence>;
-  /** غرف البولينج أونلاين: موجودة في الخادم التجريبي بس */
-  BOWLING?: DurableObjectNamespace<BowlingRoom>;
   /** البطولات: موجودة في الخادم التجريبي بس */
   TOURS?: DurableObjectNamespace<TourRoom>;
   /** للتطوير المحلي فقط (ملف .dev.vars): يسمح بتوكنات وهمية ويتجاوز العملات. لا يُضبط في الإنتاج أبداً. */

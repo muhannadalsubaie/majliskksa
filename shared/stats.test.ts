@@ -3,8 +3,8 @@ import { addResult, medalOf, monthKey, prevMonthKey, statChanges, statEntries } 
 import type { TableData } from './table';
 
 const m = (uid: string, isBot = false) => ({ uid, username: uid, isBot });
-const base = (seats: ReturnType<typeof m>[], bowling: TableData['bowling']) =>
-  ({ id: 'x', ownerUid: 'a', isPrivate: false, createdAt: 0, seats, spectators: [], paid: [], game: null, botCount: 0, kind: 'bowling', bowling }) as unknown as TableData;
+const base = (seats: ReturnType<typeof m>[], ludo: { over: boolean; winner?: number } | null) =>
+  ({ id: 'x', ownerUid: 'a', isPrivate: false, createdAt: 0, seats, spectators: [], paid: [], game: null, botCount: 0, kind: 'ludo', ludo: ludo && { phase: ludo.over ? 'over' : 'play', winner: ludo.winner ?? null, rules: { teams: false } } }) as unknown as TableData;
 
 describe('stats', () => {
   it('month key uses Riyadh midnight', () => {
@@ -21,16 +21,16 @@ describe('stats', () => {
     expect([medalOf(2), medalOf(3), medalOf(5), medalOf(10)]).toEqual([0, 1, 2, 3]);
   });
   it('needs humans on both sides', () => {
-    const t = base([m('a'), m('b', true)], { no: 1, over: true, totals: [100, 50], theme: '', room: '', names: [], seats: [0, 1] });
+    const t = base([m('a'), m('b', true)], { over: true, winner: 0 });
     expect(statEntries(t, { winners: [0] })).toEqual([]);
     const t2 = base([m('a'), m('b'), m('c', true)], null);
     expect(statEntries(t2, { winners: [0] }).map((e) => e.res)).toEqual(['w', 'l']);
   });
-  it('bowling match end and leaving mid-match', () => {
-    const live = base([m('a'), m('b'), m('c')], { no: 1, over: false, totals: [], theme: '', room: '', names: [], seats: [0, 1, 2] });
-    const done = base([m('a'), m('b'), m('c')], { no: 1, over: true, totals: [120, 90, 120], theme: '', room: '', names: [], seats: [0, 1, 2] });
-    expect(statChanges(live, done)?.entries.map((e) => `${e.uid}${e.res}`)).toEqual(['aw', 'cw', 'bl']);
-    const left = base([m('a'), m('bot', true), m('c')], live.bowling);
+  it('match end and leaving mid-match', () => {
+    const live = base([m('a'), m('b'), m('c')], { over: false });
+    const done = base([m('a'), m('b'), m('c')], { over: true, winner: 0 });
+    expect(statChanges(live, done)?.entries.map((e) => `${e.uid}${e.res}`)).toEqual(['aw', 'bl', 'cl']);
+    const left = base([m('a'), m('bot', true), m('c')], { over: false });
     expect(statChanges(live, left)?.entries).toEqual([{ uid: 'b', username: 'b', res: 'l' }]);
     expect(statChanges(done, done)).toBeNull();
   });

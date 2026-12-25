@@ -69,8 +69,6 @@
           { "name": "HUBS", "class_name": "UserHub" },
           { "name": "VOICES", "class_name": "VoiceRoom" },
           { "name": "PRESENCE", "class_name": "Presence" },
-          // البولينج أونلاين (التجريبي بس)
-          { "name": "BOWLING", "class_name": "BowlingRoom" },
           // البطولات (التجريبي بس)
           { "name": "TOURS", "class_name": "TourRoom" }
         ]
@@ -81,7 +79,9 @@
         { "tag": "v3", "new_sqlite_classes": ["VoiceRoom"] },
         { "tag": "v4", "new_sqlite_classes": ["Presence"] },
         { "tag": "v5", "new_sqlite_classes": ["BowlingRoom"] },
-        { "tag": "v6", "new_sqlite_classes": ["TourRoom"] }
+        { "tag": "v6", "new_sqlite_classes": ["TourRoom"] },
+        // البولينج انحذف نهائياً (v5 باقي لأنه سجل قديم، وهذا يمسح غرفه وبياناتها)
+        { "tag": "v7", "deleted_classes": ["BowlingRoom"] }
       ],
       "vars": {
         "STAGING": "1",

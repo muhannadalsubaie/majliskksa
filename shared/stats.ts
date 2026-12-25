@@ -44,12 +44,6 @@ export function addResult(s: GameStat | undefined, r: 'w' | 'l' | 'd'): GameStat
 /** نتيجة المباراة لما تخلص: مقاعد الفائزين (فاضية = تعادل) */
 export function matchResult(t: TableData): { winners: number[] } | null {
   const occupied = t.seats.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
-  if (t.bowling) {
-    if (!t.bowling.over || !t.bowling.totals.length) return null;
-    const best = Math.max(...t.bowling.totals);
-    const w = t.bowling.seats.filter((_, k) => t.bowling!.totals[k] === best);
-    return { winners: w.length === t.bowling.seats.length ? [] : w };
-  }
   if (t.cards) {
     if (!CARD_ENGINES[t.cards.game].over(t.cards.state)) return null;
     const win = t.cards.fx?.win;
@@ -98,7 +92,7 @@ export function statEntries(t: TableData, r: { winners: number[] }): StatEntry[]
 }
 
 const activeMatch = (t: TableData) => Boolean(t.game && t.game.phase !== 'matchOver')
-  || Boolean(t.bowling && !t.bowling.over) || Boolean(t.cards && !CARD_ENGINES[t.cards.game].over(t.cards.state))
+  || Boolean(t.cards && !CARD_ENGINES[t.cards.game].over(t.cards.state))
   || Boolean(t.domino && t.domino.phase !== 'matchOver') || t.jackaroo?.phase === 'playing' || Boolean(t.ludo && t.ludo.phase !== 'over');
 
 /**
