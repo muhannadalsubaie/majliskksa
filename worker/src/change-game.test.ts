@@ -74,7 +74,19 @@ describe('تغيير اللعبة بين القديمة والجديدة', () =>
     await r.obj.joinTable({ uid: 'b', username: 'خالد' });
     await r.game('chess');
     expect(r.kind()).toBe('baloot');
-    expect(r.errors()).toEqual(['لازم خالد يحدّث التطبيق عشان هاللعبة']);
+    expect(r.errors()).toEqual([]);
+    expect(r.own.sent.filter((m) => m.type === 'notice').map((m) => m.message)).toEqual(['خالد لم يحدث التطبيق، لا يمكنك الانتقال للعبة']);
+  });
+  it('الجيل ٤: رسالة خفيفة لصاحب الطلب بس، بكل الأسماء، والحركة ما تنعاد', async () => {
+    const r = await room({ own: 4, a: 0, b: 2 });
+    await r.obj.joinTable({ uid: 'a', username: 'فهد' });
+    await r.obj.joinTable({ uid: 'b', username: 'خالد' });
+    const b = r.connect('b');
+    r.own.sent.length = 0;
+    await r.obj.webSocketMessage(r.own, JSON.stringify({ type: 'changeGame', kind: 'pool', mid: 'm1' }));
+    expect(r.own.sent).toEqual([{ type: 'tip', message: 'فهد وخالد لم يحدثوا التطبيق، لا يمكنك الانتقال للعبة' }, { type: 'ack', mid: 'm1' }]);
+    expect(b.sent).toEqual([]);
+    expect(r.kind()).toBe('baloot');
   });
   it('قفل الطاولة والنشر في الطريق: ما تبقى طاولة وهمية', async () => {
     const r = await room({ own: 3 });

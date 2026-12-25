@@ -959,11 +959,25 @@ export class TableRoom extends DurableObject<Env> {
    * فيه أحد في الطاولة (لاعب أو متفرج) نسخته ما تعرف الجيل المطلوب؟ اللي اتصاله مفصول الحين (جواله مقفل أو نته طاح)
    * نسأل عن آخر نسخة دخل منها، وما نحسبه نسخة قديمة
    */
-  private async anyOldApp(t: TableData, min: number): Promise<string | null> {
+  private async oldApps(t: TableData, min: number): Promise<string[]> {
     const people = [...t.seats.filter((m): m is NonNullable<typeof m> => !!m && !m.isBot), ...t.spectators];
     const off = people.filter((m) => !this.newApp(m.uid, min));
     const gens = await Promise.all(off.map((m) => this.env.HUBS.get(this.env.HUBS.idFromName(m.uid)).appGen().catch(() => 0)));
-    return off.find((_, i) => gens[i] < min)?.username ?? null;
+    return off.filter((_, i) => gens[i] < min).map((m) => m.username);
+  }
+  /**
+   * فيه أحد نسخته قديمة: رسالة لصاحب الطلب بس، خفيفة أسفل الشاشة ثانية ونص وقارئ الشاشة يقراها على طول
+   * (tip من الجيل ٤، واللي قبله ما يعرفها فتطلع له تنبيه). true = ممنوع
+   */
+  private async blockedByOld(t: TableData, uid: string, min: number, what: string): Promise<boolean> {
+    const old = await this.oldApps(t, min);
+    if (!old.length) return false;
+    const message = `${old.join(' و')} ${old.length === 1 ? 'لم يحدث' : 'لم يحدثوا'} التطبيق، لا يمكنك ${what}`;
+    for (const w of this.ctx.getWebSockets()) {
+      const a = w.deserializeAttachment() as { uid?: string; gen?: number } | null;
+      if (a?.uid === uid) this.out(w, JSON.stringify({ type: (a.gen ?? 0) >= 4 ? 'tip' : 'notice', message }));
+    }
+    return true;
   }
   /** القيد الحر يحتاج التطبيق الجديد (الجيل ٤): القديم ما عنده شاشة تحديد الورقة */
   private async needFreeQaidApp(uid: string, name: string) {
@@ -1794,10 +1808,7 @@ export class TableRoom extends DurableObject<Env> {
         // الألعاب الجديدة: للنسخة اللي تعرفها بس
         if (!STAGING && NEW_KINDS.includes(kind) && !this.newApp(uid, minGen(kind))) throw new Error('bad-request');
         // لعبة جديدة والطاولة فيها أحد بالنسخة القديمة (لاعب أو متفرج): ما تعرفها، فلازم يحدّث أول
-        if (!STAGING && NEW_KINDS.includes(kind)) {
-          const old = await this.anyOldApp(t, minGen(kind));
-          if (old) throw new IllegalAction(`لازم ${old} يحدّث التطبيق عشان هاللعبة`);
-        }
+        if (!STAGING && NEW_KINDS.includes(kind) && await this.blockedByOld(t, uid, minGen(kind), 'الانتقال للعبة')) break;
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         const next = changeGame(t, kind, variant);
         // عملتين من المالك (المشترك مجاناً): للنسخة اللي تعرض السعر على الزر بس
@@ -1812,10 +1823,7 @@ export class TableRoom extends DurableObject<Env> {
         if (!isOwner) throw new Error('not-owner');
         if (t.game || otherActive(t)) throw new Error('game-running');
         // كنكان أول نزول ٧٢: جديد، والنسخة القديمة من التطبيق ما تعرفه
-        if (!STAGING && kindOf(t) === 'konkan' && msg.key === 'open' && Number(msg.value)) {
-          const old = await this.anyOldApp(t, 2);
-          if (old) throw new IllegalAction(`لازم ${old} يحدّث التطبيق عشان أول نزول 72`);
-        }
+        if (!STAGING && kindOf(t) === 'konkan' && msg.key === 'open' && Number(msg.value) && await this.blockedByOld(t, uid, 2, 'اختيار أول نزول 72')) break;
         const next = typeof msg.key === 'string' ? setOpt(t, msg.key, msg.value) : setGameOptions(t, { teams: msg.teams, complex: msg.complex, target: typeof msg.target === 'number' ? msg.target : undefined, level: typeof msg.level === 'number' ? msg.level : undefined });
         if (next === t) break;
         await this.save(next);
