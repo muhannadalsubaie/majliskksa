@@ -3,7 +3,7 @@
 // فلا تحتاج التطبيقات تعيد كتابة قوانين الألعاب — ترسم اللوحة وتعرض الأزرار وترسل الحركة كما هي.
 import { type DominoState, type Tile, canDraw, canLock, canPass, ends, fits, playable, sameTile, sideOf } from './domino/engine';
 import { endsLabel, handTileLabel, lineLabel, sideName as dominoSideName } from './domino/labels';
-import { type JackarooState, controlledOwner as jkOwner, movesForCard, mustBurn, nextPlayer as jkNext } from './jackaroo/engine';
+import { type JackarooState, type MarbleRef, legalMoves, controlledOwner as jkOwner, movesForCard, mustBurn, nextPlayer as jkNext } from './jackaroo/engine';
 import { boardSummary as jkBoard, opponentsSummary as jkOpp, cardHint, cardName, marblePlace, moveText } from './jackaroo/labels';
 import { type LudoState, controlledOwner as ludoOwner, moveOptions, poolOf } from './ludo/engine';
 import { boardSummary as ludoBoard, optionText, rollName, squareText } from './ludo/labels';
@@ -34,6 +34,8 @@ export interface DominoUi {
 }
 
 export interface JackarooUi {
+  /** السبعة نصها: عليك تختار الحجر اللي يمشي بالباقي (حتى والأول لسه يمشي). moved = اللي مشى وما ينضغط */
+  seven?: { left: number; moved: MarbleRef; options: { marble: MarbleRef; text: string }[] } | null;
   myTurn: boolean;
   burning: boolean;
   hand: { label: string; usable: boolean; moves: { move: unknown; text: string }[] }[];
@@ -97,7 +99,9 @@ export function dominoUi(s: DominoState, mySeat: number | null, names: string[])
 
 export function jackarooUi(s: JackarooState, mySeat: number | null, names: string[]): JackarooUi {
   const me = mySeat ?? -1;
-  const myTurn = mySeat !== null && s.phase === 'playing' && s.turn === mySeat;
+  // السبعة والحجر الثاني معروف: يمشي لحاله، ما عليك شي
+  const k = s.seven, auto = !!k && (!!k.then || k.next.length === 1);
+  const myTurn = mySeat !== null && s.phase === 'playing' && s.turn === mySeat && !auto;
   const burning = myTurn && mustBurn(s, me);
   const hand = mySeat === null ? [] : s.hands[mySeat].map((c) => {
     const moves = myTurn && !burning ? movesForCard(s, me, c) : [];
@@ -114,8 +118,12 @@ export function jackarooUi(s: JackarooState, mySeat: number | null, names: strin
       s.marbles[owner].map((_, index) => `${index + 1} ${marblePlace(s, { owner, index })}`).join('، ')}`;
   }
   return {
+    seven: k && !auto && mySeat !== null && s.turn === mySeat ? {
+      left: k.left, moved: k.marble,
+      options: legalMoves(s, me).map(({ move }) => ({ marble: (move as { marble: MarbleRef }).marble, text: moveText(move, names, me, me, jkNext(s, me), s) })),
+    } : null,
     myTurn, burning, hand, boardText: jkBoard(s, names, me), oppText: jkOpp(s, names, me), mineText,
-    prompt: !myTurn ? '' : s.forcedBurn === me ? 'دورك: عليك أن تحرق ورقة' : burning ? 'دورك: لا لعب صالح، احرق ورقة' : 'دورك',
+    prompt: !myTurn ? '' : k ? `اختر الحجر اللي يمشي ${k.left}` : s.forcedBurn === me ? 'دورك: عليك أن تحرق ورقة' : burning ? 'دورك: لا لعب صالح، احرق ورقة' : 'دورك',
   };
 }
 

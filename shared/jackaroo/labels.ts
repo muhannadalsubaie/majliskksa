@@ -114,7 +114,8 @@ export function moveAnnouncement(s: JackarooState, names: string[], me: number):
   if (!r) return [];
   const who = r.seat === me ? 'أنت' : names[r.seat];
   if (!r.move) return [`${who} حرق ${cardName(r.card)}`, ...autoBurnText(s, names, me)];
-  const out = [`${who} لعب ${cardName(r.card)}: ${moveText(r.move, names, me, r.seat, nextPlayer(s, r.seat))}`];
+  const did = r.seven === 'rest' ? who : `${who} لعب ${cardName(r.card)}`;
+  const out = [`${did}: ${moveText(r.move, names, me, r.seat, nextPlayer(s, r.seat))}`];
   // وين وقف كل حجر تحرك (رقم الخانة نفسه للجميع)
   const where = movedMarbles(r.move).filter((m) => !r.captured.some((c) => c.owner === m.owner && c.index === m.index))
     .map((m) => `${marbleName(m, names, me)} ${marblePlace(s, m)}`);

@@ -9,7 +9,7 @@ import { CardsError } from '../cards/types';
 import { DominoError } from '../domino/engine';
 import { setOpt, optText } from '../gameopts';
 import {
-  type GameKind, type GameVariant, GAME_NAMES, VARIANTS, applyOther, gameTitle, kindOf, otherActive, parseCards, parseDomino, parseJackaroo, parseLudo,
+  type GameKind, type GameVariant, GAME_NAMES, VARIANTS, applyOther, queueSeven, gameTitle, kindOf, otherActive, parseCards, parseDomino, parseJackaroo, parseLudo,
 } from '../games';
 import { JackarooError } from '../jackaroo/engine';
 import { LudoError } from '../ludo/engine';
@@ -122,7 +122,11 @@ export class LocalRoom {
         if (seat === null || !t[msg.type]) throw new Error('not-a-player');
         const action = msg.type === 'domino' ? parseDomino(msg.action, seat) : msg.type === 'jackaroo' ? parseJackaroo(msg.action, seat) : parseLudo(msg.action, seat);
         if (!action) throw new Error('bad-action');
-        if (holding(t, this.now())) break;
+        if (holding(t, this.now())) {
+          const q = msg.type === 'jackaroo' ? queueSeven(t, action) : null;
+          if (q) { this.save(q); this.broadcast([]); }
+          break;
+        }
         const r = applyOther(this.lockCaps(t), action, rng);
         this.save(r.table);
         this.broadcast(r.events);

@@ -72,6 +72,8 @@ export interface MoveRecord {
   enteredSafe: MarbleRef[];
   /** الورقة التي أُحرقت من يد التالي (البنت السوداء) */
   discarded?: Card;
+  /** السبعة المقسومة: first = مشى الحجر الأول، rest = كمّل الثاني بالباقي */
+  seven?: 'first' | 'rest';
 }
 
 export interface JackarooState {
@@ -98,6 +100,12 @@ export interface JackarooState {
   winner?: number | null;
   /** لاعبون ما عندهم أي لعب صالح بكل أوراقهم: انحرقت أوراقهم تلقائياً وتجاوزهم الدور لين التوزيعة الجاية */
   autoBurned?: number[] | null;
+  /**
+   * السبعة نصها: مشى الحجر الأول (marble) والدور باقي عند نفس اللاعب لين يمشي حجر ثاني بالباقي (left).
+   * next = الأحجار اللي تقدر تكمل، وthen = الحجر المختار من قبل (الروبوت، والتطبيق القديم اللي يرسل التقسيمة كاملة).
+   * الورقة نزلت على الأرض مع الحجر الأول.
+   */
+  seven?: { card: Card; marble: MarbleRef; left: number; next: MarbleRef[]; then?: MarbleRef } | null;
 }
 
 export type JackarooAction =
@@ -341,6 +349,7 @@ const refsOf = (owner: number): MarbleRef[] => [0, 1, 2, 3].map((index) => ({ ow
 
 /** كل الحركات الممكنة بهذه الورقة لهذا اللاعب */
 export function movesForCard(s: JackarooState, seat: number, card: Card): MoveSpec[] {
+  if (s.seven) return []; // سبعة نصها: ما تنلعب ورقة لين تكمل
   const owner = controlledOwner(s, seat);
   const mine = refsOf(owner);
   const out: MoveSpec[] = [];
@@ -402,8 +411,13 @@ export function movesForCard(s: JackarooState, seat: number, card: Card): MoveSp
   return out;
 }
 
+/** تكملة السبعة: كل حجر يقدر يمشي بالباقي */
+const sevenMoves = (k: NonNullable<JackarooState['seven']>): LegalMove[] =>
+  k.next.map((marble) => ({ card: k.card, move: { kind: 'forward', marble, steps: k.left } }));
+
 export function legalMoves(s: JackarooState, seat: number): LegalMove[] {
   if (s.phase !== 'playing' || s.turn !== seat || s.forcedBurn === seat) return [];
+  if (s.seven) return sevenMoves(s.seven);
   return s.hands[seat].flatMap((card) => movesForCard(s, seat, card).map((move) => ({ card, move })));
 }
 
@@ -442,7 +456,7 @@ function execute(s: JackarooState, move: MoveSpec): { state: JackarooState; capt
   switch (move.kind) {
     case 'out': return { state: apply(s, takeOut(s, move.marble)), captured, enteredSafe };
     // الخمسة على حجر غيرك: ما يدخل منطقة أمان صاحبه (يكمل اللفة)
-    case 'forward': return { state: apply(s, stepForward(s, move.marble, move.steps, false, move.marble.owner !== controlledOwner(s, s.turn)), move.marble), captured, enteredSafe };
+    case 'forward': return { state: apply(s, stepForward(s, move.marble, move.steps, false, !s.seven && move.marble.owner !== controlledOwner(s, s.turn)), move.marble), captured, enteredSafe };
     case 'back': return { state: apply(s, stepBack(s, move.marble, move.steps)), captured, enteredSafe };
     case 'swap': return { state: apply(s, swap(s, move.mine, move.other)), captured, enteredSafe };
     case 'split': {
@@ -461,12 +475,36 @@ export function previewMove(s: JackarooState, move: MoveSpec): JackarooState | n
   try { return execute(s, move).state; } catch { return null; }
 }
 
+/** أول نص السبعة: حجر يمشي أقل من 7، ولازم يكون فيه حجر ثاني يقدر يمشي بالباقي بعده. null = مو هالنوع */
+function sevenFirst(s: JackarooState, a: Extract<JackarooAction, { type: 'play' }>): JackarooState | null {
+  const m = a.move;
+  if (s.seven || a.card.rank !== '7' || m.kind !== 'forward' || !m.marble || m.steps === 7) return null;
+  const next: MarbleRef[] = [];
+  let marble: MarbleRef | null = null;
+  for (const x of movesForCard(s, a.seat, a.card)) {
+    if (x.kind !== 'split' || !sameRef(x.parts[0].marble, m.marble) || x.parts[0].steps !== m.steps) continue;
+    marble = x.parts[0].marble;
+    next.push(x.parts[1].marble);
+  }
+  if (!marble) return fail('حركة غير صالحة');
+  const steps = m.steps;
+  const r = execute(s, { kind: 'forward', marble, steps });
+  return {
+    ...r.state, autoBurned: null,
+    hands: s.hands.map((h, i) => (i === a.seat ? h.filter((c) => !sameCard(c, a.card)) : h)),
+    pile: [...s.pile, a.card],
+    seven: { card: s.hands[a.seat].find((c) => sameCard(c, a.card))!, marble, left: 7 - steps, next: next.sort((x, y) => x.index - y.index) },
+    lastMove: { seat: a.seat, card: a.card, move: { kind: 'forward', marble, steps }, captured: r.captured, enteredSafe: r.enteredSafe, seven: 'first' },
+  };
+}
+
 export function applyJackaroo(s: JackarooState, a: JackarooAction, rng: Rng): JackarooState {
   if (s.phase !== 'playing') fail('انتهت اللعبة');
   if (s.turn !== a.seat) fail('ليس دورك');
-  const inHand = s.hands[a.seat].find((c) => sameCard(c, a.card));
+  const rest = s.seven;
+  const inHand = rest ? sameCard(rest.card, a.card) : s.hands[a.seat].find((c) => sameCard(c, a.card));
   if (!inHand) fail('الورقة ليست معك');
-  const hands = s.hands.map((h, i) => (i === a.seat ? h.filter((c) => !sameCard(c, a.card)) : h));
+  const hands = s.hands.map((h, i) => (i === a.seat && !rest ? h.filter((c) => !sameCard(c, a.card)) : h));
   let next: JackarooState;
   let record: MoveRecord;
   if (a.type === 'burn') {
@@ -475,13 +513,16 @@ export function applyJackaroo(s: JackarooState, a: JackarooAction, rng: Rng): Ja
     record = { seat: a.seat, card: a.card, move: null, captured: [], enteredSafe: [] };
   } else {
     if (s.forcedBurn === a.seat) fail('عليك أن تحرق ورقة');
+    const half = sevenFirst(s, a);
+    if (half) return half;
     // ننفذ الحركة اللي ولّدها الخادم نفسها (مو اللي أرسلها التطبيق)، عشان ما يتسلل أي حقل غيّره التطبيق
-    const move = movesForCard(s, a.seat, a.card).find((m) => sameMove(m, a.move));
+    const move = (rest ? sevenMoves(rest).map((m) => m.move) : movesForCard(s, a.seat, a.card)).find((m) => sameMove(m, a.move));
     if (!move) fail('حركة غير صالحة');
     const legal = move!;
     const r = execute(s, legal);
-    next = { ...r.state, hands, pile: [...s.pile, a.card] };
-    record = { seat: a.seat, card: a.card, move: legal, captured: r.captured, enteredSafe: r.enteredSafe };
+    next = { ...r.state, hands, pile: rest ? s.pile : [...s.pile, a.card] };
+    record = { seat: a.seat, card: a.card, move: legal, captured: r.captured, enteredSafe: r.enteredSafe, ...(rest ? { seven: 'rest' as const } : {}) };
+    next.seven = null;
     // العشرة: اللاعب التالي يحرق ورقة ويضيع دوره
     if (legal.kind === 'skipNext' && hands[nextPlayer(s, a.seat)].length > 0) next.forcedBurn = nextPlayer(s, a.seat);
     // البنت السوداء (كمبلكس): الورقة المختارة من أوراق التالي تُحرق (دوره لا يضيع)

@@ -21,7 +21,7 @@ import {
 import { optText, setOpt } from '../../shared/gameopts';
 import { newOnly, oldKonkanWords, tableGen } from './old-app';
 import type { PoolState } from '../../shared/cards/pool';
-import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, minGen, GAME_NAMES, VARIANTS, gameTitle, applyOther, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
+import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, minGen, GAME_NAMES, VARIANTS, gameTitle, applyOther, queueSeven, kindOf, otherActive, otherStatus, parseCards, parseDomino, parseJackaroo, parseLudo, scoreSummary } from '../../shared/games';
 import { cardsSig, isBetaUser } from '../../shared/cards';
 import { CardsError } from '../../shared/cards/types';
 import { LudoError } from '../../shared/ludo/engine';
@@ -1461,7 +1461,12 @@ export class TableRoom extends DurableObject<Env> {
         const action = msg.type === 'domino' ? parseDomino(msg.action, seat) : msg.type === 'jackaroo' ? parseJackaroo(msg.action, seat) : parseLudo(msg.action, seat);
         if (!action) throw new Error('bad-action');
         // الحجر لسه يمشي: ما يُقبل لعب جديد لين يوصل
-        if (holding(t)) break;
+        if (holding(t)) {
+          // السبعة: اختار الحجر الثاني والأول لسه يمشي
+          const q = msg.type === 'jackaroo' ? queueSeven(t, action) : null;
+          if (q) { await this.save(q); this.broadcast([]); }
+          break;
+        }
         const r = applyOther(this.withLockCaps(t), action, rng);
         await this.save(r.table);
         this.broadcast(r.events);
@@ -2046,7 +2051,7 @@ export class TableRoom extends DurableObject<Env> {
     const g = t.game;
     const game = g ? `${g.phase}|${g.scores}|${g.trickNo}|${g.trick.length}|${g.bidRound}|${g.bidsInRound}|${g.turn}|${g.qaidResult ? 1 : 0}`
       : t.domino ? `d|${t.domino.phase}|${t.domino.handNo}|${t.domino.line.length}|${t.domino.turn}|${t.domino.passes}|${t.domino.hands.map((h) => h.length)}`
-        : t.jackaroo ? `j|${t.jackaroo.phase}|${t.jackaroo.dealNo}|${t.jackaroo.turn}|${JSON.stringify(t.jackaroo.lastMove ?? null).length}|${t.jackaroo.hands.map((h) => h.length)}`
+        : t.jackaroo ? `j|${t.jackaroo.phase}|${t.jackaroo.dealNo}|${t.jackaroo.turn}|${JSON.stringify(t.jackaroo.lastMove ?? null).length}|${t.jackaroo.hands.map((h) => h.length)}|${t.jackaroo.seven?.left ?? ''}${t.jackaroo.seven?.then ? '+' : ''}`
           : t.ludo ? `l|${t.ludo.phase}|${t.ludo.turn}|${t.ludo.lastRolled?.seq ?? 0}|${t.ludo.lastMove ? JSON.stringify(t.ludo.lastMove).length : 0}|${t.ludo.tokens}`
             : t.cards ? `c|${t.cards.game}|${cardsSig(t.cards.state)}` : '';
     return `${t.matchNo}|${step.kind}|${step.seat ?? ''}|${game}`;

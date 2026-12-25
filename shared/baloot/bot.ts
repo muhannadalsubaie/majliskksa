@@ -634,6 +634,14 @@ export function choosePlayExpert(s: GameState, seat: Seat, rules = true): Card {
     if (jack) return jack;
   }
 
+  // الحكم، ونوع غير الحكم معي فيه الإكة ومعها العشرة أو الشايب: الإكة أول شي (قبل ما ينقطع النوع)، وبعدها العشرة ثم الشايب.
+  // ما نمسكها إلا لو اللي بعدي معروف إنه يقطع، أو الأكلة مقطوعة من الخصم. (في الصن ما فيه قطع: بالصغير عادي)
+  if (rules && mode === 'hokm' && led !== trump && oppsHaveTrump) {
+    const ace = legal.find((c) => c.suit === led && c.rank === 'A');
+    const cutAfter = oppsAfter.some((o) => isVoid(o, led) && !isVoid(o, trump!));
+    if (ace && !cutAfter && (has(hand, led, '10') || has(hand, led, 'K')) && (partnerWinning || winners.some((c) => sameCard(c, ace)))) return ace;
+  }
+
   if (partnerWinning) {
     const partnerCard = s.trick.find((p) => p.seat === winner)!.card;
     // أكلة الشريك مضمونة: آخر واحد، أو ورقته سيدة وما يقطعها اللي بعدي، أو اللي بعدي ما يقدر يغلبها

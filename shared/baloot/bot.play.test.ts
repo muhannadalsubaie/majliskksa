@@ -53,6 +53,26 @@ describe('البوت: أصول لعب جديدة', () => {
     });
     expect(choosePlayExpert(s, 0)).toMatchObject({ suit: 'S', rank: 'A' });
   });
+  it('الحكم: شريكك لعب نوع ومعك إكته والعشرة والشايب: الإكة أول، ثم العشرة', () => {
+    const hokm = { mode: 'hokm', trump: 'H', buyer: 0 } as GameState['contract'];
+    // شريكي (٢) بدأ بأي ورقة سبيت: صغيرة ينغلب فيها، أو ماسك الأكلة وأنا آخر واحد، أو باقي من النوع ورقتين بس
+    const tricks: { hands: string[]; trick: { seat: Seat; card: Card }[] }[] = [
+      { hands: ['AS KS 10S 7D', '9S JH 8C', '7C 8D 9D', '9H 7S'], trick: [{ seat: 2, card: c1('8S') }, { seat: 3, card: c1('JS') }] },
+      { hands: ['AS KS 10S 7D', '9S JH 8C', '7C 8D 9D', '9H 7S'], trick: [{ seat: 2, card: c1('QS') }, { seat: 3, card: c1('JS') }] },
+      { hands: ['AS KS 10S 8S', 'JH 8C 9C', '7C 8D 9D', '9H 7D 10D'], trick: [{ seat: 1, card: c1('7S') }, { seat: 2, card: c1('QS') }, { seat: 3, card: c1('9S') }] },
+    ];
+    for (const x of tricks) expect(choosePlayExpert(state(x.hands, { turn: 0, trickNo: 2, contract: hokm, trick: x.trick }), 0)).toMatchObject({ suit: 'S', rank: 'A' });
+    // بعد ما أكل بالإكة: يبدأ بالعشرة (الحكم مشتريه الخصم)
+    const next = state(['KS 10S 7D', 'JH 8C 9C', '7C 8D 9D', '9H 7S 10D'], { turn: 0, trickNo: 3, contract: { ...hokm!, buyer: 1 }, leads: [{ seat: 2, suit: 'S' }] });
+    expect(choosePlayExpert(next, 0)).toMatchObject({ suit: 'S', rank: '10' });
+  });
+  it('الحكم: اللي بعدك معروف إنه يقطع النوع: يمسك الإكة', () => {
+    const s = state(['AS KS 10S', '9H JH 8C', '7C 8D 9D', '9C 7S 8H'], {
+      turn: 0, trickNo: 4, contract: { mode: 'hokm', trump: 'H', buyer: 1 } as GameState['contract'],
+      trick: [{ seat: 2, card: c1('8S') }, { seat: 3, card: c1('JS') }], voids: [[], ['S'], [], []],
+    });
+    expect(choosePlayExpert(s, 0).rank).not.toBe('A');
+  });
   it('الصن: عادي ياكل بالصغير', () => {
     const s = state(['AS KS 8D 9C', '7D 8C', 'QS 9D', 'JS 10D'], {
       turn: 0, trickNo: 3, contract: { mode: 'sun', trump: null, buyer: 2 } as GameState['contract'],

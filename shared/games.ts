@@ -8,7 +8,7 @@ import {
 import { dominoBotAction } from './domino/bot';
 import { handAnnouncement as dominoHandText, moveAnnouncement as dominoMoveText, sideName as dominoSideName } from './domino/labels';
 import {
-  type Card, type JackarooAction, type JackarooState, type MoveSpec, COMPLEX_RULES, DEFAULT_RULES as JACKAROO_CLASSIC,
+  JackarooError, type Card, type JackarooAction, type JackarooState, type MoveSpec, COMPLEX_RULES, DEFAULT_RULES as JACKAROO_CLASSIC,
   applyJackaroo, legalMoves as jackarooLegal, newGame as newJackaroo, teamOf,
 } from './jackaroo/engine';
 import { jackarooBotAction } from './jackaroo/bot';
@@ -245,7 +245,15 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
     return { table: { ...t, domino: after, dominoLog: log }, events };
   }
   const before = t.jackaroo!;
-  const after = applyJackaroo(before, action as JackarooAction, rng);
+  // السبعة المقسومة تنلعب حجر ورا حجر عند الكل (حتى من الروبوت أو تطبيق قديم يرسلها كاملة): الأول الحين، والثاني لحاله بعده
+  const act = action as JackarooAction;
+  const parts = act.type === 'play' && act.card.rank === '7' && act.move.kind === 'split' && Array.isArray(act.move.parts) && act.move.parts.length === 2 ? act.move.parts : null;
+  let after = applyJackaroo(before, parts && act.type === 'play' ? { ...act, move: { kind: 'forward', marble: parts[0].marble, steps: parts[0].steps } } : act, rng);
+  if (parts && after.seven) {
+    const then = after.seven.next.find((m) => m.owner === parts[1].marble?.owner && m.index === parts[1].marble?.index);
+    if (!then || after.seven.left !== parts[1].steps) throw new JackarooError('حركة غير صالحة');
+    after = { ...after, seven: { ...after.seven, then } };
+  }
   // الإعلان للجميع بالأسماء (بلا "أنت")، ونهاية اللعبة باسم الفريق الفائز
   const events = jackarooMoveText(after, names(t), -1).filter((e) => !e.startsWith('فاز'));
   if (after.phase === 'over' && after.winnerTeam !== null) events.push(`انتهت اللعبة — فاز ${teamName(t, after.winnerTeam)}`);
@@ -281,6 +289,8 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
       return human(rng, 2400, 4600);
     }
   }
+  // السبعة: الحجر الثاني يمشي لحاله لو ما فيه إلا هو، أو مختار من قبل
+  if (t.jackaroo?.phase === 'playing' && sevenRest(t.jackaroo)) return 500;
   if (t.jackaroo?.phase === 'playing' && autoSeat(t, t.jackaroo.turn)) {
     const moves = jackarooLegal(t.jackaroo, t.jackaroo.turn).length;
     if (moves === 0) return human(rng, 2200, 3600); // حرق ورقة
@@ -296,6 +306,22 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
     if (moveOptions(t.ludo, t.ludo.turn).length === 1) return 900;
   }
   return null;
+}
+
+/** تكملة السبعة تلقائياً: حجر واحد بس يقدر يكمل، أو الثاني مختار من قبل */
+export function sevenRest(s: JackarooState): JackarooAction | null {
+  const k = s.seven;
+  const marble = k ? k.then ?? (k.next.length === 1 ? k.next[0] : null) : null;
+  return k && marble ? { type: 'play', seat: s.turn, card: k.card, move: { kind: 'forward', marble, steps: k.left } } : null;
+}
+
+/** اختار الحجر الثاني والأول لسه يمشي: نحفظ اختياره ويمشي بعده. null = مو هالحالة */
+export function queueSeven(t: TableData, a: unknown): TableData | null {
+  const act = a as JackarooAction, k = t.jackaroo?.seven;
+  if (!t.jackaroo || !k || sevenRest(t.jackaroo) || t.jackaroo.turn !== act.seat || act.type !== 'play' || act.move.kind !== 'forward') return null;
+  const m = act.move.marble;
+  const then = k.next.find((x) => x.owner === m?.owner && x.index === m?.index);
+  return then ? { ...t, jackaroo: { ...t.jackaroo, seven: { ...k, then } } } : null;
 }
 
 export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events: string[] } {
@@ -330,6 +356,8 @@ export function runOtherAuto(t: TableData, rng: Rng): { table: TableData; events
     const a = autoSeat(t, s.turn) ? ludoBotAction(s, s.turn) : only.length === 1 ? { type: 'move' as const, seat: s.turn, token: only[0].token, die: only[0].die } : null;
     return a ? applyOther(t, a, rng) : { table: t, events: [] };
   }
+  const rest = t.jackaroo ? sevenRest(t.jackaroo) : null;
+  if (rest) return applyOther(t, rest, rng);
   const a = t.jackaroo ? jackarooBotAction(t.jackaroo, t.jackaroo.turn) : null;
   return a ? applyOther(t, a, rng) : { table: t, events: [] };
 }
