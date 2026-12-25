@@ -8,11 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 vi.mock('cloudflare:workers', () => ({ DurableObject: class { ctx: unknown; env: unknown; constructor(ctx: unknown, env: unknown) { this.ctx = ctx; this.env = env; } } }));
 const PRO = new Set<string>();
 const CHARGES: [string, number][] = [];
-const BACK: string[] = [];
 vi.mock('./firestore', () => ({
   Firestore: class {
     async get(coll: string, id: string) { return coll === 'users' ? { proUntil: PRO.has(id) ? Date.now() + 86_400_000 : 0 } : null; }
-    async adjustCoins(uid: string, n: number) { if (n === 100) BACK.push(uid); return 1000; }
+    async adjustCoins() { return 1000; }
     async canPay() { return true; }
     async charge(uid: string, n: number) { CHARGES.push([uid, n]); return true; }
     async set() {}
@@ -174,7 +173,7 @@ function makeTour(w: ReturnType<typeof world>, raw: Record<string, unknown>, n: 
   const players = Array.from({ length: n }, (_, i) => ({ uid: U(i), name: `لاعب${i}`, st: 'p' as const }));
   const teams = spec.teamSize === 2 && !spec.draw ? Array.from({ length: n / 2 }, (_, i) => [U(2 * i), U(2 * i + 1)]) : undefined;
   const id = (w.env.TOURS as any).newUniqueId().toString();
-  return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12', counted: true };
+  return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12', week: '2026-12-20' };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); PRO.clear(); PUSHES.length = 0; CHARGES.length = 0; });
@@ -411,36 +410,22 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     const room2 = w.tour(t2.id);
     await room2.create(t2);
     for (let i = 0; i < 4; i++) await room2.respond(U(i), true);
-    // انقفلت وما انلعبت مباراة: تنلغي وترجع له من بطولات الشهر
+    // انقفلت وما انلعبت مباراة: تنلغي وترجع له من بطولات الأسبوع
     expect(await room2.cancel('org')).toEqual({ ok: true, month: '2026-12' });
     expect((await room2.get())!.phase).toBe('cancel');
     expect(await room2.cancel('org')).toEqual({ error: 'tour-locked' });
-    // بطولة من قبل تصفير العداد: إلغاؤها ما يزيد له بطولة
-    const t3 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), counted: undefined };
+    // بطولة من قبل العداد الأسبوعي: إلغاؤها ما يزيد له بطولة
+    const t3 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), week: undefined };
     await w.tour(t3.id).create(t3);
     expect(await w.tour(t3.id).cancel('org')).toEqual({ ok: true, month: '' });
-    // المدفوعة: العملات ترجع لو انلغت، يدوي أو لحالها لأن ما اكتمل العدد
-    expect(BACK).toEqual([]);
-    const t4 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), extra: true, paid: 100 };
-    await w.tour(t4.id).create(t4);
-    await w.tour(t4.id).cancel('org');
-    await new Promise((r) => setTimeout(r, 5));
-    expect(BACK).toEqual(['org']);
-    const t5 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), extra: true, paid: 100 };
-    await w.tour(t5.id).create(t5);
-    await w.runUntil(t5.inviteBy + 60_000);
-    expect((await w.tour(t5.id).get())!.phase).toBe('cancel');
-    await new Promise((r) => setTimeout(r, 5));
-    expect(BACK).toEqual(['org', 'org']);
   });
-  it('سعر البطولة: ٣ مجانية، ومن الرابعة للعاشرة ١٠٠ عملة، وبعدها الحد', async () => {
-    const { tourPrice } = await import('../../shared/tour');
-    const seen: (number | null)[] = [];
-    let made = 0, paid = 0;
-    for (let i = 0; i < 11; i++) { const p = tourPrice(made, paid, 100); seen.push(p); if (p === null) break; made++; if (p) paid++; }
-    expect(seen).toEqual([0, 0, 0, 100, 100, 100, 100, 100, 100, 100, null]);
-    // لغى مجانية بعد ما دفع: ترجع له مجانية
-    expect(tourPrice(3, 1, 100)).toBe(0);
+  it('حد البطولات: أسبوع يبدأ الأحد بتوقيت السعودية', async () => {
+    const { weekOf, TOURS_PER_WEEK } = await import('../../shared/tour');
+    expect(TOURS_PER_WEEK).toBe(3);
+    // السبت ٢٦ ديسمبر ٢٠٢٦ الساعة ١١:٥٩ بالليل، وبعدها الأحد
+    expect(weekOf(Date.UTC(2026, 11, 26, 20, 59))).toBe('2026-12-20');
+    expect(weekOf(Date.UTC(2026, 11, 26, 21, 0))).toBe('2026-12-27');
+    expect(weekOf(Date.UTC(2027, 0, 2, 12))).toBe('2026-12-27');
   });
 
   it('التأجيل: مقفل لو المنظم ما فعله، ومرة وحدة بموافقة الخصم', async () => {

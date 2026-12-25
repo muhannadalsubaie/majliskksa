@@ -322,14 +322,12 @@ export class TourRoom extends DurableObject<Env> {
     return { ok: true };
   }
 
-  /** انلغت قبل أي مباراة: ما تنحسب من بطولات الشهر، والعملات ترجع. يرجع الشهر، أو فاضي لو انحسبت */
+  /** انلغت قبل أي مباراة: ما تنحسب من بطولات الأسبوع. يرجع الشهر، أو فاضي لو انحسبت */
   private giveBack(t: Tour): string {
-    if (!t.counted || t.matches.some((m) => m.st !== 'wait')) return '';
+    const week = t.week;
+    if (!week || t.matches.some((m) => m.st !== 'wait')) return '';
     const uid = t.owner.uid;
-    this.ctx.waitUntil((async () => {
-      await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).addTourMade(t.month, -1, t.extra === true);
-      if (t.paid) await this.db().adjustCoins(uid, t.paid);
-    })().catch((e) => console.log('tour refund', String(e))));
+    this.ctx.waitUntil(this.env.HUBS.get(this.env.HUBS.idFromName(uid)).addTourMade(week, -1).catch((e) => console.log('tour count', String(e))));
     return t.month;
   }
 

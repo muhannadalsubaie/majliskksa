@@ -200,23 +200,16 @@ export class Firestore {
   async charge(uid: string, amount: number): Promise<boolean> {
     if (STAGING) return false; // الخادم التجريبي: ما ينخصم شي (false = ما فيه شي يترجع)
     // قراءة وحدة (كانت ثنتين): الخصم أسرع، والطاولة ما تنتظر
-    const r = await this.moveCoins(uid, -amount, false).catch((e: Error) => { throw e.message === 'no-profile' ? new Error('not-enough-coins') : e; });
+    const r = await this.moveCoins(uid, -amount).catch((e: Error) => { throw e.message === 'no-profile' ? new Error('not-enough-coins') : e; });
     return r.moved;
   }
 
-  /** سعر ينخصم حتى من المشترك (المطوّر بلا حد، والتجريبي مجاني). true = انخصم */
-  async chargeAll(uid: string, amount: number): Promise<boolean> {
-    if (STAGING) return false;
-    await this.adjustCoins(uid, -amount, true);
-    return true;
-  }
-
-  async adjustCoins(uid: string, delta: number, proToo = false): Promise<number> {
-    return (await this.moveCoins(uid, delta, proToo)).coins;
+  async adjustCoins(uid: string, delta: number): Promise<number> {
+    return (await this.moveCoins(uid, delta)).coins;
   }
 
   /** moved = تغيّر الرصيد فعلاً (المشترك والمطوّر ما ينخصم منهم) */
-  private async moveCoins(uid: string, delta: number, proToo: boolean): Promise<{ coins: number; moved: boolean }> {
+  private async moveCoins(uid: string, delta: number): Promise<{ coins: number; moved: boolean }> {
     // الخادم التجريبي: الرصيد الحقيقي ما يتغير أبداً (نرجع الرصيد الحالي بس)
     if (STAGING) return { coins: Number((await this.get('users', uid))?.coins ?? 0), moved: false };
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -232,7 +225,7 @@ export class Firestore {
       // حساب المطوّر: لا يُخصم منه شيء
       if (delta < 0 && doc.fields?.unlimited?.booleanValue === true) return { coins: current, moved: false };
       // المشترك في الباقة الاحترافية: ما ينخصم منه شيء طول مدة اشتراكه
-      if (delta < 0 && !proToo && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return { coins: current, moved: false };
+      if (delta < 0 && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return { coins: current, moved: false };
       const coins = current + delta;
       if (coins < 0) throw new Error('not-enough-coins');
       const patch = await fetch(

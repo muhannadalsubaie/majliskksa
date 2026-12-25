@@ -32,12 +32,8 @@ export const tourGone = (t: { phase: string; endedAt?: number; created: number }
 export const TOUR_MAX = 16;
 /** البطولة العامة (يسويها المطور والتسجيل مفتوح للكل): لين 64 فريق */
 export const OPEN_MAX = 64;
-/** البطولات الفورية المجانية في الشهر، وبعدها كل وحدة بعملات (COINS.extraTour) لين الحد */
-export const TOURS_PER_MONTH = 3;
-export const TOURS_MAX_MONTH = 10;
-/** كم ينخصم على البطولة الجاية؟ made كل اللي سواها هالشهر، وpaid المدفوعة منها. null = وصل الحد */
-export const tourPrice = (made: number, paid: number, extra: number): number | null =>
-  made >= TOURS_MAX_MONTH ? null : made - paid < TOURS_PER_MONTH ? 0 : extra;
+/** البطولات الفورية اللي ينشئها المشترك في الأسبوع (يتجدد كل يوم أحد بتوقيت السعودية) */
+export const TOURS_PER_WEEK = 3;
 /** الطاولة تنفتح قبل الموعد بـ٥ دقايق، واللي ما يضغط «جاهز» خلال ٥ دقايق من الموعد ينحسب غايب */
 export const OPEN_BEFORE_MS = 5 * 60_000;
 export const ABSENT_AFTER_MS = 5 * 60_000;
@@ -189,12 +185,8 @@ export interface Tour {
   /** آخر موعد للقبول */
   inviteBy: number;
   month: string;
-  /** انحسبت في عداد بطولات الشهر الجديد: لو انلغت ترجع له (اللي قبل التصفير ما ترجع شي) */
-  counted?: boolean;
-  /** بطولة زيادة على المجانية */
-  extra?: boolean;
-  /** عملات انخصمت على إنشائها (ترجع لو انلغت قبل أي مباراة) */
-  paid?: number;
+  /** أسبوع العداد اللي انحسبت فيه: لو انلغت قبل أي مباراة ترجع له (القديمة بدونه ما ترجع شي) */
+  week?: string;
   champ?: string;
   second?: string;
   third?: string;
@@ -220,6 +212,8 @@ export interface Tour {
 
 export type Rng = () => number;
 
+/** الأسبوع: تاريخ الأحد اللي بدأ فيه (بتوقيت السعودية) */
+export const weekOf = (now: number) => { const d = new Date(now + RIYADH_MS); return new Date(d.getTime() - d.getUTCDay() * DAY).toISOString().slice(0, 10); };
 export const monthOf = (now: number) => new Date(now + RIYADH_MS).toISOString().slice(0, 7);
 
 function shuffle<T>(xs: T[], rng: Rng): T[] {

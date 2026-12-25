@@ -31,7 +31,7 @@ export { Presence } from './presence';
 export { TourRoom } from './tour-room';
 import { notesFor, publicNote } from './notes';
 import { tourPublic, tourRow } from './tour-room';
-import { cleanSpec, tourGone, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_MAX_MONTH, TOURS_PER_MONTH, tourPrice, type Tour } from '../../shared/tour';
+import { cleanSpec, tourGone, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_PER_WEEK, weekOf, type Tour } from '../../shared/tour';
 import { pushTo } from './stats';
 
 /** إطارات الصورة بالترتيب، وعدد ألوان الاسم */
@@ -911,18 +911,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const b = await body();
       const tourStub = (id: string) => TOURS.get(TOURS.idFromString(id));
       const tid = typeof b.id === 'string' && /^[0-9a-f]{64}$/.test(b.id) ? b.id : '';
-      const month = monthOf(Date.now());
+      const month = monthOf(Date.now()), week = weekOf(Date.now());
       const proNow = async () => (await isDev()) || isPro((await new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT).get('users', user.uid))?.proUntil);
       const res = (r: { error: string } | object) => ('error' in r ? json(r, 400) : json(r));
       const friendSet = pathname === '/tours/public' ? new Set((await hub(user.uid).getState()).friends.map((f) => f.uid)) : new Set<string>();
 
       if (pathname === '/tours/quota') {
         const dev = await isDev();
-        const [made, paid] = [await hub(user.uid).toursMade(month), await hub(user.uid).toursPaid(month)];
-        const price = tourPrice(made, paid, COINS.extraTour);
-        // made/max للنسخ القديمة (المجانية بس)، والباقي للنسخة اللي تعرض السعر على الزر
-        return json({ made, max: dev ? -1 : TOURS_PER_MONTH, unlimited: dev, pro: await proNow(),
-          price: dev ? 0 : price ?? COINS.extraTour, free: Math.max(0, TOURS_PER_MONTH - (made - paid)), left: Math.max(0, TOURS_MAX_MONTH - made), cap: TOURS_MAX_MONTH });
+        const made = await hub(user.uid).toursMade(week), left = Math.max(0, TOURS_PER_WEEK - made);
+        return json({ made, max: dev ? -1 : TOURS_PER_WEEK, unlimited: dev, pro: await proNow(), price: 0, free: left, left, cap: TOURS_PER_WEEK });
       }
       if (pathname === '/tours/create') {
         if (!(await proNow())) return json({ error: 'pro-only' }, 403);
@@ -961,33 +958,21 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           const used = teams.flat();
           if (teams.length !== teamsN || new Set(used).size !== used.length) return json({ error: 'tour-spec', message: 'رتّب الفرق: كل لاعب في فريق واحد' }, 400);
         }
-        // ٣ بطولات بالشهر مجانية وبعدها كل وحدة بعملات لين ١٠، والمطور بلا حد (الحجز قبل الإنشاء عشان ما ينتجاوز بطلبين مع بعض)
+        // ٣ بطولات في الأسبوع، والمطور بلا حد (القفل عشان ما ينتجاوز الحد بطلبين مع بعض)
         if (!devAuth && !(await hub(user.uid).tryLock('tourCreate', 5000))) return json({ error: 'busy' }, 429);
-        const bank = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
-        let charged = false, done = false;
         try {
-          const price = (await isDev()) ? 0 : tourPrice(await hub(user.uid).toursMade(month), await hub(user.uid).toursPaid(month), COINS.extraTour);
-          // النسخة القديمة ما تعرض السعر (ما ترسل pay): تقف عند المجانية وما ينخصم منها شي
-          if (price === null || (price > 0 && b.pay === undefined)) return json({ error: 'tour-quota' }, 403);
-          // السعر اللي شافه على الزر غير السعر الحين (سوّى بطولة من جهاز ثاني)
-          if (price > 0 && b.pay !== price) return json({ error: 'tour-price' }, 409);
-          if (price > 0) { try { charged = await bank.chargeAll(user.uid, price); } catch (e) {
-            const low = (e as Error).message === 'not-enough-coins';
-            return json({ error: low ? 'not-enough-coins' : 'busy' }, low ? 402 : 503);
-          } }
+          if (!(await isDev()) && (await hub(user.uid).toursMade(week)) >= TOURS_PER_WEEK) return json({ error: 'tour-quota' }, 403);
           const id = TOURS.newUniqueId();
           const inviteBy = spec.instant ? now + INSTANT_CANCEL_MS : spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
-          const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month, counted: true, ...(price > 0 ? { extra: true } : {}), ...(charged ? { paid: price } : {}) };
+          const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month, week };
           await TOURS.get(id).create(tour);
-          done = true;
-          await hub(user.uid).addTourMade(month, 1, price > 0);
+          await hub(user.uid).addTourMade(week, 1);
           await Promise.all([user.uid, ...invited].map((u) => hub(u).addTour(tour.id).catch(() => {})));
           await hub('__tours__').addPublicTour(tour.id).catch(() => {});
           // الفورية والمنظم مشارك: ينتقل لغرفة الانتظار على طول
           const wait = spec.instant && play ? ((await TOURS.get(id).get().catch(() => null)) as Tour | null)?.waitRoom : undefined;
           return json({ id: tour.id, ...(wait ? { wait } : {}), ...(spec.pick && play ? { pick: true } : {}) });
         } finally {
-          if (charged && !done) await bank.adjustCoins(user.uid, COINS.extraTour).catch((e) => console.log('tour refund', String(e)));
           if (!devAuth) await hub(user.uid).unlock('tourCreate').catch(() => {});
         }
       }
