@@ -415,12 +415,15 @@ export class TableRoom extends DurableObject<Env> {
       // طاولة البطولة اللي تفرجها للمشاركين بس: ما تطلع في القائمة العامة (يوصلونها من صفحة البطولة)
       if (t.tour?.watch === 'players' || t.tourWait) { await this.unpublish(t.id, ''); return; }
       // اللعب السريع وطاولات البطولات مخفية عن النسخة القديمة: مجموعة ما يقراها العميل، والخادم يعطيها للنسخة الجديدة.
-      // الألعاب الجديدة في القائمة العادية مثل غيرها (القديم لو ضغطها السيرفر يرفض دخوله): الطاولة ما تنتقل
-      // من قائمة لقائمة كل ما تغيّرت لعبتها، فما تختفي ولا تتأخر ولا تتكرر
+      // الألعاب الجديدة تبقى في القائمة العادية (ما تنتقل من قائمة لقائمة كل ما تغيّرت لعبتها، فما تختفي ولا تتكرر)
+      // بس بعلامة locked اللي كل النسخ القديمة تخفيها، ومعها gen: الجيل ٤ وفوق يعرفها ويعرضها لو نسخته تدعمها.
+      // والنسخ اللي بينهم (تدعم اللعبة وما تعرف العلامة) توصلها نسخة ثانية (copy) من الخادم
       const hide = !STAGING && this.env.HIDE_NEW === '1' && !!(t.quick || t.tour);
       const coll = t.pinned ? 'pinnedTables' : hide ? 'newTables' : 'tables';
-      if (this.pubIn !== coll) await this.unpublish(t.id, coll);
-      await this.db().set(coll, t.id, {
+      const gen = !STAGING && this.env.HIDE_NEW === '1' && coll === 'tables' ? tableGen(t) : 0;
+      const place = gen ? 'tables+newTables' : coll;
+      if (this.pubIn !== place) await this.unpublish(t.id, place);
+      const row = {
         ...(t.pinned ? { owner: t.pinned.owner, viewers: JSON.stringify(t.pinned.viewers ?? []) } : {}),
         ownerName: memberName(t, t.ownerUid) ?? t.seats.find((m) => m && !m.isBot)?.username ?? '',
         isPrivate: t.isPrivate,
@@ -450,15 +453,17 @@ export class TableRoom extends DurableObject<Env> {
         variant: t.variant ?? 'classic',
         status: kindOf(t) !== 'baloot' ? otherStatus(t) : !t.game ? 'waiting' : t.game.phase === 'matchOver' ? 'finished' : 'playing',
         updatedAt: new Date(),
-      });
+      };
+      await this.db().set(coll, t.id, gen ? { ...row, locked: true, gen } : row);
+      if (gen) await this.db().set('newTables', t.id, { ...row, gen, copy: true });
     } catch (e) {
       console.error('publish failed', e);
     }
   }
 
-  /** يشيل ملخص الطاولة من كل المجموعات إلا وحدة ('' = من الكل) */
+  /** يشيل ملخص الطاولة من كل المجموعات إلا اللي في keep (بينها +، و'' = من الكل) */
   private async unpublish(id: string, keep: string): Promise<void> {
-    const from = ['tables', 'newTables', 'pinnedTables'].filter((c) => c !== keep && !(STAGING && c === 'newTables'));
+    const from = ['tables', 'newTables', 'pinnedTables'].filter((c) => !keep.split('+').includes(c) && !(STAGING && c === 'newTables'));
     const done = await Promise.all(from.map((c) => this.db().remove(c, id).then(() => true, (e) => { console.error('remove failed', c, e); return false; })));
     this.pubIn = done.every(Boolean) ? keep : undefined;
   }

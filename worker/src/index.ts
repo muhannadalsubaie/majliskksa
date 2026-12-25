@@ -523,6 +523,19 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       }
     }
 
+    // صديقه (أو متصل) في لعبة نسخته ما تدعمها: يبان «في طاولة» بدون اسم اللعبة (القديم يكتب «بلوت» لأي لعبة ما يعرفها)،
+    // ولو ضغط يدخل: رسالة إنه لازم يحدّث. الجيل ٤ يكتبها بالأحمر فوق زر الدخول، واللي قبله يكتب «تعذّر الانضمام»
+    // من عنده وما يعرف غيرها، فيوصله تنبيه بنفس الكلام يظهر ويقراه قارئ الشاشة (بعد لحظة، عشان ما يقطع كلام التطبيق)
+    const tooOld = (t: { gen?: number } | null) => !!t && gen < (t.gen ?? 0);
+    const needsUpdate = () => {
+      const text = 'يجب تحديث التطبيق للانضمام';
+      if (gen < QUICK_GEN) {
+        const tell = new Promise((ok) => setTimeout(ok, 700)).then(() => hub(user.uid).sendEvent({ type: 'record', text })).catch(() => {});
+        if (ctx) ctx.waitUntil(tell); else void tell;
+      }
+      return json({ error: 'needs-update', message: text }, 400);
+    };
+
     // الانضمام لطاولة: عملة من المنضم (مرة واحدة لكل طاولة)
     const joinMatch = pathname.match(/^\/tables\/([0-9a-f]{64})\/join$/);
     if (joinMatch && request.method === 'POST') {
@@ -533,7 +546,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const password = typeof body.password === 'string' ? body.password.trim().slice(0, 20) : undefined;
       const room = env.TABLES.get(env.TABLES.idFromString(joinMatch[1]));
       // النسخة القديمة ما تعرف الألعاب الجديدة ولا البطولات
-      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return needsUpdate();
       const r = await room.joinTable({ uid: user.uid, username }, invite, password);
       if (!('error' in r)) await hub(user.uid).setTable(joinMatch[1]);
       return 'error' in r ? json(r, r.error === 'not-enough-coins' ? 402 : 400) : json(r);
@@ -546,7 +559,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (reqMatch[2]) return json(await room.joinRequestStatus(user.uid));
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
-      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return needsUpdate();
       const r = await room.requestJoin({ uid: user.uid, username });
       if ('error' in r && r.notice) {
         // بعد الرد بلحظة، عشان ينقرأ بعد رسالة التطبيق العامة وما تقطعه
@@ -648,7 +661,8 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (Date.now() - newTablesCache.at > 2000) {
           newTablesCache = { at: Date.now(), rows: (await db.listFull('newTables').catch(() => [])).filter((d) => /^[0-9a-f]{64}$/.test(String(d.id))) };
         }
-        out.push(...newTablesCache.rows.filter((d) => gen >= Math.max(minGen(d.kind as GameKind), Number(d.gen ?? 0) || 0)));
+        // copy: نسخة من طاولة في القائمة العادية، للي قبل الجيل ٤ بس (الجيل ٤ يعرضها من القائمة نفسها على طول)
+        out.push(...newTablesCache.rows.filter((d) => (!d.copy || gen < QUICK_GEN) && gen >= Math.max(minGen(d.kind as GameKind), Number(d.gen ?? 0) || 0)));
       }
       return json({ tables: out });
     }
@@ -1134,7 +1148,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
-        return { ...f, online, ...(t && gen >= (t.gen ?? 0) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant, ...(t.tour ? { tableTour: t.tour } : {}) } : {}) };
+        return { ...f, online, ...(tooOld(t) ? { tableId, tablePrivate: t!.isPrivate } : t ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant, ...(t.tour ? { tableTour: t.tour } : {}) } : {}) };
       }));
       return json({ ...state, friends });
     }
@@ -1149,7 +1163,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (i >= 300) return base;
         const tableId = await hub(p.uid).currentTable().catch(() => null);
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(p.uid, user.uid).catch(() => null) : null;
-        return t && gen >= (t.gen ?? 0) ? { ...base, tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
+        return tooOld(t) ? { ...base, tableId, tablePrivate: t!.isPrivate } : t ? { ...base, tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : base;
       }));
       players.sort((a, b) => Number(b.me) - Number(a.me) || a.username.localeCompare(b.username, 'ar'));
       return json({ count: all.length, players });

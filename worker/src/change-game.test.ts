@@ -53,9 +53,21 @@ describe('تغيير اللعبة بين القديمة والجديدة', () =>
     const r = await room({ own: 3 });
     await wait(30);
     LOG.length = 0;
-    for (const k of ['pool', 'baloot', 'chess', 'ludo']) { await r.game(k); await wait(15); expect(where()).toEqual([`tables:${k}`]); }
+    for (const k of ['pool', 'baloot', 'chess', 'ludo']) { await r.game(k); await wait(15); expect(where().filter((x) => x.startsWith('tables'))).toEqual([`tables:${k}`]); }
     expect(r.errors()).toEqual([]);
-    expect(LOG.every((x) => x === 'set tables')).toBe(true);
+    expect(LOG).not.toContain('remove tables');
+  });
+  it('اللعبة الجديدة مخفية عن القديم (locked) ومعها نسخة للي تدعمها، والقديمة ظاهرة للكل', async () => {
+    const r = await room({ own: 4 });
+    await r.game('pool'); await wait(30);
+    expect(DB.get(`tables/${ID}`)).toMatchObject({ kind: 'pool', locked: true, gen: 3 });
+    expect(DB.get(`newTables/${ID}`)).toMatchObject({ kind: 'pool', locked: false, gen: 3, copy: true });
+    await r.game('scopa'); await wait(30);
+    expect(DB.get(`tables/${ID}`)).toMatchObject({ kind: 'scopa', locked: true, gen: 2 });
+    await r.game('baloot'); await wait(30);
+    expect(DB.get(`tables/${ID}`)).toMatchObject({ kind: 'baloot', locked: false });
+    expect(DB.get(`tables/${ID}`)).not.toHaveProperty('gen');
+    expect(DB.has(`newTables/${ID}`)).toBe(false);
   });
   it('تغيير سريع ورا بعض والطلب الأول بطيء: تبقى آخر لعبة، مرة وحدة', async () => {
     const r = await room({ own: 3 });
