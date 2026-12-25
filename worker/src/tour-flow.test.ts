@@ -33,7 +33,7 @@ vi.mock('./stats', () => ({
 
 const { TableRoom } = await import('./table-room');
 const { Presence } = await import('./presence');
-const { TourRoom, tourPublic } = await import('./tour-room');
+const { TourRoom, tourPublic, tourRow } = await import('./tour-room');
 const { cleanSpec } = await import('../../shared/tour');
 type Tour = import('../../shared/tour').Tour;
 
@@ -214,6 +214,11 @@ describe('بطولة كاملة (بلوت، خروج المغلوب، ٤ فرق)
     await w.runUntil(semis[0].at - 5 * 60_000 + 1000);
     expect(w.tables().length).toBe(2);
     tour = (await room.get())!;
+    // «مباشر»: المباراتين تطلع بأسماء الأربعة، والنتيجة من الطاولة
+    const lives = tourRow(tour, 'غريب', new Set()).lives;
+    expect(lives.length).toBe(2);
+    expect(lives[0].a).toContain(' و');
+    expect(typeof (await (w.env.TABLES as any).get((w.env.TABLES as any).idFromString(lives[0].table!)).liveScore())).toBe('string');
     for (const m of semis) {
       const mm = tour.matches.find((x) => x.id === m.id)!;
       expect(mm.st).toBe('open');
@@ -528,6 +533,12 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     expect(v.next?.mine).toBe(true);
     expect(v.league?.length).toBe(4);
     expect(v.matches.length).toBe(6);
+    // سطرها في صفحة البطولات
+    const row = tourRow((await room.get())!, U(0), new Set([U(1)]));
+    expect(row).toMatchObject({ phase: 'run', joined: true, invited: false, friend: true, live: 0, lives: [], open: null });
+    expect(row.rounds.map((r) => r.label)).toEqual(['الجولة 1', 'الجولة 2', 'الجولة 3']);
+    expect(row.myNext).toBeGreaterThan(0);
+    expect(tourRow((await room.get())!, 'غريب', new Set())).toMatchObject({ joined: false, mine: false, friend: false, myNext: null });
   });
 });
 

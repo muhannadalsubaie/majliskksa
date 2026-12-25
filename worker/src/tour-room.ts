@@ -874,6 +874,33 @@ export function tourPublic(t: Tour, uid: string, now = Date.now()) {
   };
 }
 
+/**
+ * سطر البطولة في صفحة البطولات (التبويبات: مباشر، بطولاتي، البطولات، النتائج).
+ * lives: المباريات اللي تقدر تتفرج عليها الحين، rounds: الجولات الجاية ومواعيدها
+ */
+export function tourRow(t: Tour, uid: string, friends: Set<string>, now = Date.now()) {
+  const v = tourPublic(t, uid, now);
+  const side = (id: string | null, name: string) => v.entrants.find((e) => e.id === id)?.names.join(' و') || name;
+  const waiting = t.matches.filter((m) => m.st === 'wait' && !m.bye);
+  const rounds: { label: string; at: number }[] = [];
+  // المجموعات تلعب جولاتها مع بعض: «الجولة ٢» مرة وحدة بدل كل مجموعة لحالها
+  for (const m of [...waiting].filter((x) => x.at > 0).sort((x, y) => x.at - y.at)) {
+    const label = m.stage === 'G' ? `الجولة ${m.round + 1}` : matchLabel(t, m);
+    if (!rounds.some((r) => r.label === label)) rounds.push({ label, at: m.at });
+  }
+  const joined = v.entrants.some((e) => e.me) || v.myInvite === 'a';
+  const next = waiting.filter((m) => m.a && m.b).reduce((a, m) => Math.min(a, m.at), Infinity);
+  return {
+    id: t.id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, teams: v.entrants.length || v.players.filter((p) => p.st !== 'd').length,
+    teamSize: t.spec.teamSize, format: t.spec.format, live: v.stats.live, champ: v.champ, second: v.second, third: v.third,
+    mine: v.entrants.some((e) => e.me) || v.isOwner || !!v.myInvite, isOwner: v.isOwner, joined, invited: v.myInvite === 'p' && !joined,
+    friend: t.players.some((p) => p.st !== 'd' && friends.has(p.uid)), instant: !!t.spec.instant,
+    next: Number.isFinite(next) ? next : null, myNext: v.next && v.next.st === 'wait' ? v.next.at : null, startAt: t.phase === 'invite' ? t.spec.startAt : 0,
+    open: v.phase === 'invite' ? v.open : null, rounds: rounds.slice(0, 8), endedAt: t.endedAt ?? null,
+    lives: v.matches.filter((m) => m.canWatch).slice(0, 12).map((m) => ({ id: m.id, label: m.label, a: side(m.ea, m.a), b: side(m.eb, m.b), st: m.st, table: m.table, mine: m.mine, score: '' })),
+  };
+}
+
 /** مشارك في البطولة (في فريق) */
 const this0 = (t: Tour, uid: string) => t.entrants.some((e) => e.uids.includes(uid));
 

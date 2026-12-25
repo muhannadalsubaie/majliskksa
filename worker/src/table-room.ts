@@ -1000,6 +1000,8 @@ export class TableRoom extends DurableObject<Env> {
     if (gen < 4) throw new IllegalAction(`عرض التعادل: لازم ${p.username} يحدّث التطبيق`);
   }
   /** أقل جيل من التطبيق يعرف يشغّل الطاولة (لعبة جديدة أو بطولة، دائماً حتى بعد فتح الإخفاء) */
+  /** النتيجة الحالية (صفحة البطولات، تبويب مباشر) */
+  async liveScore(): Promise<string> { const t = await this.load(); return t ? scoreSummary(t) : ''; }
   async needsGen(): Promise<number> { const t = await this.load(); return t && !STAGING ? tableGen(t) : 0; }
 
   /** tableId: طاولة ثانية بدل هذي (صديقه في غرفة انتظار البطولة وهو مو مشارك: يتفرج على مباراة شغالة منها) */

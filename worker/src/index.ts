@@ -30,7 +30,7 @@ export { VoiceRoom } from './voice-room';
 export { Presence } from './presence';
 export { TourRoom } from './tour-room';
 import { notesFor, publicNote } from './notes';
-import { tourPublic } from './tour-room';
+import { tourPublic, tourRow } from './tour-room';
 import { cleanSpec, tourGone, INSTANT_CANCEL_MS, monthOf, OPEN_MAX, TOUR_MAX, TOUR_MIN, TOURS_MAX_MONTH, TOURS_PER_MONTH, tourPrice, type Tour } from '../../shared/tour';
 import { pushTo } from './stats';
 
@@ -1058,17 +1058,15 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           const t = (await tourStub(id).get().catch(() => null)) as Tour | null;
           // اللي خلصت أو انلغت: تبقى ٢٤ ساعة، بعدها تطلع من القائمة
           if (!t || tourGone(t, now)) { gone.push(id); return null; }
-          const v = tourPublic(t, user.uid, now);
-          const friendIn = t.players.some((p) => p.st !== 'd' && friendSet.has(p.uid));
-          const live = t.matches.filter((m) => m.st === 'live').length;
-          return { id, name: v.name, game: v.game, kind: v.kind, phase: v.phase, owner: v.owner, teams: v.entrants.length || v.players.filter((p) => p.st !== 'd').length,
-            teamSize: t.spec.teamSize, format: t.spec.format, live, champ: v.champ, mine: v.entrants.some((e) => e.me) || v.isOwner || !!v.myInvite, friend: friendIn,
-            next: t.matches.filter((m) => m.st === 'wait' && m.a && m.b).reduce((a, m) => Math.min(a, m.at), Infinity) };
+          const row = tourRow(t, user.uid, friendSet, now);
+          // نتيجة كل مباراة شغالة الحين (من طاولتها)
+          await Promise.all(row.lives.map(async (m) => { if (m.st === 'live' && m.table) m.score = await env.TABLES.get(env.TABLES.idFromString(m.table)).liveScore().catch(() => ''); }));
+          return row;
         }))).filter((x): x is NonNullable<typeof x> => !!x);
         if (gone.length) await reg.removePublicTours(gone).catch(() => {});
         const rank = (x: (typeof list)[number]) => (x.phase === 'run' ? 0 : x.phase === 'invite' ? 1 : 2);
         list.sort((a, b) => rank(a) - rank(b) || Number(b.mine) - Number(a.mine) || Number(b.friend) - Number(a.friend) || b.live - a.live);
-        return json({ tours: list.map((x) => ({ ...x, next: Number.isFinite(x.next) ? x.next : null })) });
+        return json({ tours: list });
       }
       if (!tid) return json({ error: 'bad-request' }, 400);
       const stub = tourStub(tid);
