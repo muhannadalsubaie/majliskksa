@@ -97,6 +97,7 @@ export function moveText(move: MoveSpec, names: string[], me: number, actor = me
     case 'back': return `${n(move.marble)} يرجع ${move.steps} للخلف`;
     case 'swap': return `تبديل ${n(move.mine)} مع ${n(move.other)}`;
     case 'split': return move.parts.map((p) => `${n(p.marble)} ${p.steps}`).join('، و');
+    case 'open': return '';
     case 'skipNext': return `${names[next]} يحرق ورقة ويضيع دوره`;
     case 'kingRun': return `${n(move.marble)} يتقدم ${move.steps} ويأكل كل حجر يمر عليه`;
     case 'discardNext': return `حرق الورقة رقم ${move.index + 1} من أوراق ${names[next]}`;
@@ -114,6 +115,7 @@ export function moveAnnouncement(s: JackarooState, names: string[], me: number):
   if (!r) return [];
   const who = r.seat === me ? 'أنت' : names[r.seat];
   if (!r.move) return [`${who} حرق ${cardName(r.card)}`, ...autoBurnText(s, names, me)];
+  if (r.move.kind === 'open') return [`${who} لعب ${cardName(r.card)}`];
   const did = r.seven === 'rest' ? who : `${who} لعب ${cardName(r.card)}`;
   const out = [`${did}: ${moveText(r.move, names, me, r.seat, nextPlayer(s, r.seat))}`];
   // وين وقف كل حجر تحرك (رقم الخانة نفسه للجميع)

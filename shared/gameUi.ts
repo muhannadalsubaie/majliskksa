@@ -34,8 +34,11 @@ export interface DominoUi {
 }
 
 export interface JackarooUi {
-  /** السبعة نصها: عليك تختار الحجر اللي يمشي بالباقي (حتى والأول لسه يمشي). moved = اللي مشى وما ينضغط */
-  seven?: { left: number; moved: MarbleRef; options: { marble: MarbleRef; text: string }[] } | null;
+  /**
+   * السبعة على الأرض وعليك تختار: moved = null كل حركاتها (الحجر ثم كم يمشي)،
+   * وبعدها moved = اللي مشى (ما ينضغط) وoptions = اللي يمشي بالباقي (حتى والأول لسه يمشي)
+   */
+  seven?: { left: number; moved: MarbleRef | null; options: { move: unknown; text: string }[] } | null;
   myTurn: boolean;
   burning: boolean;
   hand: { label: string; usable: boolean; moves: { move: unknown; text: string }[] }[];
@@ -100,7 +103,7 @@ export function dominoUi(s: DominoState, mySeat: number | null, names: string[])
 export function jackarooUi(s: JackarooState, mySeat: number | null, names: string[]): JackarooUi {
   const me = mySeat ?? -1;
   // السبعة والحجر الثاني معروف: يمشي لحاله، ما عليك شي
-  const k = s.seven, auto = !!k && (!!k.then || k.next.length === 1);
+  const k = s.seven, auto = !!k?.marble && (!!k.then || k.next.length === 1);
   const myTurn = mySeat !== null && s.phase === 'playing' && s.turn === mySeat && !auto;
   const burning = myTurn && mustBurn(s, me);
   const hand = mySeat === null ? [] : s.hands[mySeat].map((c) => {
@@ -120,10 +123,10 @@ export function jackarooUi(s: JackarooState, mySeat: number | null, names: strin
   return {
     seven: k && !auto && mySeat !== null && s.turn === mySeat ? {
       left: k.left, moved: k.marble,
-      options: legalMoves(s, me).map(({ move }) => ({ marble: (move as { marble: MarbleRef }).marble, text: moveText(move, names, me, me, jkNext(s, me), s) })),
+      options: legalMoves(s, me).map(({ move }) => ({ move, text: moveText(move, names, me, me, jkNext(s, me), s) })),
     } : null,
     myTurn, burning, hand, boardText: jkBoard(s, names, me), oppText: jkOpp(s, names, me), mineText,
-    prompt: !myTurn ? '' : k ? `اختر الحجر اللي يمشي ${k.left}` : s.forcedBurn === me ? 'دورك: عليك أن تحرق ورقة' : burning ? 'دورك: لا لعب صالح، احرق ورقة' : 'دورك',
+    prompt: !myTurn ? '' : k ? (k.marble ? `اختر الحجر اللي يمشي ${k.left}` : 'اختر الحجر') : s.forcedBurn === me ? 'دورك: عليك أن تحرق ورقة' : burning ? 'دورك: لا لعب صالح، احرق ورقة' : 'دورك',
   };
 }
 

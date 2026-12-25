@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../baloot/testing';
-import type { GameKind } from '../games';
-import { hasGame } from '../table';
+import { type GameKind, VARIANTS } from '../games';
+import { allowedPlayers, hasGame, seatCount } from '../table';
 import { otherActive } from '../games';
 import { LocalRoom } from './room';
 
@@ -32,13 +32,23 @@ function play(kind: GameKind, variant = 'classic', seats = 4, maxTicks = 30000) 
 
 describe('الطاولة بدون نت', () => {
   for (const [kind, seats] of [['baloot', 4], ['domino', 4], ['ludo', 4], ['jackaroo', 4], ['tarneeb', 4], ['trix', 4], ['konkan', 4], ['shayeb', 4],
-    ['chess', 2], ['lono', 4], ['n99', 4], ['farkle', 3], ['scopa', 2]] as const) {
+    ['chess', 2], ['lono', 4], ['n99', 4], ['farkle', 3], ['scopa', 2], ['pool', 2]] as const) {
     it(`${kind}: الروبوتات تكمل المباراة`, () => {
       const r = play(kind, 'classic', seats);
       expect(r.ended, `${kind} ticks=${r.ticks}`).toBe(true);
       const t = r.room.t;
       const over = t.game ? t.game.phase === 'matchOver' : !otherActive(t);
       expect(over, `${kind} انتهت`).toBe(true);
+    });
+  }
+  // كل الأنواع (كمبلكس، فرق...) تبدأ وتمشي بدون نت
+  for (const [kind, list] of Object.entries(VARIANTS)) for (const v of list) {
+    if (v === 'classic') continue;
+    it(`${kind} ${v}: يبدأ ويمشي`, () => {
+      const room = new LocalRoom({ uid: 'me', username: 'أنا' }, kind as GameKind, v);
+      const r = play(kind as GameKind, v, kind === 'pool' ? 1 : Math.max(...allowedPlayers(room.t).filter((n) => n <= seatCount(kind as GameKind))), 60);
+      expect(r.room.t.variant).toBe(v);
+      expect(r.ticks).toBeGreaterThan(0);
     });
   }
   it('اللاعب يلعب حركة ويوصله رد', () => {

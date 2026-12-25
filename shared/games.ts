@@ -311,7 +311,7 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
 /** تكملة السبعة تلقائياً: حجر واحد بس يقدر يكمل، أو الثاني مختار من قبل */
 export function sevenRest(s: JackarooState): JackarooAction | null {
   const k = s.seven;
-  const marble = k ? k.then ?? (k.next.length === 1 ? k.next[0] : null) : null;
+  const marble = k?.marble ? k.then ?? (k.next.length === 1 ? k.next[0] : null) : null;
   return k && marble ? { type: 'play', seat: s.turn, card: k.card, move: { kind: 'forward', marble, steps: k.left } } : null;
 }
 

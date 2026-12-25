@@ -57,6 +57,8 @@ export type MoveSpec =
   | { kind: 'swap'; mine: MarbleRef; other: MarbleRef }
   | { kind: 'split'; parts: { marble: MarbleRef; steps: number }[] }
   | { kind: 'skipNext' }
+  /** السبعة: نزلت على الأرض، والأحجار تنختار بعدها (بلا تراجع) */
+  | { kind: 'open' }
   /** شايب الكمبلكس: 13 خطوة يأكل كل ما يمر عليه */
   | { kind: 'kingRun'; marble: MarbleRef; steps: number }
   /** بنت سوداء (كمبلكس): التالي يحرق ورقة تختارها من أوراقه المقلوبة (index = ترتيبها) */
@@ -72,7 +74,7 @@ export interface MoveRecord {
   enteredSafe: MarbleRef[];
   /** الورقة التي أُحرقت من يد التالي (البنت السوداء) */
   discarded?: Card;
-  /** السبعة المقسومة: first = مشى الحجر الأول، rest = كمّل الثاني بالباقي */
+  /** السبعة: first = نزلت الورقة، rest = حركة حجر منها والورقة نازلة من قبل */
   seven?: 'first' | 'rest';
 }
 
@@ -101,11 +103,10 @@ export interface JackarooState {
   /** لاعبون ما عندهم أي لعب صالح بكل أوراقهم: انحرقت أوراقهم تلقائياً وتجاوزهم الدور لين التوزيعة الجاية */
   autoBurned?: number[] | null;
   /**
-   * السبعة نصها: مشى الحجر الأول (marble) والدور باقي عند نفس اللاعب لين يمشي حجر ثاني بالباقي (left).
+   * السبعة على الأرض: marble = null لسا ما مشى أي حجر (left = 7). وبعدها مشى الحجر الأول (marble) والدور باقي عند نفس اللاعب لين يمشي حجر ثاني بالباقي (left).
    * next = الأحجار اللي تقدر تكمل، وthen = الحجر المختار من قبل (الروبوت، والتطبيق القديم اللي يرسل التقسيمة كاملة).
-   * الورقة نزلت على الأرض مع الحجر الأول.
    */
-  seven?: { card: Card; marble: MarbleRef; left: number; next: MarbleRef[]; then?: MarbleRef } | null;
+  seven?: { card: Card; marble: MarbleRef | null; left: number; next: MarbleRef[]; then?: MarbleRef } | null;
 }
 
 export type JackarooAction =
@@ -349,7 +350,10 @@ const refsOf = (owner: number): MarbleRef[] => [0, 1, 2, 3].map((index) => ({ ow
 
 /** كل الحركات الممكنة بهذه الورقة لهذا اللاعب */
 export function movesForCard(s: JackarooState, seat: number, card: Card): MoveSpec[] {
-  if (s.seven) return []; // سبعة نصها: ما تنلعب ورقة لين تكمل
+  return s.seven ? [] : cardMoves(s, seat, card); // السبعة على الأرض: ما تنلعب ورقة لين تكمل
+}
+
+function cardMoves(s: JackarooState, seat: number, card: Card): MoveSpec[] {
   const owner = controlledOwner(s, seat);
   const mine = refsOf(owner);
   const out: MoveSpec[] = [];
@@ -411,13 +415,13 @@ export function movesForCard(s: JackarooState, seat: number, card: Card): MoveSp
   return out;
 }
 
-/** تكملة السبعة: كل حجر يقدر يمشي بالباقي */
-const sevenMoves = (k: NonNullable<JackarooState['seven']>): LegalMove[] =>
-  k.next.map((marble) => ({ card: k.card, move: { kind: 'forward', marble, steps: k.left } }));
+/** السبعة على الأرض: كل حركاتها، أو (بعد الأول) كل حجر يقدر يمشي بالباقي */
+const sevenMoves = (s: JackarooState, k: NonNullable<JackarooState['seven']>): LegalMove[] =>
+  !k.marble ? cardMoves(s, s.turn, k.card).map((move) => ({ card: k.card, move })) : k.next.map((marble) => ({ card: k.card, move: { kind: 'forward', marble, steps: k.left } }));
 
 export function legalMoves(s: JackarooState, seat: number): LegalMove[] {
   if (s.phase !== 'playing' || s.turn !== seat || s.forcedBurn === seat) return [];
-  if (s.seven) return sevenMoves(s.seven);
+  if (s.seven) return sevenMoves(s, s.seven);
   return s.hands[seat].flatMap((card) => movesForCard(s, seat, card).map((move) => ({ card, move })));
 }
 
@@ -436,7 +440,7 @@ export function sameMove(a: MoveSpec, b: MoveSpec): boolean {
       const p = (b as typeof a).parts;
       return a.parts.length === p.length && a.parts.every((x, i) => sameRef(x.marble, p[i].marble) && x.steps === p[i].steps);
     }
-    case 'skipNext': return true;
+    case 'skipNext': case 'open': return true;
     case 'kingRun': return sameRef(a.marble, (b as typeof a).marble) && a.steps === (b as typeof a).steps;
     case 'discardNext': return a.index === (b as typeof a).index;
   }
@@ -465,7 +469,7 @@ function execute(s: JackarooState, move: MoveSpec): { state: JackarooState; capt
       return { state: st, captured, enteredSafe };
     }
     case 'kingRun': return { state: apply(s, stepForward(s, move.marble, move.steps, true), move.marble), captured, enteredSafe };
-    case 'skipNext': return { state: s, captured, enteredSafe };
+    case 'skipNext': case 'open': return { state: s, captured, enteredSafe };
     case 'discardNext': return { state: s, captured, enteredSafe };
   }
 }
@@ -478,10 +482,20 @@ export function previewMove(s: JackarooState, move: MoveSpec): JackarooState | n
 /** أول نص السبعة: حجر يمشي أقل من 7، ولازم يكون فيه حجر ثاني يقدر يمشي بالباقي بعده. null = مو هالنوع */
 function sevenFirst(s: JackarooState, a: Extract<JackarooAction, { type: 'play' }>): JackarooState | null {
   const m = a.move;
-  if (s.seven || a.card.rank !== '7' || m.kind !== 'forward' || !m.marble || m.steps === 7) return null;
+  if (s.seven?.marble || a.card.rank !== '7') return null;
+  const down = !!s.seven;
+  const card = down ? s.seven!.card : s.hands[a.seat].find((c) => sameCard(c, a.card))!;
+  const hands = down ? s.hands : s.hands.map((h, i) => (i === a.seat ? h.filter((c) => !sameCard(c, a.card)) : h));
+  const pile = down ? s.pile : [...s.pile, card];
+  if (m.kind === 'open') {
+    // نزّل السبعة بس: يختار الأحجار بعدها
+    if (down || !cardMoves(s, a.seat, card).length) return fail('حركة غير صالحة');
+    return { ...s, hands, pile, autoBurned: null, seven: { card, marble: null, left: 7, next: [] }, lastMove: { seat: a.seat, card, move: { kind: 'open' }, captured: [], enteredSafe: [], seven: 'first' } };
+  }
+  if (m.kind !== 'forward' || !m.marble || m.steps === 7) return null;
   const next: MarbleRef[] = [];
   let marble: MarbleRef | null = null;
-  for (const x of movesForCard(s, a.seat, a.card)) {
+  for (const x of cardMoves(s, a.seat, card)) {
     if (x.kind !== 'split' || !sameRef(x.parts[0].marble, m.marble) || x.parts[0].steps !== m.steps) continue;
     marble = x.parts[0].marble;
     next.push(x.parts[1].marble);
@@ -491,10 +505,9 @@ function sevenFirst(s: JackarooState, a: Extract<JackarooAction, { type: 'play' 
   const r = execute(s, { kind: 'forward', marble, steps });
   return {
     ...r.state, autoBurned: null,
-    hands: s.hands.map((h, i) => (i === a.seat ? h.filter((c) => !sameCard(c, a.card)) : h)),
-    pile: [...s.pile, a.card],
-    seven: { card: s.hands[a.seat].find((c) => sameCard(c, a.card))!, marble, left: 7 - steps, next: next.sort((x, y) => x.index - y.index) },
-    lastMove: { seat: a.seat, card: a.card, move: { kind: 'forward', marble, steps }, captured: r.captured, enteredSafe: r.enteredSafe, seven: 'first' },
+    hands, pile,
+    seven: { card, marble, left: 7 - steps, next: next.sort((x, y) => x.index - y.index) },
+    lastMove: { seat: a.seat, card, move: { kind: 'forward', marble, steps }, captured: r.captured, enteredSafe: r.enteredSafe, seven: down ? 'rest' : 'first' },
   };
 }
 
@@ -516,7 +529,7 @@ export function applyJackaroo(s: JackarooState, a: JackarooAction, rng: Rng): Ja
     const half = sevenFirst(s, a);
     if (half) return half;
     // ننفذ الحركة اللي ولّدها الخادم نفسها (مو اللي أرسلها التطبيق)، عشان ما يتسلل أي حقل غيّره التطبيق
-    const move = (rest ? sevenMoves(rest).map((m) => m.move) : movesForCard(s, a.seat, a.card)).find((m) => sameMove(m, a.move));
+    const move = (rest ? sevenMoves(s, rest).map((m) => m.move) : movesForCard(s, a.seat, a.card)).find((m) => sameMove(m, a.move));
     if (!move) fail('حركة غير صالحة');
     const legal = move!;
     const r = execute(s, legal);
