@@ -172,6 +172,8 @@ describe('game flow', () => {
     const qaba = s.qaba!;
     s = applyAction(s, { type: 'bid', seat: 3, bid: { type: 'ashkal' } });
     s = applyAction(s, { type: 'bid', seat: 2, bid: { type: 'qablak' } });
+    // ينكتب تحت اسمه «قبلك» من أول ما ياخذه ويبقى بعد ما يتأكد
+    expect((s.sunClaim ?? s.contract)?.qablak).toBe(true);
     // صار صن لـ2 والقبلة له (1 شريك صاحب الأشكل: يُسأل الآن لأن الخصم أخذه)
     if (s.contract === null) { expect(s.turn).toBe(1); s = applyAction(s, { type: 'bid', seat: 1, bid: { type: 'pass' } }); }
     expect(s.contract).toMatchObject({ mode: 'sun', buyer: 2, qabaTo: 2 });

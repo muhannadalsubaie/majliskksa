@@ -32,6 +32,8 @@ export interface Contract {
   buyer: Seat;
   /** من يأخذ القبلة (في الأشكل: شريك المشتري) */
   qabaTo: Seat;
+  /** أخذ الصن من غيره بـ«قبلك» (ينكتب تحت اسمه) */
+  qablak?: true;
 }
 
 export interface DoublingState {
@@ -78,7 +80,7 @@ export interface GameState {
    * فرصة أخذ الصن والقبلة بدلاً منه، فيصبح هو المشتري.
    */
   /** ashkal: صاحب الشراء الحالي (caller) اشترى أشكل — إن لم يأخذه أحد بـ"قبلك" تروح القبلة لشريكه */
-  sunClaim: { caller: Seat; challenger: Seat; ashkal?: boolean } | null;
+  sunClaim: { caller: Seat; challenger: Seat; ashkal?: boolean; qablak?: true } | null;
   contract: Contract | null;
   doubling: DoublingState;
   initialHands: Card[][];
@@ -377,9 +379,10 @@ function applyBid(s: GameState, seat: Seat, bid: Bid): GameState {
     // أشكل يبقى أشكل ما دام صاحبه محتفظاً به؛ من يأخذه بـ"قبلك" يصير صناً له وتروح له ورقة الأرض
     const ashkal = !!s.sunClaim.ashkal && holder === caller;
     // يستمر "قبلك" بعكس سريان الدور على من تكلّم قبله، حتى لا يبقى أحد يحق له
+    const taken = bid.type === 'qablak' || s.sunClaim.qablak ? { qablak: true as const } : {};
     const next = nextQablak(s, challenger, holder);
-    if (next !== null) return { ...s, sunClaim: { caller: holder, challenger: next, ashkal }, turn: next };
-    return finalizeContract({ ...s, sunClaim: null }, { mode: 'sun', trump: null, buyer: holder, qabaTo: ashkal ? nextSeat(holder, 2) : holder });
+    if (next !== null) return { ...s, sunClaim: { caller: holder, challenger: next, ashkal, ...taken }, turn: next };
+    return finalizeContract({ ...s, sunClaim: null }, { mode: 'sun', trump: null, buyer: holder, qabaTo: ashkal ? nextSeat(holder, 2) : holder, ...taken });
   }
 
   // ───── دبل على الحكم قبل تأكيده: الحكم لصاحبه، والدبل من هذا الخصم ─────

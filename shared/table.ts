@@ -1120,7 +1120,7 @@ export interface GameView {
   /** من اشترى الحكم الثاني (قبل وبعد ما يحدد اللون) */
   secondHokmSeat: Seat | null;
   /** شراء ما تأكد بعد (قبل ما يصير عقد): مين اشترى وعلى وش — للإيماءة «فلان اشترى حكم» */
-  pendingBuy: { seat: Seat; kind: 'hokm' | 'sun' | 'ashkal' | 'secondHokm' } | null;
+  pendingBuy: { seat: Seat; kind: 'hokm' | 'sun' | 'ashkal' | 'secondHokm'; qablak?: true } | null;
   /** «سوا»: أوراق الكل الباقية مكشوفة (كل لاعب قدامه أوراقه) لين تنحسب الصكة */
   sawaReveal: { seat: Seat; hands: Card[][] } | null;
   contract: GameState['contract'];
@@ -1226,7 +1226,7 @@ export interface TableView {
 /** الشراء الحالي قبل ما يتأكد: صن/أشكل (يمكن ياخذه اللي قبله)، حكم ثاني، أو حكم */
 function pendingBuy(g: GameState): GameView['pendingBuy'] {
   if (g.contract) return null;
-  if (g.sunClaim) return { seat: g.sunClaim.caller, kind: g.sunClaim.ashkal ? 'ashkal' : 'sun' };
+  if (g.sunClaim) return { seat: g.sunClaim.caller, kind: g.sunClaim.ashkal ? 'ashkal' : 'sun', ...(g.sunClaim.qablak ? { qablak: true as const } : {}) };
   if (g.secondHokm) return { seat: g.secondHokm.seat, kind: 'secondHokm' };
   if (g.hokmBid) return { seat: g.hokmBid.seat, kind: 'hokm' };
   return null;
