@@ -752,11 +752,14 @@ describe('البطولة العامة (المطور)', () => {
     await w.settle();
     expect(w.tableData(mt).tour.started).toBe(true);
     if (!w.tableData(wait).spectators.some((m: any) => m.uid === U(0))) await w.enter(wait, U(0));
-    expect(await roomObj.obj.friendTable(U(0), 'stranger')).toMatchObject({ tableId: mt, isPrivate: true });
+    expect(await roomObj.obj.friendTable(U(0), 'stranger')).toMatchObject({ tableId: mt, isPrivate: true, tour: 'in' });
     expect(await roomObj.obj.friendTable(U(0), U(1))).not.toHaveProperty('tableId');
     expect(await mo.requestJoin({ uid: 'stranger', username: 'غريب' })).toEqual({ ok: true, status: 'accepted' });
     expect((await w.enter(mt, 'stranger')).ws).not.toBeNull();
     expect(w.tableData(mt).spectators.some((m: any) => m.uid === 'stranger')).toBe(true);
+    // قائمة الأصدقاء: اللاعب «في بطولة»، واللي دخل متفرج «يتفرج على بطولة»
+    expect(await mo.friendTable(tour.entrants.find((x) => x.id === m0.a)!.uids[0], 'x')).toMatchObject({ tour: 'in' });
+    expect(await mo.friendTable('stranger', 'x')).toMatchObject({ tour: 'watch' });
     expect(await roomObj.obj.requestJoin({ uid: U(1), username: 'لاعب' })).toEqual({ ok: true, status: 'accepted' });
     expect(w.tableData(wait)!.joinRequests).toBeUndefined();
     // الكل يطلع: تبقى يومين كاملة بدون أحد

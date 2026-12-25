@@ -998,13 +998,15 @@ export class TableRoom extends DurableObject<Env> {
   async needsGen(): Promise<number> { const t = await this.load(); return t && !STAGING ? tableGen(t) : 0; }
 
   /** tableId: طاولة ثانية بدل هذي (صديقه في غرفة انتظار البطولة وهو مو مشارك: يتفرج على مباراة شغالة منها) */
-  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; gen?: number; tableId?: string } | null> {
+  async friendTable(uid: string, viewer?: string): Promise<{ isPrivate: boolean; kind: GameKind; variant: GameVariant; gen?: number; tableId?: string; tour?: 'in' | 'watch' } | null> {
     const t = await this.load();
     if (!t || !(seatOf(t, uid) !== null || t.spectators.some((m) => m.uid === uid))) return null;
     // الطاولة الثابتة مخفية: ما نكشف إنه فيها إلا لصاحبها واللي يقدرون يشوفونها
     if (t.pinned && viewer && viewer !== t.pinned.owner && !(t.pinned.viewers ?? []).includes(viewer) && !inTable(t, viewer)) return null;
     const live = t.tourWait && viewer && !t.tourWait.members.includes(viewer) ? await this.liveMatch(t.tourWait.id) : null;
-    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { gen: tableGen(t) } : {}), ...(live ? { tableId: live } : {}) };
+    // في بطولة: يلعب فيها (أو في غرفة انتظارها)، أو يتفرج عليها بس
+    const tour = t.tour ? (t.tour.uids.includes(uid) ? 'in' as const : 'watch' as const) : t.tourWait ? 'in' as const : undefined;
+    return { isPrivate: t.isPrivate, kind: kindOf(t), variant: t.variant ?? 'classic', ...(this.hiddenFromOld(t) ? { gen: tableGen(t) } : {}), ...(live ? { tableId: live } : {}), ...(tour ? { tour } : {}) };
   }
 
   /** اسم لعبة الطاولة (لنص إشعار الدعوة) */

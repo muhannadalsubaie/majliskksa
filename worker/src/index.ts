@@ -1134,7 +1134,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         const online = await hub(f.uid).isOnline() && !(await hub(f.uid).isHidden());
         const tableId = online ? await hub(f.uid).currentTable() : null;
         const t = tableId ? await env.TABLES.get(env.TABLES.idFromString(tableId)).friendTable(f.uid, user.uid).catch(() => null) : null;
-        return { ...f, online, ...(t && gen >= (t.gen ?? 0) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant } : {}) };
+        return { ...f, online, ...(t && gen >= (t.gen ?? 0) ? { tableId: t.tableId ?? tableId, tablePrivate: t.isPrivate, tableKind: t.kind, tableVariant: t.variant, ...(t.tour ? { tableTour: t.tour } : {}) } : {}) };
       }));
       return json({ ...state, friends });
     }
