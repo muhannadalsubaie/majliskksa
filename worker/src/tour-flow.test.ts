@@ -8,10 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 vi.mock('cloudflare:workers', () => ({ DurableObject: class { ctx: unknown; env: unknown; constructor(ctx: unknown, env: unknown) { this.ctx = ctx; this.env = env; } } }));
 const PRO = new Set<string>();
 const CHARGES: [string, number][] = [];
+const BACK: string[] = [];
 vi.mock('./firestore', () => ({
   Firestore: class {
     async get(coll: string, id: string) { return coll === 'users' ? { proUntil: PRO.has(id) ? Date.now() + 86_400_000 : 0 } : null; }
-    async adjustCoins() { return 1000; }
+    async adjustCoins(uid: string, n: number) { if (n === 100) BACK.push(uid); return 1000; }
     async canPay() { return true; }
     async charge(uid: string, n: number) { CHARGES.push([uid, n]); return true; }
     async set() {}
@@ -413,6 +414,28 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     const t3 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), counted: undefined };
     await w.tour(t3.id).create(t3);
     expect(await w.tour(t3.id).cancel('org')).toEqual({ ok: true, month: '' });
+    // المدفوعة: العملات ترجع لو انلغت، يدوي أو لحالها لأن ما اكتمل العدد
+    expect(BACK).toEqual([]);
+    const t4 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), extra: true, paid: 100 };
+    await w.tour(t4.id).create(t4);
+    await w.tour(t4.id).cancel('org');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(BACK).toEqual(['org']);
+    const t5 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), extra: true, paid: 100 };
+    await w.tour(t5.id).create(t5);
+    await w.runUntil(t5.inviteBy + 60_000);
+    expect((await w.tour(t5.id).get())!.phase).toBe('cancel');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(BACK).toEqual(['org', 'org']);
+  });
+  it('سعر البطولة: ٣ مجانية، ومن الرابعة للعاشرة ١٠٠ عملة، وبعدها الحد', async () => {
+    const { tourPrice } = await import('../../shared/tour');
+    const seen: (number | null)[] = [];
+    let made = 0, paid = 0;
+    for (let i = 0; i < 11; i++) { const p = tourPrice(made, paid, 100); seen.push(p); if (p === null) break; made++; if (p) paid++; }
+    expect(seen).toEqual([0, 0, 0, 100, 100, 100, 100, 100, 100, 100, null]);
+    // لغى مجانية بعد ما دفع: ترجع له مجانية
+    expect(tourPrice(3, 1, 100)).toBe(0);
   });
 
   it('التأجيل: مقفل لو المنظم ما فعله، ومرة وحدة بموافقة الخصم', async () => {

@@ -209,7 +209,14 @@ export class Firestore {
     return true;
   }
 
-  async adjustCoins(uid: string, delta: number): Promise<number> {
+  /** سعر ينخصم حتى من المشترك (المطوّر بلا حد، والتجريبي مجاني). true = انخصم */
+  async chargeAll(uid: string, amount: number): Promise<boolean> {
+    if (STAGING) return false;
+    await this.adjustCoins(uid, -amount, true);
+    return true;
+  }
+
+  async adjustCoins(uid: string, delta: number, proToo = false): Promise<number> {
     // الخادم التجريبي: الرصيد الحقيقي ما يتغير أبداً (نرجع الرصيد الحالي بس)
     if (STAGING) return Number((await this.get('users', uid))?.coins ?? 0);
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -225,7 +232,7 @@ export class Firestore {
       // حساب المطوّر: لا يُخصم منه شيء
       if (delta < 0 && doc.fields?.unlimited?.booleanValue === true) return current;
       // المشترك في الباقة الاحترافية: ما ينخصم منه شيء طول مدة اشتراكه
-      if (delta < 0 && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return current;
+      if (delta < 0 && !proToo && isPro(Number(doc.fields?.proUntil?.integerValue ?? 0))) return current;
       const coins = current + delta;
       if (coins < 0) throw new Error('not-enough-coins');
       const patch = await fetch(

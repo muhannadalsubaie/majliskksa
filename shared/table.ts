@@ -1068,7 +1068,7 @@ export const QAID_LATE_MS = 10_000;
 /** ما الذي يجب أن يحدث تلقائياً بعد الآن؟ (null = ننتظر لاعباً بشرياً) */
 export function nextAutoStep(t: TableData, rng: Rng, now = Date.now()): AutoStep | null {
   if (t.domino || t.jackaroo || t.ludo || t.cards) {
-    const delayMs = otherAutoDelay(t, rng);
+    const delayMs = otherAutoDelay(t, rng, now);
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
   const g = t.game;

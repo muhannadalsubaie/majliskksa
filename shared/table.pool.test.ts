@@ -32,6 +32,19 @@ describe('طاولة البلياردو', () => {
     expect(() => applyOther(r, { cards: true, seat, action: { op: 'button', id: 's:0:5:0:0:-' } }, rng, now + 500)).toThrow('الكور لسه تتحرك');
     expect(viewFor(r, 'u1').cards!.ui.pool!.last!.path.length).toBeGreaterThan(5);
   });
+  it('الروبوت يضرب بعد وقوف الكور بـ2.5 إلى 3 ثواني', () => {
+    let t = addBot(table(), 1, rng);
+    t = startOther(t, () => 0.1).table;
+    const st = t.cards!.state as PoolState;
+    const now = Date.now();
+    // كسرة ضعيفة: الدور ينتقل للثاني
+    const r = applyOther({ ...t, seats: t.seats.map((m, i) => ({ ...m!, isBot: i !== st.seats[st.turn] })) }, { cards: true, seat: st.seats[st.turn], action: { op: 'button', id: 's:270000:8:0:0:-' } }, rng, now).table;
+    const dur = Math.round((r.cards!.state as PoolState).last!.dur * 1000);
+    for (const x of [0, 0.5, 0.99]) {
+      const d = otherAutoDelay(r, () => x, now)! - dur;
+      expect(d).toBeGreaterThanOrEqual(2500); expect(d).toBeLessThanOrEqual(3000);
+    }
+  });
   it('تدريب لحالي: لاعب واحد بدون وقت ولا روبوت', () => {
     let t = table();
     expect(optControls(t)[0].choices).toEqual(['مباراة عادية', 'تدريب لحالي']);

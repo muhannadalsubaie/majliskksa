@@ -198,6 +198,8 @@ function movedSteps(before: TableData, after: TableData): { steps: number; captu
   return { steps: 0, captured: false };
 }
 
+/** البلياردو: كم يبقى الدور موقوف بعد ما توقف الكور */
+const POOL_REST_MS = 900;
 /** يطبق حركة لعبة غير البلوت، ولو مشى حجر: ما يبدأ اللاعب اللي بعده لين يوصل الحجر لمكانه */
 export function applyOther(t: TableData, action: DominoAction | JackarooAction | LudoAction | CardsMove, rng: Rng, now = Date.now()): { table: TableData; events: string[] } {
   const { hold: _old, ...base } = t;
@@ -207,7 +209,7 @@ export function applyOther(t: TableData, action: DominoAction | JackarooAction |
   const r = applyOtherMove(base, action, rng);
   if (r.table.cards?.game === 'pool') {
     const was = (t.cards!.state as PoolState).no, st = r.table.cards.state as PoolState;
-    return st.no > was ? { ...r, table: { ...r.table, hold: { until: now + Math.round(st.last!.dur * 1000) + 900, seat: 0 } } } : r;
+    return st.no > was ? { ...r, table: { ...r.table, hold: { until: now + Math.round(st.last!.dur * 1000) + POOL_REST_MS, seat: 0 } } } : r;
   }
   const { steps, captured } = movedSteps(t, r.table);
   if (steps <= 0) return r;
@@ -266,7 +268,9 @@ function applyOtherMove(t: TableData, action: DominoAction | JackarooAction | Lu
 const autoSeat = (t: TableData, seat: number) => !!t.seats[seat]?.isBot;
 
 /** هل يجب أن يحدث شيء تلقائياً (روبوت، أو صكة دومينو جديدة)؟ ومتى؟ */
-export function otherAutoDelay(t: TableData, rng: Rng): number | null {
+/** البلياردو: من وقوف الكور لين ضربة الروبوت (يمدي الكفيف يسمع وش تحرك) */
+export const POOL_THINK_MS = [2500, 3000] as const;
+export function otherAutoDelay(t: TableData, rng: Rng, now = Date.now()): number | null {
   if (t.cards) {
     const e = CARD_ENGINES[t.cards.game];
     if (e.over(t.cards.state)) return null;
@@ -274,6 +278,10 @@ export function otherAutoDelay(t: TableData, rng: Rng): number | null {
     // حركات بدون دور (رمي الأزواج أول الشايب): الروبوتات تخلص اللي عليها
     if ((e.waiting?.(t.cards.state) ?? []).some((x) => autoSeat(t, x))) return human(rng, 1200, 2600);
     if (turn === null) return e.autoDelay(t.cards.state);
+    if (t.cards.game === 'pool' && (t.cards.state as PoolState).last) {
+      // الإيقاف يكمل POOL_REST_MS بعد وقوف الكور، والباقي من وقت التفكير بعده
+      return autoSeat(t, turn) ? Math.max(0, (t.hold?.until ?? now) - now) + human(rng, POOL_THINK_MS[0], POOL_THINK_MS[1]) - POOL_REST_MS : null;
+    }
     return autoSeat(t, turn) ? human(rng, 1800, 3800) : null;
   }
   // وقت تفكير مثل اللاعب الحقيقي، حسب القرار

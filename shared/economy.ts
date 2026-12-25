@@ -9,6 +9,8 @@ export const COINS = {
   changeGame: 2,
   /** اللعب السريع: الدخول، و«العب مرة ثانية» */
   quickPlay: 1,
+  /** بطولة فورية زيادة على المجانية في الشهر (تنخصم حتى من المشترك) */
+  extraTour: 100,
   watchAdReward: 2,
 } as const;
 

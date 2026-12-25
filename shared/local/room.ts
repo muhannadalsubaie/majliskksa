@@ -11,6 +11,7 @@ import { setOpt, optText } from '../gameopts';
 import {
   type GameKind, type GameVariant, GAME_NAMES, VARIANTS, applyOther, queueSeven, gameTitle, kindOf, otherActive, parseCards, parseDomino, parseJackaroo, parseLudo,
 } from '../games';
+import { quickSize } from '../quick';
 import { JackarooError } from '../jackaroo/engine';
 import { LudoError } from '../ludo/engine';
 import { personalize as personalizeLudo } from '../ludo/labels';
@@ -49,14 +50,23 @@ export class LocalRoom {
   /** الطاولة انقفلت (غادرها اللاعب) */
   closed = false;
 
-  constructor(user: LocalUser, kind: GameKind, variant: GameVariant, opts: { now?: () => number; rng?: () => number } = {}) {
+  constructor(user: LocalUser, kind: GameKind, variant: GameVariant, opts: { quick?: boolean; now?: () => number; rng?: () => number } = {}) {
     this.user = user;
     this.now = opts.now ?? (() => Date.now());
     this.rng = opts.rng ?? rngDefault;
     if (!Object.hasOwn(GAME_NAMES, kind)) kind = 'baloot';
     const v = (VARIANTS[kind].includes(variant) ? variant : 'classic') as GameVariant;
     this.t = this.stamp(newTable(`local-${this.now()}`, user, true, this.now(), kind, v));
+    if (opts.quick) this.quick();
     this.schedule();
+  }
+
+  /** اللعب السريع بدون نت: الروبوتات تجلس وتبدأ اللعبة على طول، بدون عداد ولا وقت للدور */
+  private quick() {
+    let t = this.t;
+    for (let i = 0; i < quickSize(kindOf(t)); i++) if (!t.seats[i]) t = seatBot(t, i as never, this.rng);
+    this.save(t);
+    this.handle({ type: 'start', turnLimit: 0, chessClock: 0 });
   }
 
   /** كل اللي ينرسل للتطبيق من آخر استدعاء (نصوص JSON بالترتيب) */
@@ -272,7 +282,7 @@ export class LocalRoom {
     if (this.closed) { this.botAt = null; return; }
     const t = this.t;
     const now = this.now();
-    const step = nextAutoStep(t, this.rng);
+    const step = nextAutoStep(t, this.rng, now);
     const holdUntil = holding(t, now) ? t.hold!.until : 0;
     if (!step) { this.botAt = null; this.botKey = ''; return; }
     const key = this.stepKey(step);
@@ -333,7 +343,7 @@ export class LocalRoom {
       return;
     }
     if (this.botAt !== null && this.botAt <= now + 50) {
-      const step = nextAutoStep(cur, this.rng);
+      const step = nextAutoStep(cur, this.rng, now);
       this.botAt = null;
       this.botKey = '';
       if (step) {
@@ -349,10 +359,10 @@ export class LocalRoom {
 /** للتطبيق (محرك JavaScript في الجوال): طاولة وحدة بس في نفس الوقت */
 let room: LocalRoom | null = null;
 export const MajliskLocal = {
-  /** طاولة جديدة: user = {uid, username, pro}، ويرجع الرسائل الأولى */
-  create(userJson: string, kind: string, variant: string): string {
+  /** طاولة جديدة (quick = تبدأ على طول مع الروبوتات): user = {uid, username, pro}، ويرجع الرسائل الأولى */
+  create(userJson: string, kind: string, variant: string, quick = false): string {
     const user = JSON.parse(userJson) as LocalUser;
-    room = new LocalRoom(user, kind as GameKind, variant as GameVariant);
+    room = new LocalRoom(user, kind as GameKind, variant as GameVariant, { quick });
     room.sync();
     return JSON.stringify(room.drain());
   },

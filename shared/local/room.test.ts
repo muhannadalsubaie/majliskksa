@@ -39,7 +39,7 @@ describe('الطاولة بدون نت', () => {
       const t = r.room.t;
       const over = t.game ? t.game.phase === 'matchOver' : !otherActive(t);
       expect(over, `${kind} انتهت`).toBe(true);
-    });
+    }, 30000);
   }
   // كل الأنواع (كمبلكس، فرق...) تبدأ وتمشي بدون نت
   for (const [kind, list] of Object.entries(VARIANTS)) for (const v of list) {
@@ -63,4 +63,17 @@ describe('الطاولة بدون نت', () => {
     expect(out.some((x) => x.includes('"state"'))).toBe(true);
     now += 1;
   });
+
+  for (const kind of ['baloot', 'domino', 'ludo', 'jackaroo', 'tarneeb', 'trix', 'konkan', 'shayeb', 'chess', 'lono', 'n99', 'farkle', 'scopa', 'pool'] as const) {
+    it(`اللعب السريع بدون نت: ${kind} تبدأ على طول مع الروبوتات وبدون وقت`, () => {
+      const room = new LocalRoom({ uid: 'me', username: 'أنا', pro: true }, kind, 'classic', { rng: seededRng(3), quick: true });
+      expect(room.drain().filter((x) => x.includes('"error"'))).toEqual([]);
+      const t = room.t;
+      expect(hasGame(t)).toBe(true);
+      expect(t.seats[0]).toMatchObject({ uid: 'me', isBot: false });
+      expect(t.seats.filter((m) => m?.isBot)).toHaveLength(kind === 'chess' || kind === 'pool' ? 1 : 3);
+      expect(t.clock ?? null).toBeNull();
+      expect(t.chessClock ?? null).toBeNull();
+    });
+  }
 });

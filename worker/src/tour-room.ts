@@ -322,6 +322,17 @@ export class TourRoom extends DurableObject<Env> {
     return { ok: true };
   }
 
+  /** انلغت قبل أي مباراة: ما تنحسب من بطولات الشهر، والعملات ترجع. يرجع الشهر، أو فاضي لو انحسبت */
+  private giveBack(t: Tour): string {
+    if (!t.counted || t.matches.some((m) => m.st !== 'wait')) return '';
+    const uid = t.owner.uid;
+    this.ctx.waitUntil((async () => {
+      await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).addTourMade(t.month, -1, t.extra === true);
+      if (t.paid) await this.db().adjustCoins(uid, t.paid);
+    })().catch((e) => console.log('tour refund', String(e))));
+    return t.month;
+  }
+
   async cancel(uid: string): Promise<{ ok: true; month: string } | { error: string }> {
     const t = await this.load();
     if (!t) return { error: 'not-found' };
@@ -337,8 +348,7 @@ export class TourRoom extends DurableObject<Env> {
     const told = new Set([...t.players.filter((p) => p.st === 'a').map((p) => p.uid), ...this.everyone(t)]);
     told.delete(uid);
     this.tell([...told], 'البطولة', `انلغت بطولة «${t.spec.name}»`);
-    // ما انلعبت ولا مباراة: ما تنحسب من بطولات الشهر
-    return { ok: true, month: !t.counted || t.matches.some((m) => m.st !== 'wait') ? '' : t.month };
+    return { ok: true, month: this.giveBack(t) };
   }
 
   async postpone(uid: string, matchId: string, at: number): Promise<{ ok: true } | { error: string }> {
@@ -504,6 +514,7 @@ export class TourRoom extends DurableObject<Env> {
     if (locked.phase === 'cancel') {
       await this.save(locked);
       this.changed(locked);
+      this.giveBack(t);
       this.waitClose(t, 'انلغت البطولة: ما اكتمل العدد');
       this.tell([t.owner.uid, ...t.players.filter((p) => p.st === 'a').map((p) => p.uid)], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
       this.feed(t, 'tour', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
@@ -680,6 +691,7 @@ export class TourRoom extends DurableObject<Env> {
         const next: Tour = { ...t, phase: 'cancel' };
         await this.save(next);
         this.changed(next);
+        this.giveBack(t);
         this.waitClose(t, 'انلغت البطولة: ما اكتمل العدد');
         this.tell([t.owner.uid, ...t.players.filter((p) => p.st === 'a').map((p) => p.uid)], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
         this.feed(t, 'tour', `انلغت بطولة «${t.spec.name}»: ما اكتمل العدد`);
@@ -700,6 +712,7 @@ export class TourRoom extends DurableObject<Env> {
       if (t.phase === 'cancel') {
         await this.save(t);
         this.changed(t);
+        this.giveBack(t);
         this.waitClose(t, 'انلغت البطولة: ما وافق أحد');
         this.tell([t.owner.uid], 'البطولة', `انلغت بطولة «${t.spec.name}»: ما وافق أحد`);
         return;

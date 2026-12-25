@@ -302,22 +302,36 @@ function rate(s: PoolState, i: number, shot: { angle: number; power: number; sx:
   return mine * 100 - his * 30 + next * 20 - foe * 12;
 }
 
-/** خطأ يد بسيط (بالدرجات): الروبوت قوي بس مو آلة */
-const wobble = (rng: Rng) => (rng() + rng() + rng() - 1.5) * 0.28;
+/** رقم حول الصفر، أغلبه قريب منه (مثل خطأ اليد) */
+const near0 = (rng: Rng) => (rng() + rng() + rng() - 1.5) * 2;
+/**
+ * الروبوت يغلط مثل اللاعب العادي: يد مو ثابتة تماماً، والضربة القوية والبعيدة والقص الرقيق أصعب عليه،
+ * وأحياناً يسهى ويغلط أكثر.
+ */
+function miss(rng: Rng, power: number, dist: number, cut: number): number {
+  const hard = 0.6 + 0.35 * Math.min(2, dist) + 0.5 * (1 - Math.min(1, cut)) + (power > 55 ? 0.3 : 0);
+  return near0(rng) * BOT_HAND * hard * (rng() < 0.12 ? 2.5 : 1);
+}
+const BOT_HAND = 0.6;
+/** القوة اللي تطلع من يده غير اللي نواها شوي */
+const push = (rng: Rng, power: number) => Math.min(100, Math.max(5, power * (1 + near0(rng) * 0.09)));
 
 export function botShot(s: PoolState, i: number, rng: Rng): string {
   const cue = cueOf(s);
-  if (s.brk) return shotId(deg(W / 2 - cue.x, FOOT_Y - cue.y) + wobble(rng) * 2, 92 + rng() * 8, 0, 0);
-  const tries: { v: number; angle: number; power: number; sy: number; call: number | null }[] = [];
+  if (s.brk) return shotId(deg(W / 2 - cue.x, FOOT_Y - cue.y) + near0(rng) * 0.3, 92 + rng() * 8, 0, 0);
+  const tries: { v: number; angle: number; power: number; sy: number; call: number | null; dist: number; cut: number }[] = [];
   const eight = onEight(s, i);
   for (const q of lines(s, i, cue.x, cue.y).slice(0, 5)) {
     const need = Math.min(75, 24 + 16 * (q.dist + q.d) / Math.max(0.4, q.cut));
     for (const power of [need, Math.min(85, need * 1.35)]) for (const sy of [0, -0.6]) {
       const call = eight ? q.p : null;
-      tries.push({ v: rate(s, i, { angle: q.angle, power, sx: 0, sy, call }), angle: q.angle, power, sy, call });
+      tries.push({ v: rate(s, i, { angle: q.angle, power, sx: 0, sy, call }), angle: q.angle, power, sy, call, dist: q.dist, cut: q.cut });
     }
   }
-  let best = tries.sort((a, b) => b.v - a.v)[0];
+  tries.sort((a, b) => b.v - a.v);
+  // مو دايم يشوف أحسن ضربة: أحياناً ياخذ ضربة ثانية تنفع
+  const others = tries.filter((x) => x.v > 0 && x.angle !== tries[0].angle);
+  let best = others.length && rng() < 0.2 ? others[0] : tries[0];
   if (!best || best.v < 0) {
     // ما فيه إدخال واضح: أي لمسة صحيحة (مباشرة أو من الحافة)
     for (let k = 0; k < 72; k++) {
@@ -326,10 +340,10 @@ export function botShot(s: PoolState, i: number, rng: Rng): string {
       if (hit && !legalFirst(s, i, hit.n)) continue;
       const power = hit ? 34 : 50, call = eight ? 0 : null;
       const v = rate(s, i, { angle, power, sx: 0, sy: 0, call });
-      if (!best || v > best.v) best = { v, angle, power, sy: 0, call };
+      if (!best || v > best.v) best = { v, angle, power, sy: 0, call, dist: 0.5, cut: 1 };
     }
   }
-  return shotId(best.angle + wobble(rng), best.power, 0, best.sy, best.call);
+  return shotId(best.angle + miss(rng, best.power, best.dist, best.cut), push(rng, best.power), 0, best.sy, best.call);
 }
 /** البيضاء بيد الروبوت: يحطها ورا أسهل كورة على خط الجيب */
 function botPlace(s: PoolState, i: number): { x: number; y: number } | null {
