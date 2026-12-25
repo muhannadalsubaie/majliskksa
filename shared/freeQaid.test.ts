@@ -86,7 +86,32 @@ describe('القيد الحر', () => {
   });
   it('الخيار مطفي: القيد مثل ما هو', () => {
     const t = stampMatchOptions({ ...wrong(), freeQaid: false });
-    expect(() => act(t, { type: 'qaidOpen', target: 1 }, 0)).toThrow();
     expect(file(t, 'noRaise').table.game!.qaidResult!.correct).toBe(true);
+  });
+});
+
+describe('القيد العادي: وقت التسجيل اللعب واقف', () => {
+  const normal = () => { const t = wrong(); return stampMatchOptions({ ...t, freeQaid: false } as TableData); };
+  it('أول ما يختار اللاعب: ما أحد يلعب ولا يعلن مشروع، والوقت يمشي، والأوراق ما تنكشف', () => {
+    const t = open(normal());
+    expect(nextAutoStep(t, rng)).toMatchObject({ kind: 'pickTimeout' });
+    for (const i of [0, 1, 2, 3]) {
+      const g = viewFor(t, `u${i}`).game!;
+      expect(g.actions).toMatchObject({ legal: [], qaidTargets: [], declareKinds: [], canShowProject: false, canProject: false, canSawa: false });
+      expect(g.qaidPick).toMatchObject({ seat: 0, target: 1 });
+      expect(g.qaidPick!.hands).toBeUndefined();
+      expect(g.qaidPick!.tricks).toBeUndefined();
+    }
+  });
+  it('يختار النوع بدون ورقة، وغيره ما يسجّل، والنسخ القديمة تسجّل على طول', () => {
+    expect(file(open(normal()), 'noRaise').table.game!.lastHand!.points).toEqual([16, 0]);
+    expect(file(open(normal()), 'noRaise').table.pick).toBeUndefined();
+    expect(file(normal(), 'noRaise').table.game!.lastHand!.points).toEqual([16, 0]);
+    expect(() => act(open(normal()), { type: 'qaid', target: 0, kind: 'noRaise' }, 1)).toThrow();
+    expect(() => act(open(normal()), { type: 'qaid', target: 3, kind: 'noRaise' }, 0)).toThrow();
+  });
+  it('خلص الوقت: تنحسب عليه', () => {
+    const t = open(normal());
+    expect(runAutoStep(t, nextAutoStep(t, rng)!, rng).table.game!.lastHand!.points).toEqual([0, 16]);
   });
 });

@@ -837,7 +837,7 @@ export const FREE_QAID_MS = 15000;
 
 export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Date.now()): { table: TableData; events: string[]; voices?: Voice[] } {
   const before = t.game!;
-  // القيد الحر: ضغط اسم اللاعب — اللعب يوقف عند الكل، والمسجّل (بس) تنكشف له الأوراق
+  // تسجيلة (القيد العادي والحر): ضغط اسم اللاعب — اللعب يوقف عند الكل ويمشي وقت المسجّل. وفي الحر تنكشف له (بس) الأوراق
   if (action.type === 'qaidOpen') {
     if (t.pick) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
     applyAction(before, action);
@@ -852,6 +852,11 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
     // بعد ما انكشفت له الأوراق: النوع مع الورقة بس. وبدون ما تنكشف: الأنواع اللي ما تحتاج ورقة بس
     const needs = FREE_QAID_KINDS.includes(action.kind);
     if (t.pick ? action.kind !== 'none' && (!needs || !action.card || action.target !== t.pick.target) : needs || action.kind === 'none') throw new IllegalAction('حدد نوع الغلط والورقة');
+  }
+  // القيد العادي: فلان يختار نوع الغلط الحين، فما أحد غيره يسجّل
+  if (action.type === 'qaid' && !before.freeQaid && t.pick) {
+    if (t.pick.seat !== action.seat) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
+    if (action.target !== t.pick.target) throw new IllegalAction('اختر نوع الغلط');
   }
   // التسجيلة على «سوا غلط»: الطاولة تعرف مين أوراقه مكشوفة الحين
   if (action.type === 'qaid') action = { ...action, sawaSeat: t.sawa?.seat ?? null };
@@ -1068,7 +1073,7 @@ export function nextAutoStep(t: TableData, rng: Rng, now = Date.now()): AutoStep
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
   const g = t.game;
-  // القيد الحر: خلص وقت المسجّل وما اختار (تنحسب عليه)
+  // خلص وقت المسجّل وما اختار (تنحسب عليه)
   if (g && t.pick) return { kind: 'pickTimeout', delayMs: Math.max(0, t.pick.until - now) };
   // القيد والقطع: بعد آخر أكلة في المباراة، زر التسجيلة يبقى عشر ثواني ثم ينقفل
   if (g && g.phase === 'matchOver' && g.qaidLate && !g.qaidResult) return { kind: 'closeQaid', delayMs: QAID_LATE_MS };
@@ -1124,7 +1129,7 @@ export function runAutoStep(t: TableData, step: AutoStep, rng: Rng): { table: Ta
   if (step.kind === 'pickTimeout') {
     const p = t.pick!;
     // توقف القيد وهو يختار (دخل لاعب غير مشترك): نقفل الشاشة ويكمل اللعب
-    if (!t.game?.freeQaid || !qaidTargets(t.game, p.seat).includes(p.target)) {
+    if (!t.game?.qaid || !qaidTargets(t.game, p.seat).includes(p.target)) {
       const { pick: _p, hold: _h, ...rest } = t; void _p; void _h;
       return { table: rest, events: [] };
     }
@@ -1281,7 +1286,7 @@ export function viewFor(t: TableData, uid: string): TableView {
   let game: GameView | null = null;
   if (g) {
     const held = holding(t);
-    const playing = mySeat !== null && !held && !t.pick;
+    const playing = mySeat !== null && !held && !t.pick && !handOver(g);
     game = {
       phase: g.phase, dealer: g.dealer, scores: g.scores, turn: held ? t.hold!.seat : g.turn, dealing: held && !!t.hold!.deal, qaba: g.qaba, bidRound: g.bidRound,
       hokmBid: g.hokmBid, secondHokmSeat: g.secondHokm?.seat ?? null, pendingBuy: pendingBuy(g), sawaReveal: t.sawa ?? null, contract: g.contract, doubling: g.doubling, trick: g.trick, lastTrick: g.lastTrick,
@@ -1345,10 +1350,10 @@ export function viewFor(t: TableData, uid: string): TableView {
       qaidResult: g.qaidResult ? { correct: g.qaidResult.correct, by: g.qaidResult.by, target: g.qaidResult.target,
         // القيد الحر: بطاقة النتيجة قدام الكل (النوع والورقة اللي اختارها)
         ...(g.freeQaid ? { free: true as const, kind: QAID_NAMES[g.qaidResult.kind], ...(g.qaidResult.card ? { card: g.qaidResult.card } : {}) } : {}) } : null,
-      // القيد الحر: مين يسجّل على مين والباقي من وقته، والأوراق للمسجّل بس
+      // مين يسجّل على مين والباقي من وقته (وفي القيد الحر الأوراق للمسجّل بس)
       qaidPick: t.pick ? {
         seat: t.pick.seat, target: t.pick.target, remainingMs: Math.max(0, t.pick.until - Date.now()),
-        ...(mySeat === t.pick.seat ? { tricks: [...(g.tricks ?? []), ...(g.trick.length ? [g.trick] : [])], hands: g.hands } : {}),
+        ...(mySeat === t.pick.seat && g.freeQaid ? { tricks: [...(g.tricks ?? []), ...(g.trick.length ? [g.trick] : [])], hands: g.hands } : {}),
       } : null,
       // القيد: أنواع المشاريع اللي أعلنها اللاعبين (يشتغل صوت المشروع أول ما ينعلن)
       kindDeclared: (g.qaidProjects ?? []).map((p) => ({ seat: p.seat, kind: PROJECT_NAMES[p.kind] })),

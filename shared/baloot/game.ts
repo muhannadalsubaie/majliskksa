@@ -734,7 +734,7 @@ export function applyAction(s: GameState, a: Action): GameState {
     case 'showProject': return applyShowProject(s, a.seat, a.cards ?? []);
     case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null, a.card);
     case 'qaidOpen':
-      if (!s.freeQaid || !qaidTargets(s, a.seat).includes(a.target)) fail('ما تقدر تسجّل الحين');
+      if (!qaidTargets(s, a.seat).includes(a.target)) fail('ما تقدر تسجّل الحين');
       return s;
   }
 }
