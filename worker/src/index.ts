@@ -7,6 +7,7 @@ import { hasBadWord } from '../../shared/badwords';
 import { dayOfMonth, medalOf, monthKey, prevMonthKey } from '../../shared/stats';
 import { ensureChampions, monthName } from './stats';
 import { QUICK_GEN } from '../../shared/quick';
+import { isVersion, older, parseUpdate, screenFor } from './app-update';
 import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, minGen, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
@@ -1389,6 +1390,27 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
     if (pathname === '/me/announce' && request.method === 'GET') {
       await devCleanup();
       return json({ announce: await announceHub().getAnnounce(), dev: await isDev() });
+    }
+    // ───── تنبيهات التحديث (worker/src/app-update.ts): التطبيق يسأل كل ما انفتح ─────
+    if (pathname === '/me/update' && request.method === 'GET') {
+      const u = await announceHub().getUpdate();
+      const p = url.searchParams.get('p'), v = url.searchParams.get('v');
+      const due = screenFor(u, p, v);
+      return json({ update: due && (await isDev()) ? screenFor(u, p, v, true) : due });
+    }
+    if (pathname === '/admin/update') {
+      if (!(await isDev())) return json({ error: 'forbidden' }, 403);
+      if (request.method === 'GET') return json({ update: await announceHub().getUpdate() });
+      const next = parseUpdate(await body(), Date.now());
+      if (!next) return json({ error: 'bad-request' }, 400);
+      // ما نطلب نسخة أحدث من اللي في متجر آبل: كان الكل ينقفل عليه بدون ما يلقى تحديث
+      if (next.screen && next.screen.on !== 'android') {
+        const live = await fetch('https://itunes.apple.com/lookup?id=6828045074&country=sa').then((r) => r.json()).catch(() => null) as { results?: { version?: string }[] } | null;
+        const store = live?.results?.[0]?.version;
+        if (isVersion(store) && older(store, next.screen.min)) return json({ error: 'not-in-store', store }, 400);
+      }
+      await announceHub().setUpdate(next);
+      return json({ ok: true, update: next });
     }
     if (pathname === '/admin/announce' && request.method === 'POST') {
       if (!(await isDev())) return json({ error: 'forbidden' }, 403);

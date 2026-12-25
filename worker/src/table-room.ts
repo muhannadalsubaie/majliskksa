@@ -1184,6 +1184,15 @@ export class TableRoom extends DurableObject<Env> {
     await this.loadVoice();
     if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
     this.sendCue(pair[1]);
+    // نسخة قديمة: نافذة «حدّث التطبيق» مرة في اليوم (لو المطور مشغّلها). مباراة البطولة ما يقطعها شي
+    if (!t?.tour && (Number(new URL(request.url).searchParams.get('gen') ?? 0) || 0) < QUICK_GEN) {
+      this.ctx.waitUntil((async () => {
+        const message = await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).oldAppBox();
+        if (!message) return;
+        await new Promise((ok) => setTimeout(ok, 1500));
+        pair[1].send(JSON.stringify({ type: 'notice', message }));
+      })().catch(() => {}));
+    }
     // القيد والقطع: نجهز حظر التسجيلة من الحين عشان التسجيلة توقف اللعب بدون أي انتظار
     if (t && kindOf(t) === 'baloot') this.ctx.waitUntil(this.banOf(uid));
     // طاولة البطولة: المتفرج يسمع إنه دخل يتفرج (والباقين ما يدرون)

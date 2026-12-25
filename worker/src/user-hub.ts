@@ -3,6 +3,8 @@ import { configureStaging } from './staging';
 import type { Env } from './env';
 import { addResult, medalOf, type GameStat, type MedalRec } from '../../shared/stats';
 import type { TourAward } from './tour-room';
+import { BAR_EVERY, BOX_EVERY, type AppUpdate } from './app-update';
+import { QUICK_GEN } from '../../shared/quick';
 
 /** شكل المشترك: f الإطار (bronze/silver/gold/crown)، c لون الاسم (رقم من اللوحة) */
 export interface Look { f?: string; c?: number }
@@ -835,6 +837,28 @@ export class UserHub extends DurableObject<Env> {
     if (a) await this.ctx.storage.put('announce', a); else await this.ctx.storage.delete('announce');
   }
   async getAnnounce(): Promise<{ id: number; text: string } | null> { return (await this.ctx.storage.get<{ id: number; text: string }>('announce')) ?? null; }
+  /** تنبيهات التحديث (في مركز الإعلانات): فاضي = كلها مطفية */
+  async getUpdate(): Promise<AppUpdate> { return (await this.ctx.storage.get<AppUpdate>('appUpdate')) ?? {}; }
+  async setUpdate(u: AppUpdate): Promise<void> { await this.ctx.storage.put('appUpdate', u); }
+  private announceUpdate(): Promise<AppUpdate> { return this.env.HUBS.get(this.env.HUBS.idFromName('__announce__')).getUpdate(); }
+
+  /** نسخة قديمة فتحت التطبيق: شريط التحديث (لو المطور مشغّله)، بعد لحظة عشان تكون الشاشة ظهرت */
+  private async oldAppBar(ws: WebSocket): Promise<void> {
+    if (Date.now() - ((await this.ctx.storage.get<number>('barAt')) ?? 0) < BAR_EVERY) return;
+    const text = (await this.announceUpdate()).bar;
+    if (!text) return;
+    await this.ctx.storage.put('barAt', Date.now());
+    await new Promise((ok) => setTimeout(ok, 4000));
+    ws.send(JSON.stringify({ type: 'record', text }));
+  }
+  /** نسخة قديمة دخلت طاولة: نص نافذة التحديث، مرة في اليوم */
+  async oldAppBox(): Promise<string | null> {
+    if (Date.now() - ((await this.ctx.storage.get<number>('boxAt')) ?? 0) < BOX_EVERY) return null;
+    const text = (await this.announceUpdate()).box;
+    if (!text) return null;
+    await this.ctx.storage.put('boxAt', Date.now());
+    return text;
+  }
   /** سجل تشخيص: آخر 80 سطر */
   async appendNote(line: string): Promise<void> {
     const lines = ((await this.ctx.storage.get<string>('note')) ?? '').split('\n').filter(Boolean);
@@ -886,6 +910,7 @@ export class UserHub extends DurableObject<Env> {
       if (Date.now() < late.until) pair[1].send(JSON.stringify(late.e));
     }
     if (counts) this.ctx.waitUntil(this.sendFriendsOnline());
+    if (uid && gen < QUICK_GEN) this.ctx.waitUntil(this.oldAppBar(pair[1]).catch(() => {}));
     // صار متصلاً: أصدقاؤه يشوفونه متصل فوراً
     if (!wasOnline) this.notifyFriends();
     return new Response(null, { status: 101, webSocket: pair[0] });
