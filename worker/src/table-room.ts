@@ -51,7 +51,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; freeQaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
+  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; freeQaid?: boolean; pickProject?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
   /** البولينج: كورة اللاعب (من اختياره في التطبيق) */
   | { type: 'bowlingBall'; ball: string }
   | { type: 'setPassword'; password?: unknown }
@@ -1478,7 +1478,9 @@ export class TableRoom extends DurableObject<Env> {
         // (الروبوت ما يمنعها)
         const allPro = ownerPro && t.seats.every((m, i) => !m || m.isBot || proSeats.includes(i));
         const wanted = msg.manualProjects === true || msg.qaid === true || msg.sawa === false || msg.autoLast === false;
-        const manualProjects = allPro && msg.manualProjects === true;
+        // تحديد المشروع يدوي: مع القيد الحر بس، ويشغّل معه الإعلان اليدوي
+        const pickProject = allPro && msg.qaid === true && msg.freeQaid === true && msg.pickProject === true;
+        const manualProjects = allPro && (msg.manualProjects === true || pickProject);
         const qaid = allPro && msg.qaid === true;
         // القيد الحر: شاشته في التطبيق الجديد بس، فلازم كل اللاعبين محدّثين
         const freeQaid = qaid && msg.freeQaid === true;
@@ -1494,13 +1496,14 @@ export class TableRoom extends DurableObject<Env> {
         const bowlingKind = kindOf(t) === 'bowling';
         if (bowlingKind && (!STAGING || !this.env.BOWLING)) throw new Error('bad-request');
         const themed = bowlingKind ? { bowling: { ...(t.bowling ?? { no: 0, over: true, totals: [], room: '', names: [], seats: [] }), theme: bowlingTheme(msg.theme ?? t.bowling?.theme) } } : {};
-        const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, sawaOff, autoLastOff, proSeats }, rng);
+        const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, pickProject, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (chessMins) events.push(`ساعة الشطرنج: ${chessMins} دقيقة لكل لاعب`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
         if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه');
+        if (pickProject) events.push('تحديد المشروع يدوي: كل لاعب يحدد أوراق مشروعه بنفسه');
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
@@ -1616,7 +1619,7 @@ export class TableRoom extends DurableObject<Env> {
         // دخل لاعب غير مشترك والمباراة شغالة بالخيارات الإضافية: تتوقف الخيارات على طول
         const extras = next.game && (next.qaid || next.manualProjects || next.sawaOff || next.autoLastOff);
         if (extras && !(await this.isPro(msg.uid))) {
-          next = stampMatchOptions({ ...next, qaid: false, freeQaid: false, manualProjects: false, sawaOff: false, autoLastOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
+          next = stampMatchOptions({ ...next, qaid: false, freeQaid: false, pickProject: false, manualProjects: false, sawaOff: false, autoLastOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
           events.push('الخيارات الإضافية توقفت: لازم كل اللاعبين يكونون مشتركين في الباقة');
         }
         await this.save(next);

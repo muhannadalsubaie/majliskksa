@@ -88,6 +88,8 @@ export interface TableData {
   qaid?: boolean;
   /** القيد الحر (مع القيد والقطع): المسجّل يحدد نوع الغلط والورقة بنفسه */
   freeQaid?: boolean;
+  /** تحديد المشروع يدوي (مع القيد الحر): اللاعب يحدد أوراق مشروعه بنفسه */
+  pickProject?: boolean;
   /** القيد الحر: لاعب فتح شاشة التسجيلة. اللعب واقف عند الكل لين يختار أو يخلص وقته */
   pick?: { seat: Seat; target: Seat; until: number };
   /** زر «سوا» مقفل في هالمباراة (خيار المالك قبل البداية) */
@@ -847,6 +849,7 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
       events: [`${nameOf(t, action.seat)} يسجّل على ${nameOf(t, action.target)}، اللعب متوقف`],
     };
   }
+  if (action.type === 'qaid' && action.kind === 'badProject' && !before.pickProject) throw new IllegalAction('المشاريع تنفرش لحالها');
   if (action.type === 'qaid' && before.freeQaid) {
     if (t.pick && t.pick.seat !== action.seat) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
     // بعد ما انكشفت له الأوراق: النوع مع الورقة بس. وبدون ما تنكشف: الأنواع اللي ما تحتاج ورقة بس
@@ -1238,6 +1241,7 @@ export interface TableView {
   manualProjects: boolean;
   qaid: boolean;
   freeQaid: boolean;
+  pickProject: boolean;
   /** زر سوا مسموح في هالمباراة */
   sawaOn: boolean;
   pinned: boolean;
@@ -1294,7 +1298,7 @@ export function viewFor(t: TableData, uid: string): TableView {
       trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, ...(g.lastHand ? { roundResult: roundResult(g)! } : {}), outcome: qaidWindow(g) ? { status: 'ongoing' } as GameState['outcome'] : g.outcome,
       handCounts: g.hands.map((h) => h.length),
       myHand: mySeat !== null ? g.hands[mySeat] : [],
-      ...(mySeat !== null && canShowProject(g, mySeat) ? { myInitial: g.initialHands[mySeat] } : {}),
+      ...(mySeat !== null && canShowProject(g, mySeat) ? { myInitial: g.initialHands[mySeat].filter((c) => !(g.qaidProjects ?? []).some((p) => p.seat === mySeat && p.cards?.some((u) => u.suit === c.suit && u.rank === c.rank))) } : {}),
       balootSeat: g.balootSeat,
       balootTrick: g.balootTrick ?? null,
       projects: g.trickNo > 0 ? g.projects : null,
@@ -1388,7 +1392,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     startCounts: allowedPlayers(t),
     clock: clockView(t),
     chessClock: chessClockView(t),
-    manualProjects: t.manualProjects === true, qaid: t.qaid === true, freeQaid: t.qaid === true && t.freeQaid === true, sawaOn: t.sawaOff !== true,
+    manualProjects: t.manualProjects === true, qaid: t.qaid === true, freeQaid: t.qaid === true && t.freeQaid === true, pickProject: pickProjectOn(t), sawaOn: t.sawaOff !== true,
     // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
     pinned: !!t.pinned,
     pinnedOwner: !!t.pinned && t.pinned.owner === uid,
@@ -1417,6 +1421,9 @@ export const viewPlaying = (v: TableView) => Boolean(
   || (v.cards && !v.cards.over) || (v.bowling && !v.bowling.over),
 );
 
+/** تحديد المشروع يدوي: مع القيد الحر والإعلان اليدوي بس */
+const pickProjectOn = (t: TableData) => t.qaid === true && t.freeQaid === true && t.manualProjects === true && t.pickProject === true;
+
 /** خيارات المباراة تنكتب على حالة اللعب (كل صكة جديدة تبدأ بحالة نظيفة، فنرجّعها عليها) */
 export function stampMatchOptions(t: TableData): TableData {
   const g = t.game;
@@ -1426,8 +1433,9 @@ export function stampMatchOptions(t: TableData): TableData {
   const qaid = t.qaid === true;
   const freeQaid = qaid && t.freeQaid === true;
   const noSawa = t.sawaOff === true;
-  if ((g.manualProjects === true) === manual && (g.waraqFree ?? []).join() === free.join() && (g.qaid === true) === qaid && (g.freeQaid === true) === freeQaid && (g.noSawa === true) === noSawa) return t;
-  return { ...t, game: { ...g, manualProjects: manual, waraqFree: free, qaid, freeQaid, noSawa } };
+  const pickProject = pickProjectOn(t);
+  if ((g.manualProjects === true) === manual && (g.waraqFree ?? []).join() === free.join() && (g.qaid === true) === qaid && (g.freeQaid === true) === freeQaid && (g.pickProject === true) === pickProject && (g.noSawa === true) === noSawa) return t;
+  return { ...t, game: { ...g, manualProjects: manual, waraqFree: free, qaid, freeQaid, pickProject, noSawa } };
 }
 
 /** بصمة كلمة مرور الطاولة الثابتة (مربوطة برقم الطاولة) */

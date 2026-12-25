@@ -187,6 +187,25 @@ export function autoProjectCards(hand: Card[], kind: ProjectKind, mode: GameMode
   return kind === 'hundred' ? four(mode === 'sun' ? ['K', 'Q', 'J', '10'] : ['A', 'K', 'Q', 'J', '10']) : null;
 }
 
+/** كل المشاريع الممكنة من نوع معيّن (من الورق كامل) */
+const DECK: Card[] = (['S', 'H', 'C', 'D'] as Suit[]).flatMap((suit) => SEQ_ORDER.map((rank) => ({ suit, rank })));
+
+/**
+ * تحديد المشروع يدوي: وش كان المفروض يفرش؟ أقرب مشاريع من النوع اللي أعلنه للأوراق اللي فرشها.
+ * off = كم ورقة ناقصة أو زايدة، وproof = الأوراق اللي تثبت الغلط (الناقصة، أو الزايدة اللي مو من المشروع).
+ */
+export function nearestProject(cards: Card[], kind: ProjectKind, mode: GameMode): { project: Project; off: number; proof: Card[] } {
+  const same = (a: Card) => (b: Card) => a.suit === b.suit && a.rank === b.rank;
+  let best: { project: Project; off: number; proof: Card[] } | null = null;
+  for (const project of candidates(DECK, mode)) {
+    if (project.kind !== kind) continue;
+    const wrong = [...project.cards.filter((c) => !cards.some(same(c))), ...cards.filter((c) => !project.cards.some(same(c)))];
+    if (!best || wrong.length < best.off) best = { project, off: wrong.length, proof: wrong };
+    else if (wrong.length === best.off) best.proof.push(...wrong.filter((c) => !best!.proof.some(same(c))));
+  }
+  return best ?? { project: { kind, cards, topRank: '7' }, off: 99, proof: [] };
+}
+
 export function projectFromCards(cards: Card[], mode: GameMode): Project | null {
   const n = cards.length;
   if (n === 4 && cards.every((c) => c.rank === cards[0].rank)) {

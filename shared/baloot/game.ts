@@ -1,9 +1,9 @@
-import {
+import { SUITS,
   type Card, type GameMode, type Seat, type Suit, type Team,
   LAST_TRICK_BONUS, SUN_DOUBLE_THRESHOLD, cardPoints, cardStrength, createDeck, nextSeat, otherTeam, sameCard, teamOf,
 } from './cards';
 import { type PlayedCard, legalCards, trickWinner } from './play';
-import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, PROJECT_NAMES, autoProjectCards, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
+import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, PROJECT_NAMES, autoProjectCards, nearestProject, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
 import { type HandScore, type MatchOutcome, BALOOT_ABNAT, BALOOT_POINTS, RULES, abnatToPoints, matchOutcome, scoreHand } from './scoring';
 
 /** آلة حالة اللعبة — تعمل في Cloud Functions، والعميل يرسل "أفعالاً" فقط. */
@@ -126,6 +126,8 @@ export interface GameState {
   qaid?: boolean;
   /** القيد الحر (خيار مع القيد والقطع): المسجّل يشوف كل الأوراق ويحدد بنفسه نوع الغلط والورقة اللي تثبته */
   freeQaid?: boolean;
+  /** تحديد المشروع يدوي (مع القيد الحر والإعلان اليدوي): يحدد أوراق مشروعه بنفسه، والناقص أو الغلط ما يتنبه له إلا الخصم بـ«مشروع غلط» */
+  pickProject?: boolean;
   /** القيد: الأكلات اللي راحت بالترتيب (شاشة القيد الحر) */
   tricks?: PlayedCard[][];
   /** زر «سوا» مقفل في هالمباراة (خيار المالك) */
@@ -152,8 +154,8 @@ export const QAID_NAMES: Record<QaidKind, string> = {
   noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط', kaboot: 'كبوت', none: 'خلص الوقت وما اختار',
 };
 /** الأنواع اللي تحتاج تحديد ورقة في القيد الحر */
-export const FREE_QAID_KINDS: QaidKind[] = ['noTrump', 'noRaise', 'revoke'];
-export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badSawa'];
+export const FREE_QAID_KINDS: QaidKind[] = ['noTrump', 'noRaise', 'revoke', 'badProject'];
+export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badSawa', 'badProject'];
 /** «قيد كبوت»: الفريق ضامن كل الأكلات الباقية (حتى لو الضمان مشترك بين اللاعبين) */
 const isQaidKind = (k: unknown): k is QaidKind => typeof k === 'string' && (QAID_KINDS as string[]).includes(k);
 export { isQaidKind };
@@ -775,9 +777,9 @@ export function qaidWinningTeam(s: GameState): Team | null {
     // أقوى مشروع عنده من النوع اللي أعلنه: لو معه سرتين (وحدة من البنت ووحدة من الشايب) تنقارن اللي من الشايب.
     // (كانت تاخذ أول وحدة تلقاها، فتطلع سرا البنت وتتعادل مع سرا الخصم، فيفوز الأسبق في اللعب غلط)
     const mine = findProjects(s.initialHands[d.seat], mode).filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
-    // المشروع الغلط (أعلن شي ما عنده) ما يدخل في المقارنة
-    if (!mine[0]) continue;
-    const p: Project = mine[0];
+    // المشروع الغلط (أعلن شي ما عنده) ما يدخل في المقارنة. ومع التحديد اليدوي ينحسب مثل ما أعلنه
+    const p = s.pickProject ? claimedProject(s, d) : mine[0];
+    if (!p) continue;
     const cmp = best ? compareProjects(p, best.p) : 1;
     if (cmp > 0 || (cmp === 0 && best && order(d.seat) < order(best.seat))) best = { seat: d.seat, p };
   }
@@ -789,7 +791,17 @@ function realQaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Pr
   const mine = findProjects(s.initialHands[d.seat], s.contract?.mode ?? 'hokm').filter((x) => x.kind === d.kind).sort((a, b) => compareProjects(b, a));
   return mine[0] ?? null;
 }
+/**
+ * تحديد المشروع يدوي: المشروع مثل ما يشوفه الكل. المفروش بأوراقه (ولو ناقص: أقرب مشروع له)، واللي ما انفرش مثل ما أعلنه،
+ * ولو ما هو معه فهو أضعف مشروع من نوعه.
+ */
+function claimedProject(s: GameState, d: { seat: Seat; kind: ProjectKind; shown?: boolean; cards?: Card[] }): Project {
+  const mode = s.contract?.mode ?? 'hokm';
+  if (d.shown && d.cards) return projectFromCards(d.cards, mode) ?? nearestProject(d.cards, d.kind, mode).project;
+  return realQaidProject(s, d) ?? { kind: d.kind, cards: d.kind === 'hundred' ? SUITS.map((suit) => ({ suit, rank: '10' })) : [], topRank: d.kind === 'hundred' ? '10' : '7' };
+}
 function qaidProject(s: GameState, d: { seat: Seat; kind: ProjectKind }): Project {
+  if (s.pickProject) return claimedProject(s, d);
   return realQaidProject(s, d) ?? { kind: d.kind, cards: [], topRank: '7' };
 }
 
@@ -803,9 +815,9 @@ function qaidBest(s: GameState, d: { seat: Seat; kind: ProjectKind }): { seat: S
   const order = (x: Seat) => [0, 1, 2, 3].findIndex((n) => nextSeat(first, n) === x);
   let best = { seat: d.seat, shown: false, p: qaidProject(s, d) };
   for (const o of s.qaidProjects ?? []) {
-    const live = o.shown ? o.ok === true : !(s.qaidForfeit ?? []).includes(o.seat);
+    const live = o.shown ? o.ok === true || !!s.pickProject : !(s.qaidForfeit ?? []).includes(o.seat);
     if (!live) continue;
-    const theirs = realQaidProject(s, o);
+    const theirs = s.pickProject ? claimedProject(s, o) : realQaidProject(s, o);
     if (!theirs) continue;
     const cmp = compareProjects(theirs, best.p);
     if (cmp > 0 || (cmp === 0 && order(o.seat) < order(best.seat))) best = { seat: o.seat, shown: !!o.shown, p: theirs };
@@ -834,6 +846,8 @@ export function canShowProject(s: GameState, seat: Seat): boolean {
   if (s.trick.some((p) => p.seat === seat) || (s.qaidForfeit ?? []).includes(seat)) return false;
   const pending = (s.qaidProjects ?? []).find((p) => p.seat === seat && !p.shown);
   if (!pending) return false;
+  // تحديد المشروع يدوي: الزر يطلع له حتى لو ما هو معه (الخصم هو اللي يمسك الغلط)
+  if (s.pickProject) return !qaidBlocked(s, pending);
   // اللي أعلن مشروع ما هو معه: ما يطلع له زر الفرش
   const used = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
   if (autoProjectCards(s.initialHands[seat], pending.kind, s.contract.mode, used) === null) return false;
@@ -869,6 +883,7 @@ function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {
   const usedCards = (s.qaidProjects ?? []).filter((p) => p.seat === seat && p.shown).flatMap((p) => p.cards ?? []);
   // أوراق انفرشت قبل ما تنفرش مرة ثانية (كان الروبوت يفرش نفس السرا مرتين): نتجاهل المختار وناخذ التلقائي
   const reused = picked.some((c) => usedCards.some((u) => sameCard(u, c)));
+  if (s.pickProject) return showPicked(s, seat, picked, usedCards);
   const cards = picked.length && !reused ? picked : autoProjectCards(s.initialHands[seat], pending[0].kind, mode, usedCards) ?? [];
   const inHand = cards.length > 0 && cards.every((c) => s.initialHands[seat].some((x) => sameCard(x, c)))
     && new Set(cards.map((c) => c.rank + c.suit)).size === cards.length;
@@ -888,6 +903,24 @@ function applyShowProject(s: GameState, seat: Seat, picked: Card[]): GameState {
   return { ...s, qaidProjects, declared };
 }
 
+/** تحديد المشروع يدوي: ينفرش اللي حدده مثل ما هو. الناقص أو الغلط ينحسب له، إلا لو سجّل عليه الخصم «مشروع غلط» */
+function showPicked(s: GameState, seat: Seat, cards: Card[], used: Card[]): GameState {
+  const mode = s.contract!.mode;
+  const pending = (s.qaidProjects ?? []).filter((p) => p.seat === seat && !p.shown);
+  if (!cards.length || new Set(cards.map((c) => c.rank + c.suit)).size !== cards.length || used.some((u) => cards.some((c) => sameCard(u, c)))
+    || !cards.every((c) => s.initialHands[seat].some((x) => sameCard(x, c)))) fail('حدد أوراق مشروعك');
+  const got = projectFromCards(cards, mode);
+  const match = got ? pending.find((p) => p.kind === got.kind) : undefined;
+  // معه أكثر من مشروع معلن: اللي فرشه هو الأقرب لأوراقه
+  const target = match ?? [...pending].sort((a, b) => nearestProject(cards, a.kind, mode).off - nearestProject(cards, b.kind, mode).off)[0];
+  const project: Project = match ? got! : { ...nearestProject(cards, target.kind, mode).project, kind: target.kind };
+  const qaidProjects = (s.qaidProjects ?? []).map((p) => (p === target ? { ...p, shown: true, ok: !!match, cards } : p));
+  const declared = s.declared.some((d) => d.seat === seat)
+    ? s.declared.map((d) => (d.seat === seat ? { seat, projects: [...d.projects, project] } : d))
+    : [...s.declared, { seat, projects: [project] }];
+  return { ...s, qaidProjects, declared, ...(s.trickNo >= 2 ? { projects: resolveProjects(declared, nextSeat(s.dealer), mode) } : {}) };
+}
+
 /** القيد: تقدر تسجّل (الصكة شغالة بعد الشراء)، وعلى مين */
 export function qaidTargets(s: GameState, seat: Seat): Seat[] {
   // بعد آخر أكلة: التسجيلة متاحة لين تبدأ الصكة اللي بعدها (مرة وحدة)
@@ -900,7 +933,9 @@ export function qaidTargets(s: GameState, seat: Seat): Seat[] {
 export function qaidCorrect(s: GameState, target: Seat, kind: QaidKind, sawaSeat: Seat | null, card?: Card): boolean {
   if (kind === 'badSawa') return sawaSeat === target && !canSawa(s, target);
   // مشروع غلط: فرش أوراق ما تطابق المشروع اللي أعلنه (اللي ما فرش أصلاً يروح عليه مشروعه بس)
-  if (kind === 'badProject') return (s.qaidProjects ?? []).some((p) => p.seat === target && p.ok === false);
+  if (kind === 'badProject') return (s.qaidProjects ?? []).some((p) => p.seat === target && p.ok === false
+    // تحديد المشروع يدوي: ولازم يحدد الورقة الناقصة (أو الزايدة)
+    && (!s.pickProject || (!!card && nearestProject(p.cards ?? [], p.kind, s.contract!.mode).proof.some((c) => sameCard(c, card)))));
   // القيد الحر: لازم النوع صح والورقة كانت معه وقت الغلط (أي ورقة تثبته)
   const needCard = !!s.freeQaid && FREE_QAID_KINDS.includes(kind);
   return (s.fouls ?? []).some((f) => f.seat === target && f.kind === kind && (!needCard || (!!card && (f.proof ?? []).some((c) => sameCard(c, card)))));

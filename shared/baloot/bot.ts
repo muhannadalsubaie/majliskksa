@@ -6,7 +6,7 @@ import {
  canDeclareProject,
 } from './game';
 import { trickWinner } from './play';
-import { findProjects } from './projects';
+import { autoProjectCards, findProjects } from './projects';
 
 /**
  * الروبوت: يقيّم يده على أصول البلوت، ويتذكّر الأوراق التي نزلت في الصكة
@@ -718,7 +718,12 @@ export function botAction(s: GameState, seat: Seat, params: BotParams = DEFAULT_
     const mine = findProjects(s.initialHands[seat], s.contract!.mode);
     const said = (s.qaidProjects ?? []).filter((p) => p.seat === seat);
     if (declarableKinds(s, seat).length && said.length < mine.length) return { type: 'declareKind', seat, kind: mine[said.length].kind };
-    if (canShowProject(s, seat)) {
+    if (canShowProject(s, seat) && s.pickProject) {
+      // تحديد المشروع يدوي: يفرش أوراقه صح، ولو المعلن ما هو معه (جلس مكان لاعب) ما يفرش
+      const used = said.filter((p) => p.shown).flatMap((p) => p.cards ?? []);
+      const cards = autoProjectCards(s.initialHands[seat], said.find((p) => !p.shown)!.kind, s.contract!.mode, used);
+      if (cards) return { type: 'showProject', seat, cards };
+    } else if (canShowProject(s, seat)) {
       const next = said.find((p) => !p.shown)!;
       // مشروع من نفس النوع ما انفرش قبل (معه سرتين: الثانية غير الأولى، مو نفس الأوراق مرتين)
       const shown = said.filter((p) => p.shown).flatMap((p) => p.cards ?? []);
