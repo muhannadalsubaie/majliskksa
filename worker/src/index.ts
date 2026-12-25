@@ -948,7 +948,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
           if (!(await isDev()) && (await hub(user.uid).toursMade(month)) >= TOURS_PER_MONTH) return json({ error: 'tour-quota' }, 403);
           const id = TOURS.newUniqueId();
           const inviteBy = spec.instant ? now + INSTANT_CANCEL_MS : spec.startAt ? Math.max(now + 5 * 60_000, spec.startAt - 10 * 60_000) : now + 24 * 3600_000;
-          const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month };
+          const tour: Tour = { id: id.toString(), owner: { uid: user.uid, name: username }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: now, inviteBy, month, counted: true };
           await TOURS.get(id).create(tour);
           await hub(user.uid).addTourMade(month, 1);
           await Promise.all([user.uid, ...invited].map((u) => hub(u).addTour(tour.id).catch(() => {})));

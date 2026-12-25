@@ -599,11 +599,12 @@ export class UserHub extends DurableObject<Env> {
     const drop = new Set(ids);
     await this.ctx.storage.put('pubTours', (await this.publicTours()).filter((x) => !drop.has(x)));
   }
-  /** كم بطولة نظم هالشهر (الملغية قبل البداية ما تنحسب) */
-  async toursMade(month: string): Promise<number> { return (await this.ctx.storage.get<number>(`tourMade:${month}`)) ?? 0; }
+  /** كم بطولة نظم هالشهر (الملغية قبل البداية ما تنحسب). يتجدد مع أول كل شهر ميلادي،
+   * و«tourMade2» عداد جديد: صفّر للكل مرة وحدة (العداد القديم tourMade ما عاد ينقرا) */
+  async toursMade(month: string): Promise<number> { return (await this.ctx.storage.get<number>(`tourMade2:${month}`)) ?? 0; }
   async addTourMade(month: string, delta: number): Promise<number> {
     const n = Math.max(0, (await this.toursMade(month)) + delta);
-    await this.ctx.storage.put(`tourMade:${month}`, n);
+    await this.ctx.storage.put(`tourMade2:${month}`, n);
     return n;
   }
   /** الكؤوس وميداليات المركز الثاني (مرة وحدة لكل بطولة) */

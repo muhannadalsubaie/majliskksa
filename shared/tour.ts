@@ -184,6 +184,8 @@ export interface Tour {
   /** آخر موعد للقبول */
   inviteBy: number;
   month: string;
+  /** انحسبت في عداد بطولات الشهر الجديد: لو انلغت ترجع له (اللي قبل التصفير ما ترجع شي) */
+  counted?: boolean;
   champ?: string;
   second?: string;
   third?: string;

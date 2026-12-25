@@ -173,7 +173,7 @@ function makeTour(w: ReturnType<typeof world>, raw: Record<string, unknown>, n: 
   const players = Array.from({ length: n }, (_, i) => ({ uid: U(i), name: `لاعب${i}`, st: 'p' as const }));
   const teams = spec.teamSize === 2 && !spec.draw ? Array.from({ length: n / 2 }, (_, i) => [U(2 * i), U(2 * i + 1)]) : undefined;
   const id = (w.env.TOURS as any).newUniqueId().toString();
-  return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12' };
+  return { id, owner: { uid: 'org', name: 'المنظم' }, spec, players, teams, entrants: [], matches: [], phase: 'invite', created: T0, inviteBy: T0 + 50 * 60_000, month: '2026-12', counted: true };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0); PRO.clear(); PUSHES.length = 0; CHARGES.length = 0; });
@@ -409,6 +409,10 @@ describe('الدعوات والإلغاء والتأجيل', () => {
     expect(await room2.cancel('org')).toEqual({ ok: true, month: '2026-12' });
     expect((await room2.get())!.phase).toBe('cancel');
     expect(await room2.cancel('org')).toEqual({ error: 'tour-locked' });
+    // بطولة من قبل تصفير العداد: إلغاؤها ما يزيد له بطولة
+    const t3 = { ...makeTour(w, { kind: 'chess', teamSize: 1, format: 'league' }, 4), counted: undefined };
+    await w.tour(t3.id).create(t3);
+    expect(await w.tour(t3.id).cancel('org')).toEqual({ ok: true, month: '' });
   });
 
   it('التأجيل: مقفل لو المنظم ما فعله، ومرة وحدة بموافقة الخصم', async () => {

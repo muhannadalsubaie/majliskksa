@@ -338,7 +338,7 @@ export class TourRoom extends DurableObject<Env> {
     told.delete(uid);
     this.tell([...told], 'البطولة', `انلغت بطولة «${t.spec.name}»`);
     // ما انلعبت ولا مباراة: ما تنحسب من بطولات الشهر
-    return { ok: true, month: t.matches.some((m) => m.st !== 'wait') ? '' : t.month };
+    return { ok: true, month: !t.counted || t.matches.some((m) => m.st !== 'wait') ? '' : t.month };
   }
 
   async postpone(uid: string, matchId: string, at: number): Promise<{ ok: true } | { error: string }> {
