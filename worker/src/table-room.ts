@@ -51,7 +51,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
+  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; freeQaid?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
   /** البولينج: كورة اللاعب (من اختياره في التطبيق) */
   | { type: 'bowlingBall'; ball: string }
   | { type: 'setPassword'; password?: unknown }
@@ -852,6 +852,12 @@ export class TableRoom extends DurableObject<Env> {
   private newApp(uid: string, min = 2): boolean {
     return this.ctx.getWebSockets().some((w) => { const a = w.deserializeAttachment() as { uid: string; gen?: number }; return a.uid === uid && (a.gen ?? 0) >= min; });
   }
+  /** القيد الحر يحتاج التطبيق الجديد (الجيل ٤): القديم ما عنده شاشة تحديد الورقة */
+  private async needFreeQaidApp(uid: string, name: string) {
+    if (this.newApp(uid, 4)) return;
+    const gen = await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).appGen().catch(() => 0);
+    if (gen < 4) throw new IllegalAction(`القيد الحر: لازم ${name} يحدّث التطبيق`);
+  }
   /** أقل جيل من التطبيق يعرف يشغّل الطاولة (لعبة جديدة أو بطولة، دائماً حتى بعد فتح الإخفاء) */
   async needsGen(): Promise<number> { const t = await this.load(); return t && !STAGING ? tableGen(t) : 0; }
 
@@ -1387,7 +1393,7 @@ export class TableRoom extends DurableObject<Env> {
         // خلال المهلة بين قرار اللاعب السابق وانتقال الدور (أو كشف أوراق «سوا») لا يُقبل قرار جديد
         // (التسجيلة تنقبل في أي وقت، حتى وقت كشف أوراق سوا)
         // حظر المطوّر من تسجيل القيد
-        if (action.type === 'qaid') {
+        if (action.type === 'qaid' || action.type === 'qaidOpen') {
           // الحظر محفوظ من وقت دخوله: اللعب يوقف على طول، ما ننتظر خدمة ثانية (والتحديث في الخلفية)
           const known = this.banCache.get(uid)?.ban;
           const fresh = this.banOf(uid);
@@ -1399,7 +1405,7 @@ export class TableRoom extends DurableObject<Env> {
           }
         }
         // (وبعد نهاية الصكة أو التسجيلة: ورقة لعبها وهي في الطريق ما تنحسب، وترجع ليده بهدوء)
-        if ((holding(t) || t.sawa || t.game.lastHand) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا/نهاية الصكة): ${actionSig(action)}`); break; }
+        if ((holding(t) || t.sawa || t.pick || t.game.lastHand) && action.type !== 'qaid' && action.type !== 'qaidOpen') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا/نهاية الصكة): ${actionSig(action)}`); break; }
         this.gl(`${this.seatTag(uid)} حركة: ${actionSig(action)}`);
         const r = applyWithEvents(t, action, rng);
         // تسجيلة خاطئة: تنحفظ في ذاكرة الطاولة (للتحقق لو أحد بلّغ عليه)
@@ -1474,6 +1480,9 @@ export class TableRoom extends DurableObject<Env> {
         const wanted = msg.manualProjects === true || msg.qaid === true || msg.sawa === false || msg.autoLast === false;
         const manualProjects = allPro && msg.manualProjects === true;
         const qaid = allPro && msg.qaid === true;
+        // القيد الحر: شاشته في التطبيق الجديد بس، فلازم كل اللاعبين محدّثين
+        const freeQaid = qaid && msg.freeQaid === true;
+        if (freeQaid) for (const m of t.seats) if (m && !m.isBot) await this.needFreeQaidApp(m.uid, m.username);
         // زر سوا: يطلع للكل تلقائياً، ويتقفل بس لو كل اللاعبين مشتركين
         const sawaOff = allPro && msg.sawa === false;
         // السحب التلقائي للورقة الأخيرة: مفعّل افتراضياً، ويتقفل بس لو كل اللاعبين مشتركين
@@ -1485,12 +1494,13 @@ export class TableRoom extends DurableObject<Env> {
         const bowlingKind = kindOf(t) === 'bowling';
         if (bowlingKind && (!STAGING || !this.env.BOWLING)) throw new Error('bad-request');
         const themed = bowlingKind ? { bowling: { ...(t.bowling ?? { no: 0, over: true, totals: [], room: '', names: [], seats: [] }), theme: bowlingTheme(msg.theme ?? t.bowling?.theme) } } : {};
-        const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, sawaOff, autoLastOff, proSeats }, rng);
+        const started = startAny({ ...t, ...themed, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (chessMins) events.push(`ساعة الشطرنج: ${chessMins} دقيقة لكل لاعب`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
+        if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه');
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
         if (ownerPro && wanted && !allPro) events.push('الخيارات الإضافية ما تفعّلت: لازم كل اللاعبين يكونون مشتركين في الباقة');
@@ -1599,13 +1609,14 @@ export class TableRoom extends DurableObject<Env> {
           break;
         }
         if (this.bowlingLocked(t)) throw new TableError('game-started');
+        if (t.game && t.freeQaid) await this.needFreeQaidApp(msg.uid, memberName(t, msg.uid) ?? 'اللاعب');
         let next = assignSeat(t, msg.seat, msg.uid);
         const incoming = next.seats[msg.seat]!.username;
         const events = [before ? `${incoming} جلس مكان ${before.username}` : `${incoming} جلس في المقعد ${msg.seat + 1}`];
         // دخل لاعب غير مشترك والمباراة شغالة بالخيارات الإضافية: تتوقف الخيارات على طول
         const extras = next.game && (next.qaid || next.manualProjects || next.sawaOff || next.autoLastOff);
         if (extras && !(await this.isPro(msg.uid))) {
-          next = stampMatchOptions({ ...next, qaid: false, manualProjects: false, sawaOff: false, autoLastOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
+          next = stampMatchOptions({ ...next, qaid: false, freeQaid: false, manualProjects: false, sawaOff: false, autoLastOff: false, proSeats: (next.proSeats ?? []).filter((i) => i !== msg.seat) });
           events.push('الخيارات الإضافية توقفت: لازم كل اللاعبين يكونون مشتركين في الباقة');
         }
         await this.save(next);

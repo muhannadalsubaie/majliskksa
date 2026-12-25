@@ -34,7 +34,7 @@ const auto = (t: TableData, seat: number) => {
 
 /** البلوت: مين عليه القرار الحين (لاعب حقيقي بس) */
 function balootTurn(t: TableData, g: GameState): { seat: number; key: string } | null {
-  if (g.phase === 'matchOver' || needsRedeal(g) || handOver(g) || t.sawa) return null;
+  if (g.phase === 'matchOver' || needsRedeal(g) || handOver(g) || t.sawa || t.pick) return null;
   let seat: Seat | null = null;
   if (g.phase === 'doubling') {
     if (g.doubling.lockPending !== null && g.doubling.lockPending !== undefined) seat = g.doubling.lockPending;

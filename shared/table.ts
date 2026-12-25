@@ -4,7 +4,7 @@ import { botAction } from './baloot/bot';
 import {
   type Action, type Bid, type GameState, type Rng, applyAction, availableBids, availableDouble, canDeclareBaloot, canSawa, isDoublingTurn, isLockChoiceTurn,
   canDeclareProject, canWaraq, handOver, legalCardsFor, needsRedeal, newMatch, nextHand, redeal,
-  QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
+  FREE_QAID_KINDS, IllegalAction, QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
 } from './baloot/game';
 import { type DeclaredProjects, PROJECT_NAMES, compareProjects } from './baloot/projects';
 import { type GameKind, type GameVariant, dominoViewFor, jackarooViewFor, otherActive, otherAutoDelay, runOtherAuto, startOther } from './games';
@@ -85,6 +85,10 @@ export interface TableData {
   title?: string;
   /** القيد والقطع: اللعب حر، والغلط يمسكه الخصم بـ«تسجيلة» */
   qaid?: boolean;
+  /** القيد الحر (مع القيد والقطع): المسجّل يحدد نوع الغلط والورقة بنفسه */
+  freeQaid?: boolean;
+  /** القيد الحر: لاعب فتح شاشة التسجيلة. اللعب واقف عند الكل لين يختار أو يخلص وقته */
+  pick?: { seat: Seat; target: Seat; until: number };
   /** زر «سوا» مقفل في هالمباراة (خيار المالك قبل البداية) */
   sawaOff?: boolean;
   /** ترتيب دخول الحاضرين (الأقدم أول): لو غادر المالك تنتقل الملكية للأقدم */
@@ -524,7 +528,7 @@ export function replaceSeat(t: TableData, seat: Seat, spectatorUid: string): Tab
 export function stopGame(t: TableData): TableData {
   const humans = t.seats.filter((m): m is Member => m !== null && !m.isBot);
   return {
-    ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {},
+    ...t, game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {}, pick: undefined,
     seats: emptySeats(t.kind),
     spectators: [...humans, ...t.spectators.filter((s) => !humans.some((h) => h.uid === s.uid))],
   };
@@ -654,7 +658,7 @@ function resizeSeats(t: TableData, n: number): TableData {
 export function changeGame(t: TableData, kind: GameKind, variant: GameVariant): TableData {
   return {
     ...resizeSeats(t, seatCount(kind)), kind, variant,
-    game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {}, hold: undefined,
+    game: null, domino: null, jackaroo: null, ludo: null, cards: null, bowling: null, history: [], matchNo: 0, away: {}, hold: undefined, pick: undefined,
     dominoLog: undefined, ludoLog: undefined, dominoTarget: undefined, dominoTeams: undefined, gopts: undefined,
   };
 }
@@ -827,8 +831,27 @@ export const holding = (t: TableData, now = Date.now()) => !!t.hold && now < t.h
 export const SAWA_SHOW_MS = 2000;
 export const SAWA_SHOW_QAID_MS = 15000;
 
+/** القيد الحر: كم ثانية عند المسجّل يحدد النوع والورقة */
+export const FREE_QAID_MS = 15000;
+
 export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Date.now()): { table: TableData; events: string[]; voices?: Voice[] } {
   const before = t.game!;
+  // القيد الحر: ضغط اسم اللاعب — اللعب يوقف عند الكل، والمسجّل (بس) تنكشف له الأوراق
+  if (action.type === 'qaidOpen') {
+    if (t.pick) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
+    applyAction(before, action);
+    const until = now + FREE_QAID_MS;
+    return {
+      table: { ...t, pick: { seat: action.seat, target: action.target, until }, hold: { until, seat: before.turn } },
+      events: [`${nameOf(t, action.seat)} يسجّل على ${nameOf(t, action.target)}، اللعب متوقف`],
+    };
+  }
+  if (action.type === 'qaid' && before.freeQaid) {
+    if (t.pick && t.pick.seat !== action.seat) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
+    // بعد ما انكشفت له الأوراق: النوع مع الورقة بس. وبدون ما تنكشف: الأنواع اللي ما تحتاج ورقة بس
+    const needs = FREE_QAID_KINDS.includes(action.kind);
+    if (t.pick ? action.kind !== 'none' && (!needs || !action.card || action.target !== t.pick.target) : needs || action.kind === 'none') throw new IllegalAction('حدد نوع الغلط والورقة');
+  }
   // التسجيلة على «سوا غلط»: الطاولة تعرف مين أوراقه مكشوفة الحين
   if (action.type === 'qaid') action = { ...action, sawaSeat: t.sawa?.seat ?? null };
   let after = applyAction(before, action);
@@ -951,7 +974,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
     }
     case 'qaid': {
       const r = after.qaidResult!;
-      events.push(`${who} سجّل على ${nameOf(t, action.target)}: ${QAID_NAMES[action.kind]} — ${r.correct ? 'تسجيلة صحيحة' : 'تسجيلة غلط'}`);
+      if (action.kind === 'none') events.push(`خلص وقت ${who} وما اختار — تسجيلة غلط`);
+      else events.push(`${who} سجّل على ${nameOf(t, action.target)}: ${QAID_NAMES[action.kind]}${r.card ? `، ${cardLabel(r.card)}` : ''} — ${r.correct ? 'تسجيلة صحيحة' : 'تسجيلة غلط'}`);
       handEnd();
       break;
     }
@@ -1015,8 +1039,8 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
   // ثانية ونص بعد شراء حكم أو صن (أو أشكل/قبلك/تأكيد الحكم) قبل ما ينتقل الدور لمن بعده يختار — لا بعد «بس» ولا الدبل ولا لعب الورق
   const decision = action.type === 'bid' && HOLD_BIDS.has(action.bid.type);
   const hold = decision && after.phase !== 'matchOver' && !needsRedeal(after) ? { until: now + DECISION_GAP_MS, seat: action.seat } : undefined;
-  const { hold: _old, sawa: _sawa, ...rest } = t;
-  void _old; void _sawa;
+  const { hold: _old, sawa: _sawa, pick: _pick, ...rest } = t;
+  void _old; void _sawa; void _pick;
   return { table: { ...rest, game: after, ...(history ? { history } : {}), ...(hold ? { hold } : {}) }, events, ...(voices.length ? { voices } : {}) };
 }
 
@@ -1028,6 +1052,8 @@ export type AutoStep =
   | { kind: 'nextHand'; delayMs: number }
   /** القيد والقطع: نهاية المباراة، مهلة التسجيلة (عشر ثواني) خلصت */
   | { kind: 'closeQaid'; delayMs: number }
+  /** القيد الحر: خلص وقت المسجّل */
+  | { kind: 'pickTimeout'; delayMs: number }
   /** دومينو أو جاكارو: دور روبوت أو صكة جديدة */
   | { kind: 'other'; delayMs: number };
 
@@ -1035,12 +1061,14 @@ export type AutoStep =
 export const QAID_LATE_MS = 10_000;
 
 /** ما الذي يجب أن يحدث تلقائياً بعد الآن؟ (null = ننتظر لاعباً بشرياً) */
-export function nextAutoStep(t: TableData, rng: Rng): AutoStep | null {
+export function nextAutoStep(t: TableData, rng: Rng, now = Date.now()): AutoStep | null {
   if (t.domino || t.jackaroo || t.ludo || t.cards) {
     const delayMs = otherAutoDelay(t, rng);
     return delayMs === null ? null : { kind: 'other', delayMs };
   }
   const g = t.game;
+  // القيد الحر: خلص وقت المسجّل وما اختار (تنحسب عليه)
+  if (g && t.pick) return { kind: 'pickTimeout', delayMs: Math.max(0, t.pick.until - now) };
   // القيد والقطع: بعد آخر أكلة في المباراة، زر التسجيلة يبقى عشر ثواني ثم ينقفل
   if (g && g.phase === 'matchOver' && g.qaidLate && !g.qaidResult) return { kind: 'closeQaid', delayMs: QAID_LATE_MS };
   if (!g || g.phase === 'matchOver') return null;
@@ -1092,6 +1120,15 @@ export function runAutoStep(t: TableData, step: AutoStep, rng: Rng): { table: Ta
     const table = withDealHold({ ...t, game: redeal(t.game!, rng) });
     return { table, events: ['توزيع جديد', dealAnnouncement(table)], voices: ['first'] };
   }
+  if (step.kind === 'pickTimeout') {
+    const p = t.pick!;
+    // توقف القيد وهو يختار (دخل لاعب غير مشترك): نقفل الشاشة ويكمل اللعب
+    if (!t.game?.freeQaid || !qaidTargets(t.game, p.seat).includes(p.target)) {
+      const { pick: _p, hold: _h, ...rest } = t; void _p; void _h;
+      return { table: rest, events: [] };
+    }
+    return applyWithEvents(t, { type: 'qaid', seat: p.seat, target: p.target, kind: 'none' }, rng);
+  }
   if (step.kind === 'closeQaid') {
     const { qaidLate: _q, ...game } = t.game!; void _q;
     // خلصت مهلة التسجيلة: الحين ينعلن الفائز
@@ -1142,7 +1179,9 @@ export interface GameView {
   /** cards: أوراق كل مشروع (بعد الأكلة الأولى فقط) */
   declared: { seat: Seat; kinds: string[]; cards?: string[]; faces?: Card[]; cancelled?: boolean }[];
   kindDeclared: { seat: Seat; kind: string }[];
-  qaidResult: { correct: boolean; by: Seat; target: Seat } | null;
+  qaidResult: { correct: boolean; by: Seat; target: Seat; free?: true; kind?: string; card?: Card } | null;
+  /** القيد الحر: مين يسجّل الحين (tricks وhands للمسجّل بس) */
+  qaidPick: { seat: Seat; target: Seat; remainingMs: number; tricks?: GameState['trick'][]; hands?: Card[][] } | null;
   actions: {
     bids: Bid[];
     double: ReturnType<typeof availableDouble>;
@@ -1190,6 +1229,7 @@ export interface TableView {
   /** خيارات مباراة البلوت الشغالة */
   manualProjects: boolean;
   qaid: boolean;
+  freeQaid: boolean;
   /** زر سوا مسموح في هالمباراة */
   sawaOn: boolean;
   pinned: boolean;
@@ -1238,7 +1278,7 @@ export function viewFor(t: TableData, uid: string): TableView {
   let game: GameView | null = null;
   if (g) {
     const held = holding(t);
-    const playing = mySeat !== null && !held;
+    const playing = mySeat !== null && !held && !t.pick;
     game = {
       phase: g.phase, dealer: g.dealer, scores: g.scores, turn: held ? t.hold!.seat : g.turn, dealing: held && !!t.hold!.deal, qaba: g.qaba, bidRound: g.bidRound,
       hokmBid: g.hokmBid, secondHokmSeat: g.secondHokm?.seat ?? null, pendingBuy: pendingBuy(g), sawaReveal: t.sawa ?? null, contract: g.contract, doubling: g.doubling, trick: g.trick, lastTrick: g.lastTrick,
@@ -1293,13 +1333,20 @@ export function viewFor(t: TableData, uid: string): TableView {
         // القيد والقطع: أنواع المشروع اللي تقدر تعلنها، وهل تفرش أوراقك الحين، وعلى مين تقدر تسجّل (حتى وقت كشف سوا)
         declareKinds: playing ? declarableKinds(g, mySeat) : [],
         canShowProject: playing && canShowProject(g, mySeat),
-        qaidTargets: mySeat !== null ? qaidTargets(g, mySeat) : [],
+        qaidTargets: mySeat !== null && !t.pick ? qaidTargets(g, mySeat) : [],
         // قيد كبوت: فريقك أكل كل الأكلات اللي قبل
         canWaraq: playing && canWaraq(g, mySeat),
         waraqDecision: playing && g.phase === 'waraq' && g.turn === mySeat,
       },
       // القيد: نتيجة آخر تسجيلة (صوت التسجيلة الصحيحة أو الغلط)
-      qaidResult: g.qaidResult ? { correct: g.qaidResult.correct, by: g.qaidResult.by, target: g.qaidResult.target } : null,
+      qaidResult: g.qaidResult ? { correct: g.qaidResult.correct, by: g.qaidResult.by, target: g.qaidResult.target,
+        // القيد الحر: بطاقة النتيجة قدام الكل (النوع والورقة اللي اختارها)
+        ...(g.freeQaid ? { free: true as const, kind: QAID_NAMES[g.qaidResult.kind], ...(g.qaidResult.card ? { card: g.qaidResult.card } : {}) } : {}) } : null,
+      // القيد الحر: مين يسجّل على مين والباقي من وقته، والأوراق للمسجّل بس
+      qaidPick: t.pick ? {
+        seat: t.pick.seat, target: t.pick.target, remainingMs: Math.max(0, t.pick.until - Date.now()),
+        ...(mySeat === t.pick.seat ? { tricks: [...(g.tricks ?? []), ...(g.trick.length ? [g.trick] : [])], hands: g.hands } : {}),
+      } : null,
       // القيد: أنواع المشاريع اللي أعلنها اللاعبين (يشتغل صوت المشروع أول ما ينعلن)
       kindDeclared: (g.qaidProjects ?? []).map((p) => ({ seat: p.seat, kind: PROJECT_NAMES[p.kind] })),
     };
@@ -1333,7 +1380,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     startCounts: allowedPlayers(t),
     clock: clockView(t),
     chessClock: chessClockView(t),
-    manualProjects: t.manualProjects === true, qaid: t.qaid === true, sawaOn: t.sawaOff !== true,
+    manualProjects: t.manualProjects === true, qaid: t.qaid === true, freeQaid: t.qaid === true && t.freeQaid === true, sawaOn: t.sawaOff !== true,
     // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
     pinned: !!t.pinned,
     pinnedOwner: !!t.pinned && t.pinned.owner === uid,
@@ -1369,9 +1416,10 @@ export function stampMatchOptions(t: TableData): TableData {
   const manual = t.manualProjects === true;
   const free = (t.proSeats ?? []) as Seat[];
   const qaid = t.qaid === true;
+  const freeQaid = qaid && t.freeQaid === true;
   const noSawa = t.sawaOff === true;
-  if ((g.manualProjects === true) === manual && (g.waraqFree ?? []).join() === free.join() && (g.qaid === true) === qaid && (g.noSawa === true) === noSawa) return t;
-  return { ...t, game: { ...g, manualProjects: manual, waraqFree: free, qaid, noSawa } };
+  if ((g.manualProjects === true) === manual && (g.waraqFree ?? []).join() === free.join() && (g.qaid === true) === qaid && (g.freeQaid === true) === freeQaid && (g.noSawa === true) === noSawa) return t;
+  return { ...t, game: { ...g, manualProjects: manual, waraqFree: free, qaid, freeQaid, noSawa } };
 }
 
 /** بصمة كلمة مرور الطاولة الثابتة (مربوطة برقم الطاولة) */

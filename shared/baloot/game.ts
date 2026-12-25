@@ -124,17 +124,21 @@ export interface GameState {
    * والخصم يمسكه بـ«تسجيلة». والمشاريع تنعلن بنوعها وتنفرش أوراقها يدوي في اللفة الثانية.
    */
   qaid?: boolean;
+  /** القيد الحر (خيار مع القيد والقطع): المسجّل يشوف كل الأوراق ويحدد بنفسه نوع الغلط والورقة اللي تثبته */
+  freeQaid?: boolean;
+  /** القيد: الأكلات اللي راحت بالترتيب (شاشة القيد الحر) */
+  tricks?: PlayedCard[][];
   /** زر «سوا» مقفل في هالمباراة (خيار المالك) */
   noSawa?: boolean;
   /** الغلطات في الصكة (سرية): مين، ووش نوعها */
   /** kaboot: وقت الغلطة كان الفريق الثاني ضامن الكبوت (الثمان أكلات بين لاعبيه) — القيد عليها كبوت */
-  fouls?: { seat: Seat; kind: FoulKind; trickNo: number; kaboot?: boolean }[];
+  fouls?: { seat: Seat; kind: FoulKind; trickNo: number; kaboot?: boolean; /** القيد الحر: الأوراق اللي تثبت الغلط (كانت معه وقتها) */ proof?: Card[] }[];
   /** مشاريع القيد: النوع اللي أعلنه، وهل فرشه صح (ok) أو غلط (ok=false)، وبدون shown = ما فرشه */
   qaidProjects?: { seat: Seat; kind: ProjectKind; shown?: boolean; ok?: boolean; cards?: Card[] }[];
   /** الإعلان اليدوي: اللي جاه الدور وهو يحق له يفرش ولعب بدون ما يفرش = راح عليه مشروعه */
   qaidForfeit?: Seat[];
   /** آخر تسجيلة انحسمت فيها الصكة */
-  qaidResult?: { by: Seat; target: Seat; kind: QaidKind; correct: boolean };
+  qaidResult?: { by: Seat; target: Seat; kind: QaidKind; correct: boolean; card?: Card };
   /** القيد: النقاط قبل حساب الصكة اللي خلصت للحين (التسجيلة بعد آخر أكلة تنحسب منها) */
   qaidLate?: [number, number];
 }
@@ -142,10 +146,13 @@ export interface GameState {
 /** غلطات اللعب: ما طلع بالحكم، ما دق بالحكم، قاطع، تربيع بحكم مقفل */
 export type FoulKind = 'noRaise' | 'noTrump' | 'revoke' | 'lockedLead';
 /** أنواع التسجيلة: غلطات اللعب، ومشروع غلط، وسوا غلط */
-export type QaidKind = FoulKind | 'badProject' | 'badSawa' | 'kaboot';
+/** none: القيد الحر، خلص الوقت وما اختار */
+export type QaidKind = FoulKind | 'badProject' | 'badSawa' | 'kaboot' | 'none';
 export const QAID_NAMES: Record<QaidKind, string> = {
-  noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط', kaboot: 'كبوت',
+  noRaise: 'ما طلع بالحكم', noTrump: 'ما دق بالحكم', revoke: 'قاطع', lockedLead: 'تربيع بحكم مقفل', badProject: 'مشروع غلط', badSawa: 'سوا غلط', kaboot: 'كبوت', none: 'خلص الوقت وما اختار',
 };
+/** الأنواع اللي تحتاج تحديد ورقة في القيد الحر */
+export const FREE_QAID_KINDS: QaidKind[] = ['noTrump', 'noRaise', 'revoke'];
 export const QAID_KINDS: QaidKind[] = ['noRaise', 'noTrump', 'revoke', 'lockedLead', 'badSawa'];
 /** «قيد كبوت»: الفريق ضامن كل الأكلات الباقية (حتى لو الضمان مشترك بين اللاعبين) */
 const isQaidKind = (k: unknown): k is QaidKind => typeof k === 'string' && (QAID_KINDS as string[]).includes(k);
@@ -169,7 +176,9 @@ export type Action =
   /** القيد: فرش أوراق مشروعك (في اللفة الثانية) */
   | { type: 'showProject'; seat: Seat; cards?: Card[] }
   /** القيد: تسجيلة على لاعب من الفريق الثاني. sawaSeat = اللي ضغط سوا وأوراقه مكشوفة الحين (تحطه الطاولة) */
-  | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; sawaSeat?: Seat | null }
+  | { type: 'qaid'; seat: Seat; target: Seat; kind: QaidKind; card?: Card; sawaSeat?: Seat | null }
+  /** القيد الحر: فتح شاشة التسجيلة على لاعب (تديرها الطاولة: اللعب يوقف والوقت يمشي) */
+  | { type: 'qaidOpen'; seat: Seat; target: Seat }
   /** القيد: «قيد كبوت» — فريقي ياكل كل الأكلات الباقية مهما لعب الخصم */
 
 export class IllegalAction extends Error {}
@@ -604,12 +613,18 @@ function foulOf(s: GameState, seat: Seat, card: Card): FoulKind | null {
   return 'noTrump';
 }
 
+/** الأوراق اللي تثبت الغلط: القاطع = أي ورقة معه من النوع المطلوب، وغيره = الحكم اللي كان لازم يلعب منه */
+function foulProof(s: GameState, seat: Seat, foul: FoulKind): Card[] {
+  if (foul === 'revoke') return s.hands[seat].filter((c) => c.suit === s.trick[0].card.suit);
+  return legalCardsFor(s, seat);
+}
+
 function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   if (!playableCardsFor(s, seat).some((c) => sameCard(c, card))) fail('ورقة غير مسموحة');
   // الإعلان اليدوي: كان يحق له يفرش في دوره ولعب بدون فرش = راح عليه مشروعه
   if (canShowProject(s, seat)) s = { ...s, qaidForfeit: [...(s.qaidForfeit ?? []), seat] };
   const foul = s.qaid ? foulOf(s, seat, card) : null;
-  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo }] };
+  if (foul) s = { ...s, fouls: [...(s.fouls ?? []), { seat, kind: foul, trickNo: s.trickNo, ...(s.freeQaid ? { proof: foulProof(s, seat, foul) } : {}) }] };
   const c = s.contract!;
   const hands = s.hands.map((h, i) => (i === seat ? h.filter((x) => !sameCard(x, card)) : h));
   const trick = [...s.trick, { seat, card }];
@@ -636,7 +651,7 @@ function applyPlay(s: GameState, seat: Seat, card: Card): GameState {
   cardAbnat[team] += trick.reduce((sum, p) => sum + cardPoints(p.card, c.mode, c.trump), 0);
   if (s.trickNo === 7) cardAbnat[team] += LAST_TRICK_BONUS;
 
-  next = { ...next, trick: [], lastTrick: { cards: trick, winner }, trickNo: s.trickNo + 1, tricksWon, cardAbnat, turn: winner };
+  next = { ...next, trick: [], ...(s.qaid ? { tricks: [...(s.tricks ?? []), trick] } : {}), lastTrick: { cards: trick, winner }, trickNo: s.trickNo + 1, tricksWon, cardAbnat, turn: winner };
   // القيد: المشاريع تنحسب بعد ما تنفرش في اللفة الثانية (المفروش صح بس)
   if (s.trickNo === (kindDeclare(s) ? 1 : 0)) next.projects = resolveProjects(next.declared, nextSeat(s.dealer), c.mode);
   if (next.trickNo < 8) return next;
@@ -717,7 +732,10 @@ export function applyAction(s: GameState, a: Action): GameState {
     case 'waraq': return applyWaraq(s, a.seat, a.call);
     case 'declareKind': return applyDeclareKind(s, a.seat, a.kind);
     case 'showProject': return applyShowProject(s, a.seat, a.cards ?? []);
-    case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null);
+    case 'qaid': return applyQaid(s, a.seat, a.target, a.kind, a.sawaSeat ?? null, a.card);
+    case 'qaidOpen':
+      if (!s.freeQaid || !qaidTargets(s, a.seat).includes(a.target)) fail('ما تقدر تسجّل الحين');
+      return s;
   }
 }
 
@@ -879,11 +897,13 @@ export function qaidTargets(s: GameState, seat: Seat): Seat[] {
 }
 
 /** هل التسجيلة صحيحة؟ */
-export function qaidCorrect(s: GameState, target: Seat, kind: QaidKind, sawaSeat: Seat | null): boolean {
+export function qaidCorrect(s: GameState, target: Seat, kind: QaidKind, sawaSeat: Seat | null, card?: Card): boolean {
   if (kind === 'badSawa') return sawaSeat === target && !canSawa(s, target);
   // مشروع غلط: فرش أوراق ما تطابق المشروع اللي أعلنه (اللي ما فرش أصلاً يروح عليه مشروعه بس)
   if (kind === 'badProject') return (s.qaidProjects ?? []).some((p) => p.seat === target && p.ok === false);
-  return (s.fouls ?? []).some((f) => f.seat === target && f.kind === kind);
+  // القيد الحر: لازم النوع صح والورقة كانت معه وقت الغلط (أي ورقة تثبته)
+  const needCard = !!s.freeQaid && FREE_QAID_KINDS.includes(kind);
+  return (s.fouls ?? []).some((f) => f.seat === target && f.kind === kind && (!needCard || (!!card && (f.proof ?? []).some((c) => sameCard(c, card)))));
 }
 
 /**
@@ -891,10 +911,10 @@ export function qaidCorrect(s: GameState, target: Seat, kind: QaidKind, sawaSeat
  * القيد: نقاط الجولة كاملة (حكم ١٦، صن ٢٦) مضروبة في الدبل، ومعها مشاريع الفريق اللي ياخذ القيد بس
  * (اللي أعلنها). مشاريع الفريق الثاني ما تنحسب لأحد — حتى لو كان هو المشتري.
  */
-function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaSeat: Seat | null): GameState {
+function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaSeat: Seat | null, card?: Card): GameState {
   if (!qaidTargets(s, seat).includes(target)) fail('ما تقدر تسجّل الحين');
   if (kind === 'badSawa' && s.noSawa) fail('سوا مقفل');
-  const correct = qaidCorrect(s, target, kind, sawaSeat);
+  const correct = qaidCorrect(s, target, kind, sawaSeat, card);
   const winner: Team = correct ? teamOf(seat) : teamOf(target);
   const c = s.contract!;
   const resolved = resolveProjects(s.declared, nextSeat(s.dealer), c.mode);
@@ -914,7 +934,7 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
   const outcome = matchOutcome(scores, lastHand.gahwaWinner);
   return {
     ...s, scores, lastHand, outcome, trick: [], trickNo: 8, projects: resolved, qaidLate: undefined,
-    qaidResult: { by: seat, target, kind, correct },
+    qaidResult: { by: seat, target, kind, correct, ...(card ? { card } : {}) },
     phase: outcome.status === 'won' ? 'matchOver' : 'playing',
   };
 }

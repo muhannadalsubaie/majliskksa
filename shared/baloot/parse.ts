@@ -44,7 +44,9 @@ export function parseAction(raw: unknown, seat: Seat): Action | null {
       if (Array.isArray(a.cards) && (a.cards.length > 5 || !a.cards.every(isCard))) return null;
       return { type: 'showProject', seat, cards: (Array.isArray(a.cards) ? (a.cards as { suit: Suit; rank: Rank }[]) : []).map((c) => ({ suit: c.suit, rank: c.rank })) };
     }
-    case 'qaid': return isSeat(a.target) && isQaidKind(a.kind) ? { type: 'qaid', seat, target: a.target, kind: a.kind } : null;
+    case 'qaid': return isSeat(a.target) && isQaidKind(a.kind) ? { type: 'qaid', seat, target: a.target, kind: a.kind, ...(isCard(a.card) ? { card: { suit: a.card.suit, rank: a.card.rank } } : {}) } : null;
+    // القيد الحر: ضغط اسم اللاعب (تنفتح له شاشة الأوراق واللعب يوقف)
+    case 'qaidOpen': return isSeat(a.target) ? { type: 'qaidOpen', seat, target: a.target } : null;
     default: return null;
   }
 }
