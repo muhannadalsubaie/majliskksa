@@ -1,5 +1,5 @@
 // الشطرنج: لاعبين (الأول أبيض والثاني أسود)، بكل القوانين: التبييت، الأخذ بالتجاوز، الترقية،
-// الكش والكش مات، والتعادل (الجمود، نقص القطع، ٥٠ نقلة، تكرار الوضع ٣ مرات). والاستسلام.
+// الكش والكش مات، والتعادل (الجمود، الاتفاق، نقص القطع، ٥٠ نقلة، تكرار الوضع ٣ مرات). والاستسلام.
 // الحركة من التطبيق زر «m:e2e4» (والترقية «m:e7e8q»)، والمربعات تنقرأ بحروف عربية (أ ب ج د هـ و ز ح).
 // الروبوت ٣ مستويات: سهل (عشوائي مع ميل للأخذ)، متوسط (يحسب نقلتين)، صعب (يحسب ٣ نقلات مع الأخذ بعدها).
 import type { Rng } from './deck';
@@ -32,6 +32,10 @@ export interface ChessState {
   result: { winner: 0 | 1 | null; reason: string } | null;
   /** مستوى الروبوت 1-3 */
   level: number;
+  /** عرض تعادل قائم: لون اللي عرضه (ينلغي لو الخصم رفض أو لعب) */
+  offer?: 0 | 1 | null;
+  /** رقم النقلة لآخر عرض من كل لون: عرض واحد بس كل نقلة (ما يصير إزعاج) */
+  offered?: [number, number];
 }
 // قارئ الشاشة يقرأ الحرف لحاله غلط، فنكتب اسمه: «باء 1» بدل «ب 1»
 const FILE_NAMES = ['ألف', 'باء', 'جيم', 'دال', 'هاء', 'واو', 'زاي', 'حاء'];
@@ -181,12 +185,18 @@ export function legalMoves(s: ChessState): ChessMove[] {
   return pseudo(s).filter((m) => !inCheck(play(s, m), s.side));
 }
 
-const posKey = (s: ChessState) => `${s.board.map((p) => p ?? '.').join('')}|${s.side}|${s.castle.wK ? 'K' : ''}${s.castle.wQ ? 'Q' : ''}${s.castle.bK ? 'k' : ''}${s.castle.bQ ? 'q' : ''}|${s.ep ?? '-'}`;
+/** الأخذ بالتجاوز يفرق في تكرار الوضع بس لو فيه جندي يقدر يسويه فعلاً (القانون الدولي) */
+const epKey = (s: ChessState) => (s.ep !== null && legalMoves(s).some((m) => m.ep) ? s.ep : '-');
+const posKey = (s: ChessState) => `${s.board.map((p) => p ?? '.').join('')}|${s.side}|${s.castle.wK ? 'K' : ''}${s.castle.wQ ? 'Q' : ''}${s.castle.bK ? 'k' : ''}${s.castle.bQ ? 'q' : ''}|${epKey(s)}`;
 
-/** قطع ما تكفي لكش مات: ملك ضد ملك، أو مع فيل أو حصان وحيد */
+/** قطع ما تكفي لكش مات: ملك ضد ملك، أو مع فيل أو حصان وحيد، أو ما باقي إلا فيلة كلها على مربعات بنفس اللون */
 function insufficient(b: (Piece | null)[]): boolean {
   const rest = b.filter((p): p is Piece => !!p && p[1] !== 'K');
   if (!rest.length) return true;
+  if (rest.every((p) => p[1] === 'B')) {
+    const shades = new Set(b.flatMap((p, i) => (p?.[1] === 'B' ? [(Math.floor(i / 8) + (i % 8)) % 2] : [])));
+    if (shades.size === 1) return true;
+  }
   return rest.length === 1 && (rest[0][1] === 'B' || rest[0][1] === 'N');
 }
 
@@ -213,6 +223,8 @@ function doMove(s: ChessState, m: ChessMove, names: string[]): ApplyResult<Chess
   const who = names[s.seats[s.side]];
   // للكل (وقارئ الشاشة يقرأها): «فيصل حرّك حصان من ز1 إلى و3»، والتبييت «فيصل سوّى تبييت قصير»
   const events = [`${who} ${m.castle ? 'سوّى' : 'حرّك'} ${text}`];
+  // لعب والخصم عارض عليه التعادل: كأنه رفضه
+  if (s.offer === 1 - s.side) { after = { ...after, offer: null }; events.push(`${who} ما قبل التعادل`); }
   const moves = legalMoves(after);
   let result: ChessState['result'] = null;
   if (!moves.length) result = inCheck(after) ? { winner: s.side, reason: 'كش مات' } : { winner: null, reason: 'تعادل بالجمود (ما عنده نقلة وهو مو مكشوف)' };
@@ -295,6 +307,14 @@ export function botMove(s: ChessState, rng: Rng = Math.random): ChessMove | null
   return best[Math.floor(rng() * best.length)];
 }
 
+/** الروبوت يقبل التعادل لو وضعه أضعف بشكل واضح، أو المباراة طالت والقطع متعادلة */
+function botTakesDraw(s: ChessState, color: 0 | 1): boolean {
+  const v = evaluate({ ...s, side: color });
+  return v <= -200 || (s.moveNo >= 40 && Math.abs(v) < 60);
+}
+/** يقدر يعرض التعادل الحين: ما فيه عرض قائم، وما عرض في نفس النقلة */
+const canOffer = (s: ChessState, color: 0 | 1) => (s.offer ?? null) === null && (s.offered?.[color] ?? 0) < s.moveNo;
+
 // ───── الواجهة ─────
 function ui(s: ChessState, mySeat: number | null, names: string[]): CardsUi {
   const color = mySeat === null ? null : s.seats.indexOf(mySeat) as 0 | 1 | -1;
@@ -330,7 +350,11 @@ function ui(s: ChessState, mySeat: number | null, names: string[]): CardsUi {
     scores: s.seats.map((x, i) => ({ name: `${names[x]} (${COLOR_NAMES[i]})`, value: taken[1 - i].reduce((a, t) => a + ({ P: 1, N: 3, B: 3, R: 5, Q: 9 } as Record<string, number>)[t], 0) })),
     seats: s.seats.map((x, i) => ({ seat: x, name: names[x], count: s.board.filter((p) => p && colorOf(p) === i).length, note: COLOR_NAMES[i], turn: s.phase === 'playing' && s.side === i })),
     center: [], piles: [], hand: [], select: false,
-    buttons: s.phase === 'playing' && mine !== null ? [{ id: 'resign', label: 'استسلام' }] : [],
+    buttons: s.phase === 'playing' && mine !== null ? [
+      { id: 'resign', label: 'استسلام' },
+      ...((s.offer ?? null) === 1 - mine ? [{ id: 'drawYes', label: 'قبول التعادل', primary: true }, { id: 'drawNo', label: 'رفض' }] : []),
+      ...(canOffer(s, mine) ? [{ id: 'draw', label: 'عرض التعادل' }] : []),
+    ] : [],
     reads: {
       // فوق: الدور. تحت: آخر نقلة. من اليمين لليسار: قطع الخصم. من اليسار لليمين: قطعك
       up: status,
@@ -367,12 +391,26 @@ export const chessEngine: CardEngine<ChessState> = {
       const after: ChessState = { ...s, phase: 'over', result: { winner, reason: `${names[seat]} استسلم` } };
       return { state: after, events: [`${names[seat]} استسلم، فاز ${names[s.seats[winner]]}`] };
     }
+    // التعادل بالاتفاق: يعرضه أي لاعب في أي وقت، والخصم يقبل أو يرفض (ولو لعب نقلته فكأنه رفض)
+    if (a.op === 'button' && a.id === 'draw') {
+      if (!canOffer(s, color as 0 | 1)) fail('عرضت التعادل في هذه النقلة');
+      const offered: [number, number] = [s.offered?.[0] ?? 0, s.offered?.[1] ?? 0];
+      offered[color] = s.moveNo;
+      return { state: { ...s, offer: color as 0 | 1, offered }, events: [`${names[seat]} عرض التعادل على ${names[s.seats[1 - color]]}`] };
+    }
+    if (a.op === 'button' && (a.id === 'drawYes' || a.id === 'drawNo')) {
+      if ((s.offer ?? null) !== 1 - color) fail('ما فيه عرض تعادل');
+      if (a.id === 'drawNo') return { state: { ...s, offer: null }, events: [`${names[seat]} رفض التعادل`] };
+      const reason = 'تعادل باتفاق اللاعبين';
+      return { state: { ...s, offer: null, phase: 'over', result: { winner: null, reason } }, events: [`${names[seat]} قبل التعادل`, `انتهت المباراة، ${reason}`] };
+    }
     if (color !== s.side) fail('ليس دورك');
     if (a.op !== 'button') fail('حركة غير معروفة');
     return doMove(s, parseMove(s, (a as { id: string }).id), names);
   },
   bot(s, seat, rng) {
     if (s.phase !== 'playing' || s.seats[s.side] !== seat) return null;
+    if ((s.offer ?? null) === 1 - s.side) return { op: 'button', id: botTakesDraw(s, s.side) ? 'drawYes' : 'drawNo' };
     const m = botMove(s, rng);
     return m ? { op: 'button', id: moveId(m) } : null;
   },

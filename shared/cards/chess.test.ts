@@ -73,6 +73,46 @@ describe('الشطرنج', () => {
     }
   });
 
+  it('التعادل بالاتفاق: عرض وقبول ورفض، واللعب كأنه رفض', () => {
+    const press = (s: ChessState, seat: number, id: string) => e.apply(s, seat, { op: 'button', id }, Math.random, names);
+    const ids = (s: ChessState, seat: number) => e.ui(s, seat, names).buttons.map((b) => b.id);
+    const s = newChess([0, 1]);
+    expect(ids(s, 0)).toEqual(['resign', 'draw']);
+    const o = press(s, 0, 'draw').state;
+    expect(ids(o, 0)).toEqual(['resign']);
+    expect(ids(o, 1)).toEqual(['resign', 'drawYes', 'drawNo']);
+    expect(() => press(o, 0, 'drawYes')).toThrow('ما فيه عرض');
+    const y = press(o, 1, 'drawYes').state;
+    expect(y.result).toEqual({ winner: null, reason: 'تعادل باتفاق اللاعبين' });
+    const n = press(o, 1, 'drawNo').state;
+    expect(n.phase).toBe('playing');
+    expect(() => press(n, 0, 'draw')).toThrow('عرضت التعادل');
+    // العرض يبقى بعد نقلة صاحبه، ونقلة الخصم ترفضه، وبعدها يقدر يعرض من جديد
+    const a = go(o, 'm:e2e4');
+    expect(ids(a, 1)).toContain('drawYes');
+    const r = e.apply(a, 1, { op: 'button', id: 'm:e7e5' }, Math.random, names);
+    expect(r.events).toContain('ب ما قبل التعادل');
+    expect(ids(r.state, 0)).toEqual(['resign', 'draw']);
+  });
+
+  it('الروبوت: يرفض التعادل في البداية، ويقبله لو وضعه خاسر', () => {
+    const s = go(e.apply(newChess([0, 1]), 0, { op: 'button', id: 'draw' }, Math.random, names).state, 'm:e2e4');
+    expect(e.bot(s, 1, Math.random)).toEqual({ op: 'button', id: 'drawNo' });
+    const board = s.board.map((p) => (p === 'bQ' ? null : p));
+    expect(e.bot({ ...s, board }, 1, Math.random)).toEqual({ op: 'button', id: 'drawYes' });
+  });
+
+  it('تعادل: فيلة على نفس لون المربعات، وتكرار الوضع ٣ مرات من بعد نقلة جندي مربعين', () => {
+    const b: (string | null)[] = Array(64).fill(null);
+    b[4] = 'wK'; b[60] = 'bK'; b[2] = 'wB'; b[61] = 'bB'; b[9] = 'bN';
+    const base = { ...newChess([0, 1]), castle: { wK: false, wQ: false, bK: false, bQ: false } };
+    expect(go({ ...base, board: b }, 'm:c1b2').result?.reason).toContain('القطع ما تكفي');
+    const b2 = b.map((p, i) => (i === 61 ? null : i === 58 ? 'bB' : p)); // فيل على اللون الثاني: تكمل
+    expect(go({ ...base, board: b2 }, 'm:c1b2').phase).toBe('playing');
+    const t = go(newChess([0, 1]), 'm:e2e4', 'm:g8f6', 'm:g1f3', 'm:f6g8', 'm:f3g1', 'm:g8f6', 'm:g1f3', 'm:f6g8', 'm:f3g1');
+    expect(t.result?.reason).toContain('تكرر نفس الوضع');
+  });
+
   it('الاستسلام', () => {
     const s = e.apply(newChess([0, 1]), 1, { op: 'button', id: 'resign' }, Math.random, names).state;
     expect(s.result).toMatchObject({ winner: 0 });

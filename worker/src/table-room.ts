@@ -858,6 +858,15 @@ export class TableRoom extends DurableObject<Env> {
     const gen = await this.env.HUBS.get(this.env.HUBS.idFromName(uid)).appGen().catch(() => 0);
     if (gen < 4) throw new IllegalAction(`القيد الحر: لازم ${name} يحدّث التطبيق`);
   }
+  /** عرض التعادل في الشطرنج: لازم الخصم من التطبيق الجديد (القديم ما عنده زر القبول) */
+  private async needDrawApp(t: TableData, seat: number) {
+    const s = t.cards?.state as { seats?: number[] } | undefined;
+    const other = s?.seats?.find((x) => x !== seat);
+    const p = other === undefined ? null : t.seats[other];
+    if (!p || p.isBot || this.newApp(p.uid, 4)) return;
+    const gen = await this.env.HUBS.get(this.env.HUBS.idFromName(p.uid)).appGen().catch(() => 0);
+    if (gen < 4) throw new IllegalAction(`عرض التعادل: لازم ${p.username} يحدّث التطبيق`);
+  }
   /** أقل جيل من التطبيق يعرف يشغّل الطاولة (لعبة جديدة أو بطولة، دائماً حتى بعد فتح الإخفاء) */
   async needsGen(): Promise<number> { const t = await this.load(); return t && !STAGING ? tableGen(t) : 0; }
 
@@ -1440,6 +1449,7 @@ export class TableRoom extends DurableObject<Env> {
         if (seat === null || !t.cards) throw new Error('not-a-player');
         const move = parseCards(msg.action, seat);
         if (!move) throw new Error('bad-action');
+        if (kindOf(t) === 'chess' && move.action.op === 'button' && move.action.id === 'draw') await this.needDrawApp(t, seat);
         this.gl(`${this.seatTag(uid)} حركة: ${move.action.op === 'card' ? `ورقة ${move.action.id}` : move.action.id}`);
         const r = applyOther(t, move, rng);
         await this.save(r.table);
