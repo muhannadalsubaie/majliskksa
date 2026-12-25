@@ -41,6 +41,19 @@ describe('القيد والقطع', () => {
     expect(s.trickNo).toBe(8);
   });
 
+  it('بعد التسجيلة اللعب يوقف على الكل: لا ورقة ولا سوا، والنتيجة ما تتغير', () => {
+    let s = hokm(H);
+    s = play(s, 0, 'AH');
+    s = play(s, 1, 'AC');
+    s = applyAction(s, { type: 'qaid', seat: 0, target: 1, kind: 'revoke' });
+    expect(s.phase).toBe('playing');
+    for (const seat of [0, 1, 2, 3] as Seat[]) {
+      expect(playableCardsFor(s, seat)).toEqual([]);
+      expect(sawaAvailable(s, seat)).toBe(false);
+    }
+    expect(() => play(s, s.turn, 'QH')).toThrow();
+  });
+
   it('تسجيلة غلط: الصكة كاملة للفريق الثاني', () => {
     let s = hokm(H);
     s = play(s, 0, 'AH');

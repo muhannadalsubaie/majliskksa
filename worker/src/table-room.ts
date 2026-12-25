@@ -1092,6 +1092,8 @@ export class TableRoom extends DurableObject<Env> {
     await this.loadVoice();
     if (t) pair[1].send(JSON.stringify({ type: 'state', view: this.vf(t, uid) }));
     this.sendCue(pair[1]);
+    // القيد والقطع: نجهز حظر التسجيلة من الحين عشان التسجيلة توقف اللعب بدون أي انتظار
+    if (t && kindOf(t) === 'baloot') this.ctx.waitUntil(this.banOf(uid));
     // طاولة البطولة: المتفرج يسمع إنه دخل يتفرج (والباقين ما يدرون)
     if (t?.tour && !t.tour.uids.includes(uid)) pair[1].send(JSON.stringify({ type: 'events', events: ['دخلت تتفرج'] }));
     // المالك رجع (أو فتح الطاولة): يوصله أي طلب انضمام لسا ينتظر رده (آخر 5 دقائق)
@@ -1386,14 +1388,18 @@ export class TableRoom extends DurableObject<Env> {
         // (التسجيلة تنقبل في أي وقت، حتى وقت كشف أوراق سوا)
         // حظر المطوّر من تسجيل القيد
         if (action.type === 'qaid') {
-          const banned = (await this.banOf(uid)).qaid;
+          // الحظر محفوظ من وقت دخوله: اللعب يوقف على طول، ما ننتظر خدمة ثانية (والتحديث في الخلفية)
+          const known = this.banCache.get(uid)?.ban;
+          const fresh = this.banOf(uid);
+          const banned = (known ?? await fresh).qaid;
           if (banned !== undefined) {
             const m = banMessage('qaid', banned, Date.now());
             for (const w of this.ctx.getWebSockets()) if ((w.deserializeAttachment() as { uid?: string } | null)?.uid === uid) { try { w.send(JSON.stringify({ type: 'notice', message: m })); } catch { /* مغلق */ } }
             throw new IllegalAction(m);
           }
         }
-        if ((holding(t) || t.sawa) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا): ${actionSig(action)}`); break; }
+        // (وبعد نهاية الصكة أو التسجيلة: ورقة لعبها وهي في الطريق ما تنحسب، وترجع ليده بهدوء)
+        if ((holding(t) || t.sawa || t.game.lastHand) && action.type !== 'qaid') { this.gl(`${this.seatTag(uid)} حركة متجاهلة (مهلة/سوا/نهاية الصكة): ${actionSig(action)}`); break; }
         this.gl(`${this.seatTag(uid)} حركة: ${actionSig(action)}`);
         const r = applyWithEvents(t, action, rng);
         // تسجيلة خاطئة: تنحفظ في ذاكرة الطاولة (للتحقق لو أحد بلّغ عليه)

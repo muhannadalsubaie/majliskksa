@@ -577,7 +577,8 @@ export function lockedSeat(s: GameState): Seat | null {
 }
 
 export function legalCardsFor(s: GameState, seat: Seat): Card[] {
-  if (s.phase !== 'playing' || s.turn !== seat) return [];
+  // الصكة خلصت (التسجيلة تنهيها والأوراق باقية في الأيدي): ما ينلعب شي لين الصكة الجاية
+  if (s.phase !== 'playing' || s.turn !== seat || s.lastHand) return [];
   const c = s.contract!;
   return legalCards({ mode: c.mode, trump: c.trump, trick: s.trick, hand: s.hands[seat], seat, lockedSeat: lockedSeat(s), outstanding: s.hands.filter((_, i) => i !== seat).flat() });
 }
@@ -585,7 +586,7 @@ export function legalCardsFor(s: GameState, seat: Seat): Card[] {
 /** الأوراق اللي تقدر تلعبها: مع القيد والقطع اللعب حر (أي ورقة في يدك) */
 export function playableCardsFor(s: GameState, seat: Seat): Card[] {
   if (!s.qaid) return legalCardsFor(s, seat);
-  return s.phase === 'playing' && s.turn === seat ? s.hands[seat] : [];
+  return s.phase === 'playing' && s.turn === seat && !s.lastHand ? s.hands[seat] : [];
 }
 
 /** وش الغلط في هالورقة (مع القيد): null = ورقة مسموحة */
@@ -955,7 +956,7 @@ export function sawaAvailable(s: GameState, seat: Seat): boolean {
  *    فما أحد يقدر يقطع أوراقك الثانية.
  */
 export function canSawa(s: GameState, seat: Seat): boolean {
-  if (s.phase !== 'playing' || s.turn !== seat || s.trick.length > 0 || !s.contract) return false;
+  if (s.phase !== 'playing' || s.turn !== seat || s.trick.length > 0 || !s.contract || s.lastHand) return false;
   const mine = s.hands[seat];
   if (mine.length < 2 || mine.length > SAWA_MAX_CARDS) return false;
   const mode = s.contract.mode;
