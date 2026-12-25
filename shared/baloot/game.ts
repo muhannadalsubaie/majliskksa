@@ -3,8 +3,8 @@ import {
   LAST_TRICK_BONUS, SUN_DOUBLE_THRESHOLD, cardPoints, cardStrength, createDeck, nextSeat, otherTeam, sameCard, teamOf,
 } from './cards';
 import { type PlayedCard, legalCards, trickWinner } from './play';
-import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, autoProjectCards, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
-import { type HandScore, type MatchOutcome, BALOOT_POINTS, RULES, abnatToPoints, matchOutcome, scoreHand } from './scoring';
+import { type DeclaredProjects, type Project, type ProjectKind, type ProjectResolution, PROJECT_NAMES, autoProjectCards, compareProjects, findProjects, hasBaloot, projectFromCards, projectValue, resolveProjects } from './projects';
+import { type HandScore, type MatchOutcome, BALOOT_ABNAT, BALOOT_POINTS, RULES, abnatToPoints, matchOutcome, scoreHand } from './scoring';
 
 /** آلة حالة اللعبة — تعمل في Cloud Functions، والعميل يرسل "أفعالاً" فقط. */
 
@@ -943,10 +943,11 @@ function applyQaid(s: GameState, seat: Seat, target: Seat, kind: QaidKind, sawaS
  * مشاريع الفريق اللي أعلنها: المفروشة صح، أو (قبل وقت الفرش) المعلنة وهي فعلاً في يده.
  * بدون إعلان يدوي: المشاريع التلقائية المسجلة.
  */
-function teamProjectAbnat(s: GameState, team: Team): number {
-  const mode = s.contract!.mode;
-  let sum = 0;
-  for (const d of s.declared) if (teamOf(d.seat) === team) sum += d.projects.reduce((a, p) => a + projectValue(p.kind, mode), 0);
+const teamProjectAbnat = (s: GameState, team: Team) => teamProjectKinds(s, team).reduce((a, k) => a + projectValue(k, s.contract!.mode), 0);
+
+function teamProjectKinds(s: GameState, team: Team): ProjectKind[] {
+  const kinds: ProjectKind[] = [];
+  for (const d of s.declared) if (teamOf(d.seat) === team) kinds.push(...d.projects.map((p) => p.kind));
   if (kindDeclare(s) && s.trickNo <= 1) {
     // كل إعلان يقابله مشروع حقيقي مختلف: ما يُحتسب من نوع أكثر من اللي في اليد
     const credited = new Map<string, number>();
@@ -956,10 +957,41 @@ function teamProjectAbnat(s: GameState, team: Team): number {
       const n = credited.get(key) ?? 0;
       if (n >= realCount(s, p.seat, p.kind)) continue;
       credited.set(key, n + 1);
-      sum += projectValue(p.kind, mode);
+      kinds.push(p.kind);
     }
   }
-  return sum;
+  return kinds;
+}
+
+/** شاشة النقاط بين الجولتين: نقاط كل فريق ومشاريعه وأبناط أكلاته والمجموع */
+export interface RoundResult {
+  points: [number, number];
+  projects: [RoundProject[], RoundProject[]];
+  cards: [number, number];
+  total: [number, number];
+}
+export interface RoundProject { name: string; abnat: number }
+
+/**
+ * الأبناط كما تنعد على الأرض: الصن من ١٣٠ ومشاريعه بقيمتها قبل المضاعفة (سرا ٢٠)، عشان تنجمع مع بعض صح.
+ * المشاريع الملغية ما تنكتب. والتسجيلة: أبناط الجولة كاملة ومشاريعه للي أخذ القيد، والثاني صفر.
+ */
+export function roundResult(s: GameState): RoundResult | null {
+  const r = s.lastHand, c = s.contract;
+  if (!r || !c) return null;
+  const q = s.qaidResult;
+  const winner: Team | null = q ? (q.correct ? teamOf(q.by) : teamOf(q.target)) : null;
+  const scale = c.mode === 'sun' ? 2 : 1;
+  const side = (team: Team) => {
+    const own = winner === null ? s.projects?.winningTeam === team : winner === team;
+    const kinds = !own ? [] : winner === null ? s.declared.filter((d) => teamOf(d.seat) === team).flatMap((d) => d.projects.map((p) => p.kind)) : teamProjectKinds(s, team);
+    const projects: RoundProject[] = kinds.map((k) => ({ name: PROJECT_NAMES[k], abnat: projectValue(k, c.mode) / scale }));
+    if (c.mode === 'hokm' && s.balootSeat !== null && teamOf(s.balootSeat) === team && (winner === null || winner === team)) projects.push({ name: 'بلوت', abnat: BALOOT_ABNAT });
+    const cards = winner === null ? s.cardAbnat[team] : winner === team ? (c.mode === 'sun' ? 130 : 162) : 0;
+    return { projects, cards, total: cards + projects.reduce((a, p) => a + p.abnat, 0) };
+  };
+  const a = side(0), b = side(1);
+  return { points: r.points, projects: [a.projects, b.projects], cards: [a.cards, b.cards], total: [a.total, b.total] };
 }
 
 /** زر سوا: مع القيد يطلع كل ما بديت الأكلة (والغلط يمسكه الخصم)، وبدونه لو سوا مضمونة */

@@ -5,6 +5,7 @@ import {
   type Action, type Bid, type GameState, type Rng, applyAction, availableBids, availableDouble, canDeclareBaloot, canSawa, isDoublingTurn, isLockChoiceTurn,
   canDeclareProject, canWaraq, handOver, legalCardsFor, needsRedeal, newMatch, nextHand, redeal,
   FREE_QAID_KINDS, IllegalAction, QAID_NAMES, canShowProject, kindDeclare, qaidWinningTeam, qaidCancelled, qaidSpreadTeam, declarableKinds, playableCardsFor, qaidTargets, sawaAvailable,
+  type RoundResult, roundResult,
 } from './baloot/game';
 import { type DeclaredProjects, PROJECT_NAMES, compareProjects } from './baloot/projects';
 import { type GameKind, type GameVariant, dominoViewFor, jackarooViewFor, otherActive, otherAutoDelay, runOtherAuto, startOther } from './games';
@@ -1167,6 +1168,8 @@ export interface GameView {
   trickNo: number;
   tricksWon: [number, number];
   lastHand: GameState['lastHand'];
+  /** شاشة النقاط بين الجولتين (تطلع مع lastHand) */
+  roundResult?: RoundResult;
   outcome: GameState['outcome'];
   handCounts: number[];
   myHand: Card[];
@@ -1283,7 +1286,7 @@ export function viewFor(t: TableData, uid: string): TableView {
       phase: g.phase, dealer: g.dealer, scores: g.scores, turn: held ? t.hold!.seat : g.turn, dealing: held && !!t.hold!.deal, qaba: g.qaba, bidRound: g.bidRound,
       hokmBid: g.hokmBid, secondHokmSeat: g.secondHokm?.seat ?? null, pendingBuy: pendingBuy(g), sawaReveal: t.sawa ?? null, contract: g.contract, doubling: g.doubling, trick: g.trick, lastTrick: g.lastTrick,
       // مهلة التسجيلة: النتيجة (الفائز) ما تطلع لين تخلص
-      trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, outcome: qaidWindow(g) ? { status: 'ongoing' } as GameState['outcome'] : g.outcome,
+      trickNo: g.trickNo, tricksWon: g.tricksWon, lastHand: g.lastHand, ...(g.lastHand ? { roundResult: roundResult(g)! } : {}), outcome: qaidWindow(g) ? { status: 'ongoing' } as GameState['outcome'] : g.outcome,
       handCounts: g.hands.map((h) => h.length),
       myHand: mySeat !== null ? g.hands[mySeat] : [],
       ...(mySeat !== null && canShowProject(g, mySeat) ? { myInitial: g.initialHands[mySeat] } : {}),
