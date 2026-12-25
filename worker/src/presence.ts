@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { configureStaging } from './staging';
 import type { Env } from './env';
 import { Firestore } from './firestore';
+import type { GameKind } from '../../shared/games';
 import { type Ban, type BanType, type Seen, active, addBan, banOf, noteSeen, removeBan, spread } from '../../shared/ban';
 
 /**
@@ -302,5 +303,45 @@ export class Presence extends DurableObject<Env> {
     if (!list.length) return [];
     const now = Date.now();
     return uids.filter((u) => banOf(list, u, now)[type] !== undefined);
+  }
+
+  // ───── اللعب السريع (نسخة لحالها اسمها «quick»، ما تصحّي غرفة المتصلين) ─────
+
+  private quickLine: Promise<unknown> = Promise.resolve();
+
+  /** واحد واحد: اثنين يضغطون بنفس اللحظة يجلسون في طاولة وحدة. يرجع رقم الطاولة */
+  quickMatch(user: { uid: string; username: string }, kind: GameKind): Promise<{ id: string; back?: boolean }> {
+    const run = this.quickLine.then(() => this.quickMatchInner(user, kind));
+    this.quickLine = run.catch(() => {});
+    return run;
+  }
+
+  private async quickMatchInner(user: { uid: string; username: string }, kind: GameKind): Promise<{ id: string; back?: boolean }> {
+    const key = `quick:${kind}`;
+    const ids = (await this.ctx.storage.get<string[]>(key)) ?? [];
+    const keep: string[] = [];
+    let found: string | null = null;
+    // أول شي طاولة تنتظر لاعبين، وبعدها طاولة فيها روبوت أول اللعبة
+    const states = await Promise.all(ids.map(async (id) => ({ id, st: await this.env.TABLES.get(this.env.TABLES.idFromString(id)).quickState(user.uid).catch(() => null) })));
+    const mine = states.find((s) => s.st === 'mine');
+    if (mine) return { id: mine.id, back: true };
+    for (const want of ['wait', 'play'] as const) {
+      for (const { id, st } of states) {
+        if (!st || found) continue;
+        if ((st === 'wait') !== (want === 'wait')) continue;
+        if (st === 'busy') continue;
+        const r = await this.env.TABLES.get(this.env.TABLES.idFromString(id)).quickJoin(user).catch(() => false);
+        if (r) found = id;
+      }
+    }
+    for (const { id, st } of states) if (st) keep.push(id);
+    if (!found) {
+      const id = this.env.TABLES.newUniqueId();
+      await this.env.TABLES.get(id).createQuick(id.toString(), user, kind);
+      found = id.toString();
+      keep.push(found);
+    }
+    await this.ctx.storage.put(key, keep.slice(-200));
+    return { id: found };
   }
 }

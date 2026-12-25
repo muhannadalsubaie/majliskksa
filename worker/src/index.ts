@@ -6,6 +6,7 @@ import { cleanTableTitle, cleanUsername, usernameKey, validateUsername } from '.
 import { hasBadWord } from '../../shared/badwords';
 import { dayOfMonth, medalOf, monthKey, prevMonthKey } from '../../shared/stats';
 import { ensureChampions, monthName } from './stats';
+import { QUICK_GEN } from '../../shared/quick';
 import { type GameKind, type GameVariant, BETA_KINDS, NEW_KINDS, minGen, GAME_NAMES, VARIANTS } from '../../shared/games';
 import { isBetaUser } from '../../shared/cards';
 import { isUnlimited, verifyToken, verifyUser } from './auth';
@@ -440,6 +441,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         // ألعاب الخادم التجريبي (تطلع بس لما يكون التطبيق متصل فيه)
         // والألعاب الجديدة في الخادم العام: للنسخة الجديدة من التطبيق بس
         stagingGames: STAGING ? NEW_KINDS : NEW_KINDS.filter((k) => gen >= minGen(k)),
+        quick: STAGING || gen >= QUICK_GEN,
         // زر التحويل للخادم التجريبي السري: بس للحسابات اللي في STAGING_USERS (وما يطلع رابطه لغيرهم)
         ...(inStagingList(env.STAGING_USERS, uname) ? { staging: { url: STAGING_API, main: MAIN_API, active: STAGING } } : {}),
       });
@@ -496,6 +498,31 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       return json({ id: id.toString() });
     }
 
+    // اللعب السريع: يجلس في طاولة سريعة ناقصة من نفس اللعبة، وإلا تنفتح له وحدة (عملة، والمشترك مجاناً)
+    if (pathname === '/tables/quick' && request.method === 'POST') {
+      if (!STAGING && gen < QUICK_GEN) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان اللعب السريع' }, 400);
+      const body = (await request.json().catch(() => ({}))) as { kind?: unknown };
+      if (typeof body.kind !== 'string' || !Object.hasOwn(GAME_NAMES, body.kind)) return json({ error: 'bad-request' }, 400);
+      const kind = body.kind as GameKind;
+      const username = await usernameOf(user.uid);
+      if (!username) return json({ error: 'no-username' }, 400);
+      if (BETA_KINDS.includes(kind) && !isBetaUser(env.BETA_GAME_USERS, username)) return json({ error: 'bad-request' }, 400);
+      const db = new Firestore(env.FIREBASE_PROJECT_ID, env.FIREBASE_SERVICE_ACCOUNT);
+      let charged = false;
+      if (!devAuth) { try { charged = await db.charge(user.uid, COINS.quickPlay); } catch { return json({ error: 'not-enough-coins' }, 402); } }
+      try {
+        const { id, back } = await env.PRESENCE.get(env.PRESENCE.idFromName('quick')).quickMatch({ uid: user.uid, username }, kind);
+        // جالس فيها أصلاً ورجع لها: العملة ترجع له
+        if (back && charged) await db.adjustCoins(user.uid, COINS.quickPlay).catch(() => {});
+        charged = false;
+        await hub(user.uid).setTable(id);
+        return json({ id });
+      } catch (e) {
+        if (charged) await db.adjustCoins(user.uid, COINS.quickPlay).catch(() => {}); // استرجاع عند الفشل
+        throw e;
+      }
+    }
+
     // الانضمام لطاولة: عملة من المنضم (مرة واحدة لكل طاولة)
     const joinMatch = pathname.match(/^\/tables\/([0-9a-f]{64})\/join$/);
     if (joinMatch && request.method === 'POST') {
@@ -506,7 +533,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       const password = typeof body.password === 'string' ? body.password.trim().slice(0, 20) : undefined;
       const room = env.TABLES.get(env.TABLES.idFromString(joinMatch[1]));
       // النسخة القديمة ما تعرف الألعاب الجديدة ولا البطولات
-      if (gen < 3 && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.joinTable({ uid: user.uid, username }, invite, password);
       if (!('error' in r)) await hub(user.uid).setTable(joinMatch[1]);
       return 'error' in r ? json(r, r.error === 'not-enough-coins' ? 402 : 400) : json(r);
@@ -519,7 +546,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
       if (reqMatch[2]) return json(await room.joinRequestStatus(user.uid));
       const username = await usernameOf(user.uid);
       if (!username) return json({ error: 'no-username' }, 400);
-      if (gen < 3 && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
+      if (gen < QUICK_GEN && gen < (await room.needsGen().catch(() => 0))) return json({ error: 'needs-update', message: 'حدّث التطبيق عشان تقدر تدخل هالطاولة' }, 400);
       const r = await room.requestJoin({ uid: user.uid, username });
       if ('error' in r && r.notice) {
         // بعد الرد بلحظة، عشان ينقرأ بعد رسالة التطبيق العامة وما تقطعه
@@ -621,7 +648,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promi
         if (Date.now() - newTablesCache.at > 2000) {
           newTablesCache = { at: Date.now(), rows: (await db.listFull('newTables').catch(() => [])).filter((d) => /^[0-9a-f]{64}$/.test(String(d.id))) };
         }
-        out.push(...newTablesCache.rows.filter((d) => gen >= minGen(d.kind as GameKind)));
+        out.push(...newTablesCache.rows.filter((d) => gen >= Math.max(minGen(d.kind as GameKind), Number(d.gen ?? 0) || 0)));
       }
       return json({ tables: out });
     }
