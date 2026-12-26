@@ -28,6 +28,8 @@ export interface PoolShotInfo {
   potted: ShotResult['potted'];
   first: number | null;
   foul: string | null;
+  /** متى تأكد الفاول (ثواني من الضربة). بدونه: لما توقف الكور */
+  foulAt?: number;
   brk: boolean;
 }
 export interface PoolState {
@@ -123,6 +125,12 @@ function shoot(s: PoolState, i: number, shot: { angle: number; power: number; sx
         : !s.brk && !r.railAfter ? 'ما دخلت كورة ولا لمست حافة'
           : null;
   info.foul = foul;
+  // يتأكد قبل ما توقف الكور: لحظة سقوط البيضاء، أو لحظة لمس كورة غلط (الأسبق)
+  const sure = [
+    ...r.potted.filter((p) => p.n === 0).map((p) => p.t),
+    ...(!s.brk && r.first !== null && !legalFirst(s, i, r.first) ? [r.firstT] : []),
+  ];
+  if (sure.length) info.foulAt = Math.min(...sure);
   const other = 1 - i;
 
   if (s.brk) {
@@ -224,7 +232,7 @@ function ui(s: PoolState, mySeat: number | null, names: string[]): CardsUi {
     undo: s.practice && can && !!s.prev,
     pockets: POCKET_NAMES,
     all: describe(s.balls),
-    last: l ? { no: l.no, seat: l.seat, angle: l.angle, power: l.power, dur: l.dur, before: l.before, path: l.path, potted: l.potted, text: lastText(s, me, names), sounds: l.sounds } : null,
+    last: l ? { no: l.no, seat: l.seat, angle: l.angle, power: l.power, dur: l.dur, before: l.before, path: l.path, potted: l.potted, text: lastText(s, me, names), sounds: l.sounds, ...(l.foulAt === undefined ? {} : { foulAt: l.foulAt }) } : null,
   };
   return {
     game: 'pool', myTurn, prompt, status,

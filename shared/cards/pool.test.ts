@@ -55,9 +55,12 @@ describe('البلياردو', () => {
     const e = easy(11, 0);
     const wrong = go(base([...e.balls, { n: 2, x: 0.9, y: 2 }]), shotId(e.angle, 35, 0, -0.5));
     expect(wrong.last!.foul).toContain('الكورة 11');
+    expect(wrong.last!.foulAt).toBeGreaterThan(0);
+    expect(wrong.last!.foulAt).toBeLessThan(wrong.last!.dur);
     expect([wrong.turn, wrong.hand]).toEqual([1, 'any']);
     const miss = go(base([{ n: 0, x: 0.3, y: 2 }, { n: 2, x: 0.9, y: 0.5 }]), shotId(90, 10));
     expect(miss.last!.foul).toContain('ما لمست');
+    expect(miss.last!.foulAt).toBeUndefined(); // ما يتأكد إلا لما توقف
     const f = easy(2, 0, 0.12);
     const scr = go(base([...f.balls, { n: 3, x: 0.9, y: 2 }]), shotId(f.angle, 45, 0, 1));
     expect(scr.last!.potted.map((p) => p.n)).toContain(0);

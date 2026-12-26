@@ -33,6 +33,8 @@ export interface ShotResult {
   potted: { n: number; p: number; t: number }[];
   /** أول كورة لمستها البيضاء */
   first: number | null;
+  /** متى لمستها */
+  firstT: number;
   /** بعد أول لمسة: لمست كورة حافة أو دخلت؟ */
   railAfter: boolean;
   /** كم كورة مرقّمة لمست الحافة (لقانون الكسر) */
@@ -200,7 +202,7 @@ export function simulate(spots: Spot[], shot: Shot, quick = false): ShotResult {
   const sounds: Snd[] = [{ t: 0, k: 'cue', x: r3(cue.x / W), v: r3(Math.min(1, v / 7)) }];
   const potted: ShotResult['potted'] = [];
   const railed = new Set<number>();
-  let first: number | null = null, railAfter = false, t = 0, sampled = 0;
+  let first: number | null = null, firstT = 0, railAfter = false, t = 0, sampled = 0;
   const snd = (kind: Hit, x: number, force: number) => {
     if (quick || force < 0.03) return;
     const vol = r3(Math.min(1, Math.max(0.04, Math.pow(force / 6, 0.6))));
@@ -229,7 +231,7 @@ export function simulate(spots: Spot[], shot: Shot, quick = false): ShotResult {
         mark(p); mark(q);
         const f = collide(p, q, dt);
         if (f > 0) {
-          if (first === null && (p === cue || q === cue)) first = p === cue ? q.n : p.n;
+          if (first === null && (p === cue || q === cue)) { first = p === cue ? q.n : p.n; firstT = r3(t); }
           snd('ball', (p.x + q.x) / 2, f);
         }
       }
@@ -276,7 +278,7 @@ export function simulate(spots: Spot[], shot: Shot, quick = false): ShotResult {
   });
   return {
     balls: settle(balls.filter((b) => b.on).map((b) => ({ n: b.n, x: r4(b.x), y: r4(b.y) }))),
-    potted, first, railAfter, railed: [...railed], sounds, dur: r3(t), path,
+    potted, first, firstT, railAfter, railed: [...railed], sounds, dur: r3(t), path,
   };
 }
 

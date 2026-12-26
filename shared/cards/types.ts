@@ -118,6 +118,8 @@ export interface PoolUi {
     path: { n: number; pts: number[] }[];
     potted: { n: number; p: number; t: number }[];
     text: string;
+    /** متى تأكد الفاول (ثواني)، وبدونه لما توقف الكور */
+    foulAt?: number;
     sounds: { t: number; k: string; x: number; v: number }[];
   } | null;
 }
