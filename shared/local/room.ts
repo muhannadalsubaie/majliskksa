@@ -39,6 +39,9 @@ export interface LocalUser { uid: string; username: string; pro?: boolean }
 
 type Msg = { type?: string; [k: string]: unknown };
 
+// (بدون Object.hasOwn: مكون الويب القديم في بعض جوالات الأندرويد ما يعرفها، فما تفتح ولا طاولة)
+const isKind = (k: string) => Object.prototype.hasOwnProperty.call(GAME_NAMES, k);
+
 export class LocalRoom {
   t: TableData;
   private user: LocalUser;
@@ -54,7 +57,7 @@ export class LocalRoom {
     this.user = user;
     this.now = opts.now ?? (() => Date.now());
     this.rng = opts.rng ?? rngDefault;
-    if (!Object.hasOwn(GAME_NAMES, kind)) kind = 'baloot';
+    if (!isKind(kind)) kind = 'baloot';
     const v = (VARIANTS[kind].includes(variant) ? variant : 'classic') as GameVariant;
     this.t = this.stamp(newTable(`local-${this.now()}`, user, true, this.now(), kind, v));
     if (opts.quick) this.quick();
@@ -232,7 +235,7 @@ export class LocalRoom {
       }
       case 'changeGame': {
         const kind = msg.kind as GameKind;
-        if (!Object.hasOwn(GAME_NAMES, kind)) throw new Error('bad-request');
+        if (!isKind(kind)) throw new Error('bad-request');
         const variant = (VARIANTS[kind].includes(msg.variant as GameVariant) ? msg.variant : 'classic') as GameVariant;
         this.save(changeGame(t, kind, variant));
         this.broadcast([`غيّرت اللعبة إلى ${gameTitle(kind, variant)}`]);
