@@ -87,6 +87,8 @@ export interface TableData {
   qaid?: boolean;
   /** القيد الحر (مع القيد والقطع): المسجّل يحدد نوع الغلط والورقة بنفسه */
   freeQaid?: boolean;
+  /** مؤقت التسجيل (مع القيد الحر): كم ثانية عند المسجّل. بدونه ١٥ */
+  qaidSecs?: number;
   /** تحديد المشروع يدوي (مع القيد الحر): اللاعب يحدد أوراق مشروعه بنفسه */
   pickProject?: boolean;
   /** القيد الحر: لاعب فتح شاشة التسجيلة. اللعب واقف عند الكل لين يختار أو يخلص وقته */
@@ -832,6 +834,9 @@ export const SAWA_SHOW_QAID_MS = 15000;
 
 /** القيد الحر: كم ثانية عند المسجّل يحدد النوع والورقة */
 export const FREE_QAID_MS = 15000;
+/** مؤقت التسجيل اللي يختاره المالك مع القيد الحر: من ١٠ ثواني إلى دقيقة، كل ٥ */
+export const validQaidSecs = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n >= 10 && n <= 60 && n % 5 === 0 ? n : FREE_QAID_MS / 1000);
+const qaidMs = (t: TableData) => (t.freeQaid === true ? validQaidSecs(t.qaidSecs) * 1000 : FREE_QAID_MS);
 
 export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Date.now()): { table: TableData; events: string[]; voices?: Voice[] } {
   const before = t.game!;
@@ -839,7 +844,7 @@ export function applyWithEvents(t: TableData, action: Action, rng: Rng, now = Da
   if (action.type === 'qaidOpen') {
     if (t.pick) throw new IllegalAction(`${nameOf(t, t.pick.seat)} يسجّل الحين`);
     applyAction(before, action);
-    const until = now + FREE_QAID_MS;
+    const until = now + qaidMs(t);
     return {
       table: { ...t, pick: { seat: action.seat, target: action.target, until }, hold: { until, seat: before.turn } },
       events: [`${nameOf(t, action.seat)} يسجّل على ${nameOf(t, action.target)}، اللعب متوقف`],
@@ -1188,7 +1193,7 @@ export interface GameView {
   kindDeclared: { seat: Seat; kind: string }[];
   qaidResult: { correct: boolean; by: Seat; target: Seat; free?: true; kind?: string; card?: Card } | null;
   /** القيد الحر: مين يسجّل الحين (tricks وhands للمسجّل بس) */
-  qaidPick: { seat: Seat; target: Seat; remainingMs: number; tricks?: GameState['trick'][]; hands?: Card[][] } | null;
+  qaidPick: { seat: Seat; target: Seat; remainingMs: number; totalMs: number; tricks?: GameState['trick'][]; hands?: Card[][] } | null;
   actions: {
     bids: Bid[];
     double: ReturnType<typeof availableDouble>;
@@ -1237,6 +1242,7 @@ export interface TableView {
   manualProjects: boolean;
   qaid: boolean;
   freeQaid: boolean;
+  qaidSecs: number;
   pickProject: boolean;
   /** زر سوا مسموح في هالمباراة */
   sawaOn: boolean;
@@ -1349,7 +1355,7 @@ export function viewFor(t: TableData, uid: string): TableView {
         free: true as const, kind: QAID_NAMES[g.qaidResult.kind], ...(g.qaidResult.card ? { card: g.qaidResult.card } : {}) } : null,
       // مين يسجّل على مين والباقي من وقته (وفي القيد الحر الأوراق للمسجّل بس)
       qaidPick: t.pick ? {
-        seat: t.pick.seat, target: t.pick.target, remainingMs: Math.max(0, t.pick.until - Date.now()),
+        seat: t.pick.seat, target: t.pick.target, remainingMs: Math.max(0, t.pick.until - Date.now()), totalMs: qaidMs(t),
         ...(mySeat === t.pick.seat && g.freeQaid ? { tricks: [...(g.tricks ?? []), ...(g.trick.length ? [g.trick] : [])], hands: g.hands } : {}),
       } : null,
       // القيد: أنواع المشاريع اللي أعلنها اللاعبين (يشتغل صوت المشروع أول ما ينعلن)
@@ -1383,7 +1389,7 @@ export function viewFor(t: TableData, uid: string): TableView {
     startCounts: allowedPlayers(t),
     clock: clockView(t),
     chessClock: chessClockView(t),
-    manualProjects: t.manualProjects === true, qaid: t.qaid === true, freeQaid: t.qaid === true && t.freeQaid === true, pickProject: pickProjectOn(t), sawaOn: t.sawaOff !== true,
+    manualProjects: t.manualProjects === true, qaid: t.qaid === true, freeQaid: t.qaid === true && t.freeQaid === true, qaidSecs: validQaidSecs(t.qaidSecs), pickProject: pickProjectOn(t), sawaOn: t.sawaOff !== true,
     // طاولة ثابتة بكلمة مرور (المالك يقدر يغيّرها من إعدادات الطاولة)
     pinned: !!t.pinned,
     pinnedOwner: !!t.pinned && t.pinned.owner === uid,

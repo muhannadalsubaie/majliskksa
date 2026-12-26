@@ -60,6 +60,13 @@ describe('القيد الحر', () => {
     expect(() => file(open(wrong()), 'lockedLead')).toThrow();
     expect(file(wrong(), 'lockedLead').table.game!.qaidResult!.correct).toBe(false);
   });
+  it('مؤقت التسجيل: على اختيار المالك من ١٠ إلى ٦٠، وغيرها ١٥', () => {
+    for (const [secs, want] of [[10, 10], [45, 45], [60, 60], [undefined, 15], [12, 15], [65, 15], [5, 15]] as const) {
+      const t = open({ ...wrong(), qaidSecs: secs });
+      expect(Math.round(nextAutoStep(t, rng)!.delayMs / 1000)).toBe(want);
+      expect((viewFor(t, 'u0') as any).game.qaidPick.totalMs).toBe(want * 1000);
+    }
+  });
   it('خلص الوقت: تنحسب عليه', () => {
     const t = open(wrong());
     const s = nextAutoStep(t, rng)!;

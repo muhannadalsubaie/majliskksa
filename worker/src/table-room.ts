@@ -17,7 +17,7 @@ import { BOT_REPLACE_AFTER_MS, COINS, LOBBY_LEAVE_AFTER_MS } from '../../shared/
 import {
   type TableData, TableError, addBot, addInvite, applyWithEvents, assignSeat, daqWalad, DRAW_KINDS, drawAnnouncement, seatBot, stopGame, kick, setVoiceBlocked, isMember as inTable, lobbyExpired, stampMatchOptions, pinnedPass, emptyPinned, emptySeats, markLobbyAway, markLobbyBack, nextLobbyDeadline, sweepLobbyGhosts, hasHumans, vacateSeat, isFull, join, leave, newTable, nextAutoStep, peopleCount,
   type TableView, awayExpired, markAway, markBack, memberName, setGameOptions, gameOptions, nextAwayDeadline, replaceWithBot, runAutoStep, seatOf, holding, changeGame, startAny, viewFor, type VoiceMember,
-  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf,
+  JOIN_REQUEST_HOLD_MS, JOIN_REJECT_BLOCK_MS, isJoinApproved, hasGame, voiceBlockedOf, validQaidSecs,
 } from '../../shared/table';
 import { optText, setOpt } from '../../shared/gameopts';
 import { newOnly, oldKonkanWords, tableGen } from './old-app';
@@ -52,7 +52,7 @@ type ClientMessage =
   | { type: 'ludo'; action: unknown }
   | { type: 'cards'; action: unknown }
   | { type: 'addBot'; seat: number }
-  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; freeQaid?: boolean; pickProject?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
+  | { type: 'start'; turnLimit?: number; chessClock?: number; manualProjects?: boolean; qaid?: boolean; freeQaid?: boolean; qaidSecs?: number; pickProject?: boolean; sawa?: boolean; autoLast?: boolean; twos?: boolean; theme?: string }
   | { type: 'setPassword'; password?: unknown }
   | { type: 'removePassword' }
   | { type: 'deleteTable' }
@@ -1595,6 +1595,7 @@ export class TableRoom extends DurableObject<Env> {
         const qaid = allPro && msg.qaid === true;
         // القيد الحر: شاشته في التطبيق الجديد بس، فلازم كل اللاعبين محدّثين
         const freeQaid = qaid && msg.freeQaid === true;
+        const qaidSecs = validQaidSecs(msg.qaidSecs);
         if (freeQaid) for (const m of t.seats) if (m && !m.isBot) await this.needFreeQaidApp(m.uid, m.username);
         // زر سوا: يطلع للكل تلقائياً، ويتقفل بس لو كل اللاعبين مشتركين
         const sawaOff = allPro && msg.sawa === false;
@@ -1603,13 +1604,13 @@ export class TableRoom extends DurableObject<Env> {
         this.matchNo++;
         // التريكس فرق: كشف أوراق ٢ أو بدون (يختاره المالك مع المؤقت)
         const twos = kindOf(t) === 'trix' && typeof msg.twos === 'boolean' ? { trixTwos: msg.twos } : {};
-        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, pickProject, sawaOff, autoLastOff, proSeats }, rng);
+        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, qaidSecs, pickProject, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (chessMins) events.push(`ساعة الشطرنج: ${chessMins} دقيقة لكل لاعب`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
-        if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه');
+        if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه', `مؤقت التسجيل ${qaidSecs} ثانية`);
         if (pickProject) events.push('تحديد المشروع يدوي: كل لاعب يحدد أوراق مشروعه بنفسه');
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');

@@ -17,7 +17,7 @@ import { LudoError } from '../ludo/engine';
 import { personalize as personalizeLudo } from '../ludo/labels';
 import {
   type TableData, TableError, addBot, applyWithEvents, assignSeat, changeGame, daqWalad, DRAW_KINDS, drawAnnouncement, gameOptions, holding, newTable,
-  nextAutoStep, runAutoStep, seatBot, seatOf, setGameOptions, stampMatchOptions, startAny, stopGame, vacateSeat, viewFor,
+  nextAutoStep, runAutoStep, seatBot, seatOf, setGameOptions, stampMatchOptions, startAny, stopGame, vacateSeat, viewFor, validQaidSecs,
 } from '../table';
 import { refreshClock, timeoutAction, validTurnLimit } from '../turnClock';
 
@@ -170,18 +170,19 @@ export class LocalRoom {
         const manualProjects = pro && (msg.manualProjects === true || pickProject);
         const qaid = pro && msg.qaid === true;
         const freeQaid = qaid && msg.freeQaid === true;
+        const qaidSecs = validQaidSecs(msg.qaidSecs);
         const sawaOff = pro && msg.sawa === false;
         const autoLastOff = pro && msg.autoLast === false;
         const mySeat = seatOf(t, uid);
         const proSeats = pro && mySeat !== null ? [mySeat] : [];
         const twos = kind === 'trix' && typeof msg.twos === 'boolean' ? { trixTwos: msg.twos } : {};
-        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, pickProject, sawaOff, autoLastOff, proSeats }, rng);
+        const started = startAny({ ...t, ...twos, ...(limit === null ? {} : { turnLimit: limit }), manualProjects, qaid, freeQaid, qaidSecs, pickProject, sawaOff, autoLastOff, proSeats }, rng);
         const { events, voices } = started;
         if (limit) events.push(`وقت كل دور ${limit} ثانية`);
         if (chessMins) events.push(`ساعة الشطرنج: ${chessMins} دقيقة لكل لاعب`);
         if (manualProjects) events.push('إعلان المشاريع يدوي');
         if (qaid) events.push('القيد والقطع مفعّل: اللعب حر، والغلط يتسجّل');
-        if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه');
+        if (freeQaid) events.push('القيد الحر مفعّل: المسجّل يحدد الورقة بنفسه', `مؤقت التسجيل ${qaidSecs} ثانية`);
         if (pickProject) events.push('تحديد المشروع يدوي: كل لاعب يحدد أوراق مشروعه بنفسه');
         if (sawaOff) events.push('زر سوا مقفل');
         if (autoLastOff) events.push('السحب التلقائي للورقة الأخيرة مقفل');
