@@ -3,7 +3,7 @@ import { seededRng } from '../baloot/testing';
 import { jackarooBotAction } from './bot';
 import {
   type Card, type JackarooState, type Marble, COMPLEX_RULES, JackarooError, applyJackaroo, fullDeck, legalMoves,
-  movesForCard, mustBurn, newGame, startOf, trackLen,
+  movesForCard, mustBurn, newGame, nextPlayer, startOf, trackLen,
 } from './engine';
 import { boardSummary, cardName, moveAnnouncement, moveText } from './labels';
 
@@ -25,8 +25,8 @@ describe('jackaroo', () => {
       let s = newGame(rng, undefined, [...seats]);
       const seen: string[] = [], want: string[] = [];
       for (let round = 0; round < seats.length + 1; round++) for (const n of sizes) {
-        want.push(`${seats[round % seats.length]}:${n}`);
-        const starter = seats[(seats.indexOf(s.dealer as never) + 1) % seats.length];
+        want.push(`${seats[(seats.length * 2 - round) % seats.length]}:${n}`); // المقعد الأول، ثم اللي على يمينه
+        const starter = nextPlayer(s, s.dealer);
         seen.push(`${starter}:${n === Math.max(...s.hands.map((h) => h.length)) ? n : '?'}`);
         for (const h of s.hands) expect(new Set(h.map((c) => c.rank + c.suit)).size).toBe(h.length);
         // آخر ورقة تنحرق: توزيعة جديدة
@@ -38,7 +38,7 @@ describe('jackaroo', () => {
       }
       expect(seen).toEqual(want);
     }
-    expect(newGame(seededRng(3), undefined, [0, 1, 2, 3]).dealer).toBe(3);
+    expect(newGame(seededRng(3), undefined, [0, 1, 2, 3]).dealer).toBe(1);
   });
   it('uses one 52-card deck dealt 4, 4 then 5 cards', () => {
     expect(fullDeck()).toHaveLength(52);
@@ -52,19 +52,19 @@ describe('jackaroo', () => {
   it('a player with no legal move burns all cards automatically and is skipped', () => {
     // كل الأحجار في البيت ومعه أوراق بلا أص ولا شايب
     const s = setup([[], [], [], []], [card('5'), card('Q'), card('9')]);
-    const s1 = { ...s, turn: 3, hands: [[card('5')], [card('A')], [card('7')], [card('2')]] };
-    const after = applyJackaroo(s1, { type: 'burn', seat: 3, card: card('2') }, seededRng(1));
-    // الدور على 0: ما عنده لعب (5 وكل أحجاره في البيت) فتنحرق ورقته ويروح الدور لـ1
+    const s1 = { ...s, turn: 1, hands: [[card('5')], [card('2')], [card('7')], [card('A')]] };
+    const after = applyJackaroo(s1, { type: 'burn', seat: 1, card: card('2') }, seededRng(1));
+    // الدور على 0: ما عنده لعب (5 وكل أحجاره في البيت) فتنحرق ورقته ويروح الدور لـ3 (اللي على يمينه)
     expect(after.autoBurned).toEqual([0]);
     expect(after.hands[0]).toHaveLength(0);
-    expect(after.turn).toBe(1);
+    expect(after.turn).toBe(3);
   });
 
   it('no auto-burn when a marble is outside home: the player picks the card to burn', () => {
     // حجر واحد برا البيت (في آخر خانات الأمان) وما فيه لعب: ما تنحرق تلقائياً، يختار هو
     const s = setup([[{ zone: 'safe', pos: 3 }], [], [], []], [card('5'), card('Q'), card('9')]);
-    const s1 = { ...s, turn: 3, hands: [[card('5')], [card('A')], [card('7')], [card('2')]] };
-    const after = applyJackaroo(s1, { type: 'burn', seat: 3, card: card('2') }, seededRng(1));
+    const s1 = { ...s, turn: 1, hands: [[card('5')], [card('2')], [card('7')], [card('A')]] };
+    const after = applyJackaroo(s1, { type: 'burn', seat: 1, card: card('2') }, seededRng(1));
     expect(after.autoBurned ?? []).toEqual([]);
     expect(after.turn).toBe(0);
     expect(mustBurn(after, 0)).toBe(true);
@@ -124,9 +124,9 @@ describe('jackaroo', () => {
     const jacks = movesForCard(s, 0, card('J'));
     expect(jacks).toEqual([{ kind: 'swap', mine: { owner: 0, index: 0 }, other: { owner: 1, index: 0 } }]);
     const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('10'), move: { kind: 'skipNext' } }, seededRng(5));
-    expect(after.forcedBurn).toBe(1);
-    expect(mustBurn(after, 1)).toBe(true);
-    expect(legalMoves(after, 1)).toEqual([]);
+    expect(after.forcedBurn).toBe(3);
+    expect(mustBurn(after, 3)).toBe(true);
+    expect(legalMoves(after, 3)).toEqual([]);
   });
 
   it('burning is only allowed when nothing can be played', () => {
@@ -240,8 +240,8 @@ describe('jackaroo complex', () => {
     const picks = movesForCard(s, 0, card('Q', 'C'));
     expect(picks).toEqual([{ kind: 'discardNext', index: 0 }]);
     const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('Q', 'C'), move: picks[0] }, seededRng(2));
-    expect(after.hands[1]).toHaveLength(0);
-    expect(after.lastMove!.discarded).toEqual(card('2', 'H'));
+    expect(after.hands[3]).toHaveLength(0);
+    expect(after.lastMove!.discarded).toEqual(card('2', 'C'));
   });
 
   it('bots finish complete complex games', () => {

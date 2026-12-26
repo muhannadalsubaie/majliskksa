@@ -38,7 +38,7 @@ describe('jackaroo seven, one marble after the other', () => {
     const b = applyOther(a.table, first(2, 5), seededRng(1));
     expect(b.table.jackaroo!.marbles[0][2]).toEqual(track(55));
     expect(b.table.jackaroo!.seven).toBeNull();
-    expect(b.table.jackaroo!.turn).toBe(1);
+    expect(b.table.jackaroo!.turn).toBe(3);
     expect(b.table.jackaroo!.pile).toEqual([card('7')]);
     expect(b.events[0]).toBe('أ: حجر أ 3 يتقدم 5');
   });
@@ -49,7 +49,7 @@ describe('jackaroo seven, one marble after the other', () => {
     expect(otherAutoDelay(a, seededRng(1))).toBe(500);
     const b = runOtherAuto(a, seededRng(1)).table.jackaroo!;
     expect(b.marbles[0].slice(0, 2)).toEqual([track(32), track(45)]);
-    expect(b.turn).toBe(1);
+    expect(b.turn).toBe(3);
   });
 
   it('picking while the first still walks is kept, and plays after it', () => {
@@ -90,14 +90,14 @@ describe('jackaroo seven, one marble after the other', () => {
     expect(b.table.jackaroo!.pile).toEqual([card('7')]);
     expect(b.table.jackaroo!.hands[0]).toEqual([card('2')]);
     const c = applyOther(b.table, first(1, 5), seededRng(1)).table.jackaroo!;
-    expect([c.turn, c.marbles[0][0], c.marbles[0][1], c.seven]).toEqual([1, track(32), track(45), null]);
+    expect([c.turn, c.marbles[0][0], c.marbles[0][1], c.seven]).toEqual([3, track(32), track(45), null]);
     // السبعة كلها لحجر واحد
     const w = applyOther(a.table, first(2, 7), seededRng(1)).table.jackaroo!;
-    expect([w.turn, w.marbles[0][2], w.pile]).toEqual([1, track(57), [card('7')]]);
+    expect([w.turn, w.marbles[0][2], w.pile]).toEqual([3, track(57), [card('7')]]);
     // خلص وقته والورقة نازلة: البوت يكمل عنه بدون ما يعلق
     const bot = jackarooBotAction(t, 0)!;
     const d = applyOther(a.table, bot, seededRng(1)).table;
-    expect(d.jackaroo!.seven ? runOtherAuto(d, seededRng(1)).table.jackaroo!.turn : d.jackaroo!.turn).toBe(1);
+    expect(d.jackaroo!.seven ? runOtherAuto(d, seededRng(1)).table.jackaroo!.turn : d.jackaroo!.turn).toBe(3);
   });
 
   it('refuses to put the seven down when nothing can use it', () => {

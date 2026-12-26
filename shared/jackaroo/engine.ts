@@ -121,14 +121,15 @@ export type Rng = () => number;
 
 export const teamOf = (seat: number) => seat % 2;
 export const partnerOf = (seat: number) => (seat + 2) % PLAYERS;
-export const nextSeat = (seat: number) => (seat + 1) % PLAYERS;
+/** الدور يمشي للي على يمينك في الشاشة (مثل البلوت)، وخانات اللوحة على ترتيب المقاعد كما هي */
+export const nextSeat = (seat: number) => (seat + PLAYERS - 1) % PLAYERS;
 /** المقاعد اللي تلعب */
 export const activeSeats = (s: JackarooState) => s.seats ?? [0, 1, 2, 3];
 export const isTeams = (s: JackarooState) => s.teams !== false && activeSeats(s).length === 4;
 /** اللاعب التالي اللي يلعب (يتخطى المقاعد الفاضية) */
 export function nextPlayer(s: JackarooState, seat: number): number {
   const act = activeSeats(s);
-  for (let k = 1; k <= PLAYERS; k++) { const n = (seat + k) % PLAYERS; if (act.includes(n)) return n; }
+  for (let k = 1; k <= PLAYERS; k++) { const n = (seat + PLAYERS - k) % PLAYERS; if (act.includes(n)) return n; }
   return seat;
 }
 /** الجهة: الفريق (4 لاعبين) أو اللاعب نفسه (فردي) */
@@ -191,7 +192,7 @@ export function newGame(rng: Rng, rules: JackarooRules = DEFAULT_RULES, seats: n
   const s: JackarooState = {
     rules,
     marbles: Array.from({ length: PLAYERS }, () => Array.from({ length: 4 }, () => ({ zone: 'home' }) as Marble)),
-    hands: [], deck: [], pile: [], dealer: act[act.length - 2], dealNo: Infinity,
+    hands: [], deck: [], pile: [], dealer: act[2 % act.length], dealNo: Infinity, // المقعد الأول يبدأ أول دستة
     turn: act[0], forcedBurn: null, phase: 'playing', winnerTeam: null, lastMove: null,
     ...(act.length < 4 ? { seats: act, teams: false, winner: null } : {}),
   };
