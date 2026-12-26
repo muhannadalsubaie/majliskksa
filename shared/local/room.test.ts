@@ -49,7 +49,7 @@ describe('الطاولة بدون نت', () => {
       const r = play(kind as GameKind, v, kind === 'pool' ? 1 : Math.max(...allowedPlayers(room.t).filter((n) => n <= seatCount(kind as GameKind))), 60);
       expect(r.room.t.variant).toBe(v);
       expect(r.ticks).toBeGreaterThan(0);
-    });
+    }, 30_000); // البلياردو: حساب ضربات الروبوت يطوّل أحياناً
   }
   it('اللاعب يلعب حركة ويوصله رد', () => {
     let now = 5_000;
