@@ -280,15 +280,14 @@ function stepForward(s: JackarooState, ref: MarbleRef, steps: number, burn = fal
     // الحجر على قاعدته (نزل للتو) ما يُتخطّى ولا يُؤكل — حتى بشايب الكمبلكس
     if (protectedAt(s, pos)) return null;
     if (burn) {
-      // شايب الكمبلكس: كل حجر لغيرك يمر عليه يرجع لبيته (والحجر الأخير يُعامل عند الوقوف)
+      // شايب الكمبلكس: كل حجر يمر عليه يرجع لبيته، حتى أحجارك (والحجر الأخير يُعامل عند الوقوف)
       const occ = k < trackSteps || target > L - 1 ? occupantAt(s2, pos) : null;
-      if (occ && occ.owner !== ref.owner) { s2 = setMarble(s2, occ, { zone: 'home' }); burned.push(occ); }
+      if (occ) { s2 = setMarble(s2, occ, { zone: 'home' }); burned.push(occ); }
     }
   }
   if (target <= L - 1) {
     const pos = (m.pos + steps) % L;
-    const occ = occupantAt(s2, pos);
-    if (occ && occ.owner === ref.owner) return null; // لا تقف على حجرك
+    const occ = occupantAt(s2, pos); // حتى حجرك: تختار توقف عليه فيرجع للبيت
     let next = s2;
     const captured: MarbleRef[] = [...burned];
     if (occ) { next = setMarble(next, occ, { zone: 'home' }); captured.push(occ); }
@@ -312,7 +311,6 @@ function stepBack(s: JackarooState, ref: MarbleRef, steps: number): StepResult |
   }
   const pos = (m.pos - steps + L) % L;
   const occ = occupantAt(s, pos);
-  if (occ && occ.owner === ref.owner) return null;
   let next = s;
   const captured: MarbleRef[] = [];
   if (occ) { next = setMarble(next, occ, { zone: 'home' }); captured.push(occ); }

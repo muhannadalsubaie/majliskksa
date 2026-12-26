@@ -5,7 +5,7 @@ import {
   type Card, type JackarooState, type Marble, COMPLEX_RULES, JackarooError, applyJackaroo, fullDeck, legalMoves,
   movesForCard, mustBurn, newGame, startOf, trackLen,
 } from './engine';
-import { boardSummary, cardName, moveAnnouncement } from './labels';
+import { boardSummary, cardName, moveAnnouncement, moveText } from './labels';
 
 const card = (rank: Card['rank'], suit: Card['suit'] = 'S'): Card => ({ rank, suit });
 const home: Marble = { zone: 'home' };
@@ -64,10 +64,15 @@ describe('jackaroo', () => {
     expect(movesForCard(s, 0, card('2'))).toEqual([]); // يقف عليه: ممنوع
   });
 
-  it('landing on a marble sends it home; you cannot land on your own', () => {
+  it('landing on a marble sends it home, even your own: you choose which marble moves', () => {
     const s = setup([[track(5), track(8)], [track(10)], [], []], [card('5', 'H'), card('3')]);
-    // 3 من 5 → 8 حجري: ممنوع
-    expect(movesForCard(s, 0, card('3')).some((m) => m.kind === 'forward' && m.marble.index === 0)).toBe(false);
+    // 3 من 5 → 8 حجري: يرجع حجري اللي في 8 للبيت، أو أحرك اللي في 8
+    const mine = movesForCard(s, 0, card('3'));
+    expect(mine.map((m) => m.kind === 'forward' && m.marble.index)).toEqual([0, 1]);
+    expect(moveText(mine[0], ['أ', 'ب', 'ج', 'د'], 0, 0, 1, s)).toBe('حجرك من 5 إلى 8، يتقدم 3، ويرجع حجرك اللي في 8 للبيت');
+    const own = applyJackaroo(s, { type: 'play', seat: 0, card: card('3'), move: mine[0] }, seededRng(4));
+    expect(own.marbles[0].slice(0, 2)).toEqual([track(8), home]);
+    expect(own.lastMove!.captured).toEqual([{ owner: 0, index: 1 }]);
     const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('5', 'H'), move: { kind: 'forward', marble: { owner: 0, index: 0 }, steps: 5 } }, seededRng(4));
     expect(after.marbles[1][0]).toEqual(home);
     expect(after.lastMove!.captured).toEqual([{ owner: 1, index: 0 }]);
@@ -184,6 +189,16 @@ describe('jackaroo complex', () => {
     const sneaky = { kind: 'forward', marble: { owner: 0, index: 0 }, steps: 12, extra: 'x' } as unknown as Parameters<typeof applyJackaroo>[1] extends { move: infer M } ? M : never;
     const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('Q', 'D'), move: sneaky }, seededRng(1));
     expect(after.lastMove!.move).toEqual({ kind: 'forward', marble: { owner: 0, index: 0 }, steps: 12 });
+  });
+
+  it('king captures your own marbles on the way too, but not one still on its base', () => {
+    const s = cx([[track(10), track(15), track(23)], [], [], []], [card('K')]);
+    const run = movesForCard(s, 0, card('K')).find((m) => m.kind === 'kingRun' && m.marble.index === 0)!;
+    const after = applyJackaroo(s, { type: 'play', seat: 0, card: card('K'), move: run }, seededRng(1));
+    expect(after.marbles[0].slice(0, 3)).toEqual([track(23), home, home]);
+    // حجري على قاعدتي (0) في الطريق: محمي حتى مني
+    const kept = cx([[track(70), track(0)], [], [], []], [card('K')]);
+    expect(movesForCard(kept, 0, card('K')).some((m) => m.kind === 'kingRun' && m.marble.index === 0)).toBe(false);
   });
 
   it('king cannot jump over or land on a marble just entered on its base', () => {

@@ -13,6 +13,8 @@ export const QUICK_FULL_MS = 3_000;
 export const QUICK_TAKE_MS = 3 * 60_000;
 /** «العب مرة ثانية»: أول واحد يضغط يبدأ العد للباقين */
 export const QUICK_AGAIN_MS = 30_000;
+/** يعيدون وطلع أحد الجالسين: مهلة قصيرة قبل ما تبدأ للباقين (كانت تبدأ على طول، ثم يطلع الأخير وتنقفل) */
+export const QUICK_LEFT_MS = 8_000;
 /** خلصت اللعبة وما أحد ضغط: الطاولة تنقفل */
 export const QUICK_IDLE_MS = 2 * 60_000;
 /** وقت الدور (ثواني)، والشطرنج ساعة لكل لاعب (دقايق) */
@@ -28,6 +30,8 @@ export interface QuickTable {
   takeUntil?: number;
   /** over: ما أحد ضغط «العب مرة ثانية» */
   closeAt?: number;
+  /** over: طلع أحد الجالسين، ننتظر until حتى لو كل الباقين موافقين */
+  hold?: boolean;
   /** wait: وافقوا يبدون مع الروبوتات. over: ضغطوا «العب مرة ثانية» */
   yes: string[];
 }
@@ -103,7 +107,14 @@ export function quickReady(t: TableData, now: number): boolean {
   const humans = quickHumans(t);
   if (!humans.length) return false;
   if (q.until !== undefined && now >= q.until - 50) return true;
-  return humans.every((u) => q.yes.includes(u));
+  return !q.hold && humans.every((u) => q.yes.includes(u));
+}
+
+/** طلع لاعب من مقعده وهم يختارون يعيدون: لو كل الباقين موافقين ما تبدأ على طول */
+export function quickLeft(t: TableData, now: number): TableData {
+  const q = t.quick;
+  if (q?.phase !== 'over' || !quickReady(t, now)) return t;
+  return { ...t, quick: { ...q, hold: true, until: Math.min(q.until ?? Infinity, now + QUICK_LEFT_MS) } };
 }
 
 /** المقاعد جاهزة للبداية: اللي ما ضغط «العب مرة ثانية» يصير متفرج، والروبوتات تكمّل */

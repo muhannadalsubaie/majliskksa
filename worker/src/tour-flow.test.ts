@@ -1218,6 +1218,30 @@ describe('اللعب السريع', () => {
     expect((await quick(w, 'a')).id).not.toBe(a.id);
   });
 
+  it('خلصت اللعبة وواحد يبي يعيد والباقين طلعوا: ما تبدأ على طول، ولو طلع هو بعد تنقفل بدون جولة جديدة', async () => {
+    const w = world();
+    const a = await go(w, 'a'); const b = await go(w, 'b');
+    for (const x of [a, b]) await w.say(a.id, x.ws, { type: 'quickYes' });
+    await w.insts.get(a.id)!.obj.joinTable({ uid: 's', username: 's' });
+    const s = await w.enter(a.id, 's');
+    await finish(w, a.id);
+    await w.say(a.id, a.ws, { type: 'quickYes' });
+    await w.say(a.id, b.ws, { type: 'leave' });
+    expect(w.tableData(a.id).quick).toMatchObject({ phase: 'over', hold: true });
+    await w.say(a.id, a.ws, { type: 'leave' });
+    expect(w.tableData(a.id)).toBeFalsy();
+    expect(s.ws!.sent.find((m) => m.type === 'closed')).toMatchObject({ home: true, say: 'انتهى اللعب السريع، غادر كل اللاعبين' });
+    // ما طلع: تبدأ له بعد المهلة
+    const c = await go(w, 'c'); const d = await go(w, 'd');
+    for (const x of [c, d]) await w.say(c.id, x.ws, { type: 'quickYes' });
+    await finish(w, c.id);
+    await w.say(c.id, c.ws, { type: 'quickYes' });
+    await w.say(c.id, d.ws, { type: 'leave' });
+    await w.runUntil(Date.now() + 9_000);
+    expect(w.tableData(c.id).quick.phase).toBe('play');
+    expect(humans(w.tableData(c.id))).toEqual(['c']);
+  });
+
   it('«العب مرة ثانية» بعملة، واللي ما ضغط يصير متفرج، والنسيان يقفل الطاولة', async () => {
     const w = world();
     const a = await go(w, 'a'); const b = await go(w, 'b');

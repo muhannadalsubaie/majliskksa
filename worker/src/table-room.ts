@@ -37,7 +37,7 @@ import { chessDeadline, chessFlag, newChessClock, refreshChessClock, validChessM
 import { lonoDeadline, lonoTick, refreshLonoTimer } from '../../shared/lonoTimer';
 import { type TourReport, type TourTableInfo, allReady, earlyDeclined, canWatch, markInstantAway, markStarted, newTourTable, tourAbort, tourDeadline, tourOnSave, tourRestore, tourView } from '../../shared/tourTable';
 import { absentDeadline, strictForfeit } from '../../shared/tourTable';
-import { QUICK_CHESS_MINS, QUICK_GEN, QUICK_TURN, newQuickTable, quickAt, quickFill, quickHumans, quickOpen, quickOver, quickReady, quickSit, quickStarted, quickView, quickYes } from '../../shared/quick';
+import { QUICK_CHESS_MINS, QUICK_GEN, QUICK_TURN, newQuickTable, quickAt, quickFill, quickHumans, quickLeft, quickOpen, quickOver, quickReady, quickSit, quickStarted, quickView, quickYes } from '../../shared/quick';
 
 /**
  * غرفة طاولة واحدة: تحفظ حالة اللعبة، تستقبل حركات اللاعبين عبر WebSocket،
@@ -181,6 +181,9 @@ const OFFLINE_GRACE_MS = 20_000;
 
 /** أوامر المالك اللي ما يقدر عليها وارث الطاولة الثابتة (لصاحبها الأصلي بس) */
 const HEIR_BLOCKED = new Set<string>(['kick', 'ban', 'setOwner', 'setPrivate', 'changeGame', 'setOptions', 'turnLimit', 'stop', 'voiceBlock', 'removePassword', 'deleteTable', 'setPassword']);
+
+/** طلع كل اللاعبين من اللعب السريع: المتفرج يعرف ليش رجع للرئيسية */
+const QUICK_EMPTY = 'انتهى اللعب السريع، غادر كل اللاعبين';
 
 export class TableRoom extends DurableObject<Env> {
   private table: TableData | null = null;
@@ -760,7 +763,8 @@ export class TableRoom extends DurableObject<Env> {
     const now = Date.now();
     // ما بقى لاعب جالس، أو خلصت وما أحد يبي يعيد، أو خلص العداد وما فيه أحد متصل
     const due = (at?: number) => at !== undefined && now >= at - 50;
-    if (!quickHumans(t).length || due(t.quick.closeAt) || (due(t.quick.until) && this.connectedCount() === 0)) { await this.closeTable(); return true; }
+    if (!quickHumans(t).length) { await this.closeTable(QUICK_EMPTY); return true; }
+    if (due(t.quick.closeAt) || (due(t.quick.until) && this.connectedCount() === 0)) { await this.closeTable('انتهى اللعب السريع'); return true; }
     await this.quickGo();
     return false;
   }
@@ -1927,6 +1931,7 @@ export class TableRoom extends DurableObject<Env> {
         const seat = seatOf(t, uid);
         const who = seat !== null ? t.seats[seat]!.username : t.spectators.find((m) => m.uid === uid)?.username ?? 'أحد الحاضرين';
         const r = leave(t, uid);
+        if (seat !== null) r.table = quickLeft(r.table, Date.now());
         this.toVoice((v, id) => v.remove(id, uid));
         // لم يبق إلا روبوتات (أو لا أحد): تُغلق الطاولة فوراً.
         // الحاضرون غير المتصلين (مشاهد قفل التطبيق) لا يُبقونها، ولا يُبقيها إلا لاعب جالس أو متصل آخر
@@ -1934,7 +1939,7 @@ export class TableRoom extends DurableObject<Env> {
         const othersConnected = this.ctx.getWebSockets().some((w) => w.readyState === WebSocket.OPEN && (w.deserializeAttachment() as { uid: string }).uid !== uid);
         if (!t.tourWait && (!hasHumans(r.table) || (!humanSeated && !othersConnected))) { await this.closeTable(); return; }
         // اللعب السريع: طلع آخر لاعب، تنقفل الطاولة
-        if (t.quick && !humanSeated) { await this.closeTable(); return; }
+        if (t.quick && !humanSeated) { await this.closeTable(QUICK_EMPTY); return; }
         await this.save(r.table);
         // متفرج البطولة يطلع بصمت
         if (t.tour && seat === null) this.broadcast([]);
@@ -2033,7 +2038,8 @@ export class TableRoom extends DurableObject<Env> {
   }
 
   /** إغلاق الطاولة نهائياً: إشعار المتصلين، حذف الحالة، وإزالتها من قائمة الطاولات. */
-  private async closeTable() {
+  /** say: ليش انقفلت (يقوله التطبيق بعد ما يرجع للرئيسية) */
+  private async closeTable(say?: string) {
     this.glFlush();
     const current = this.table ?? (await this.load());
     // البطولة: انقفلت قبل ما تخلص المباراة، النتيجة حسب الحال
@@ -2059,7 +2065,7 @@ export class TableRoom extends DurableObject<Env> {
     const home = !!(current?.tourWait || current?.tour || current?.quick);
     for (const ws of this.ctx.getWebSockets()) {
       try {
-        ws.send(JSON.stringify(home ? { type: 'closed', home: true } : { type: 'closed' }));
+        ws.send(JSON.stringify(home ? { type: 'closed', home: true, ...(say ? { say } : {}) } : { type: 'closed' }));
         ws.close(1000, 'table closed');
       } catch { /* already closed */ }
     }
@@ -2192,7 +2198,7 @@ export class TableRoom extends DurableObject<Env> {
     for (const uid of awayExpired(cur, Date.now())) {
       const seat = seatOf(cur, uid);
       const name = memberName(cur, uid) ?? 'لاعب';
-      cur = replaceWithBot(cur, uid, rng);
+      cur = quickLeft(replaceWithBot(cur, uid, rng), Date.now());
       // ما رجع خلال حجز المقعد: ما يبقى اسمه معلقاً بين الحاضرين، يخرج من الطاولة الآن (لو رجع يدخل من جديد)
       cur = markLobbyAway(cur, uid, Date.now() - LOBBY_LEAVE_AFTER_MS);
       await this.save(cur);
@@ -2203,7 +2209,7 @@ export class TableRoom extends DurableObject<Env> {
       await this.publish(cur);
     }
     // حلّت الروبوتات مكان آخر لاعب حقيقي ولا أحد متصل: تُحذف الطاولة
-    if (this.onlyBots(cur) || (cur.quick && !quickHumans(cur).length)) { await this.closeTable(); return; }
+    if (this.onlyBots(cur) || (cur.quick && !quickHumans(cur).length)) { await this.closeTable(cur.quick ? QUICK_EMPTY : undefined); return; }
     // انتهت مهلة منقطع (خارج اللعب، أو مشاهد أثناء المباراة): يخرج من الطاولة
     for (const uid of lobbyExpired(cur, Date.now())) {
       const name = memberName(cur, uid) ?? 'أحد الحاضرين';

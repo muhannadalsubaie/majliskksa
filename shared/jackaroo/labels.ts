@@ -73,10 +73,14 @@ export function moveText(move: MoveSpec, names: string[], me: number, actor = me
     const whose = (r: MarbleRef) => r.owner === me ? 'حجرك' : `حجر ${names[r.owner]}`;
     const from = (r: MarbleRef) => `${whose(r)} من ${place(s, r)}`;
     const to = (r: MarbleRef) => `إلى ${place(after, r)}`;
+    // الحركة تاكل حجر من أحجار نفس اللاعب: لازم يعرف قبل ما يختارها
+    const own = 'marble' in move ? move.marble.owner : move.kind === 'split' ? move.parts[0].marble.owner : -1;
+    const lost = own < 0 ? [] : s.marbles[own].flatMap((m, index) => m.zone === 'track' && after.marbles[own][index].zone === 'home' ? [m.pos] : []);
+    const eats = lost.map((pos) => `، ويرجع ${whose({ owner: own, index: 0 })} اللي في ${pos} للبيت`).join('');
     switch (move.kind) {
       case 'out': return `إنزال ${whose(move.marble)} ${to(move.marble)}`;
-      case 'forward': return `${from(move.marble)} ${to(move.marble)}، يتقدم ${move.steps}`;
-      case 'back': return `${from(move.marble)} ${to(move.marble)}، يرجع ${move.steps} للخلف`;
+      case 'forward': return `${from(move.marble)} ${to(move.marble)}، يتقدم ${move.steps}${eats}`;
+      case 'back': return `${from(move.marble)} ${to(move.marble)}، يرجع ${move.steps} للخلف${eats}`;
       case 'swap': return `تبديل ${whose(move.mine)} اللي في ${place(s, move.mine)} مع ${whose(move.other)} اللي في ${place(s, move.other)}`;
       case 'split': {
         // نص السبعة: كل حجر من وين لوين وكم خطوة (الأول يمشي قبل الثاني)
@@ -85,9 +89,9 @@ export function moveText(move: MoveSpec, names: string[], me: number, actor = me
           const a = `${whose(p.marble)} من ${place(st, p.marble)}`;
           st = previewMove(st, { kind: 'forward', marble: p.marble, steps: p.steps }) ?? st;
           return `${a} ${to(p.marble)} يتقدم ${p.steps}`;
-        }).join('، و');
+        }).join('، و') + eats;
       }
-      case 'kingRun': return `${from(move.marble)} ${to(move.marble)}، يتقدم ${move.steps} ويأكل كل حجر يمر عليه`;
+      case 'kingRun': return `${from(move.marble)} ${to(move.marble)}، يتقدم ${move.steps} ويأكل كل حجر يمر عليه${eats}`;
       default: break;
     }
   }
