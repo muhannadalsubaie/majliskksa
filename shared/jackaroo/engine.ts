@@ -154,7 +154,11 @@ export function shuffle<T>(xs: T[], rng: Rng): T[] {
   return a;
 }
 
-const DEAL_SIZES = [4, 4, 5];
+/**
+ * توزيعات الدستة (٥٢) حسب عدد اللاعبين: البداية عند نفس اللاعب طولها، وبعد ما تخلص تنتقل للي بعده.
+ * ثلاثة لاعبين: آخر توزيعة ناقصها ورقتين، تتكمل بورق عشوائي.
+ */
+const DEAL_SIZES: Record<number, number[]> = { 4: [4, 4, 5], 3: [4, 4, 5, 5], 2: [4, 4, 5, 4, 4, 5] };
 
 function deal(s: JackarooState, rng: Rng): JackarooState {
   let deck = s.deck;
@@ -162,14 +166,18 @@ function deal(s: JackarooState, rng: Rng): JackarooState {
   let dealer = s.dealer;
   let dealNo = s.dealNo;
   const act = activeSeats(s);
-  if (dealNo >= DEAL_SIZES.length || deck.length < DEAL_SIZES[dealNo] * act.length) {
+  const sizes = DEAL_SIZES[act.length] ?? DEAL_SIZES[4];
+  if (dealNo >= sizes.length || !deck.length) {
     // ورقة جديدة: نخلط كل الأوراق، وينتقل التوزيع للاعب التالي
     deck = shuffle(fullDeck(), rng);
     pile = [];
     dealNo = 0;
     dealer = nextPlayer(s, dealer);
   }
-  const n = DEAL_SIZES[dealNo];
+  const n = sizes[dealNo];
+  // الباقي ما يكفي الكل: نكمله بورق عشوائي (مو من الباقي نفسه، فما تتكرر ورقة في اليد)
+  const short = n * act.length - deck.length;
+  if (short > 0) deck = shuffle([...deck, ...shuffle(fullDeck().filter((c) => !deck.some((d) => sameCard(d, c))), rng).slice(0, short)], rng);
   // المقاعد الفاضية ما ياخذون أوراق
   const hands = Array.from({ length: PLAYERS }, (_, i) => {
     const k = act.indexOf(i);
@@ -183,7 +191,7 @@ export function newGame(rng: Rng, rules: JackarooRules = DEFAULT_RULES, seats: n
   const s: JackarooState = {
     rules,
     marbles: Array.from({ length: PLAYERS }, () => Array.from({ length: 4 }, () => ({ zone: 'home' }) as Marble)),
-    hands: [], deck: [], pile: [], dealer: act[act.length - 1], dealNo: DEAL_SIZES.length,
+    hands: [], deck: [], pile: [], dealer: act[act.length - 2], dealNo: Infinity,
     turn: act[0], forcedBurn: null, phase: 'playing', winnerTeam: null, lastMove: null,
     ...(act.length < 4 ? { seats: act, teams: false, winner: null } : {}),
   };

@@ -19,6 +19,27 @@ function setup(marbles: Marble[][], hand: Card[], extra: Partial<JackarooState> 
 }
 
 describe('jackaroo', () => {
+  it('البداية: عند نفس اللاعب لين تخلص الـ٥٢، ثم تنتقل للي بعده', () => {
+    for (const [seats, sizes] of [[[0, 1, 2, 3], [4, 4, 5]], [[0, 1, 2], [4, 4, 5, 5]], [[0, 2], [4, 4, 5, 4, 4, 5]]] as const) {
+      const rng = seededRng(7);
+      let s = newGame(rng, undefined, [...seats]);
+      const seen: string[] = [], want: string[] = [];
+      for (let round = 0; round < seats.length + 1; round++) for (const n of sizes) {
+        want.push(`${seats[round % seats.length]}:${n}`);
+        const starter = seats[(seats.indexOf(s.dealer as never) + 1) % seats.length];
+        seen.push(`${starter}:${n === Math.max(...s.hands.map((h) => h.length)) ? n : '?'}`);
+        for (const h of s.hands) expect(new Set(h.map((c) => c.rank + c.suit)).size).toBe(h.length);
+        // آخر ورقة تنحرق: توزيعة جديدة
+        const last = seats[0];
+        s = applyJackaroo({
+          ...s, turn: last, forcedBurn: last, hands: s.hands.map((_, i) => (i === last ? [card('2')] : [])),
+          marbles: s.marbles.map((_, i) => [track(startOf(s.rules, i) + 3), home, home, home]),
+        }, { type: 'burn', seat: last, card: card('2') }, rng);
+      }
+      expect(seen).toEqual(want);
+    }
+    expect(newGame(seededRng(3), undefined, [0, 1, 2, 3]).dealer).toBe(3);
+  });
   it('uses one 52-card deck dealt 4, 4 then 5 cards', () => {
     expect(fullDeck()).toHaveLength(52);
     const s = newGame(seededRng(2));
